@@ -159,8 +159,10 @@ const cleanNewName = (raw: string) => splitNewName(raw).name;
 export function parseCollectionCommand(message: string, collections: string[], exchanges: Exchange[], pageCollection?: string): CollectionCommand | undefined {
   const rename = message.match(RENAME_COLLECTION);
   if (rename) {
-    const pointsBack = !rename[1].trim() || /\b(that|this|it)\b/i.test(rename[1]);
-    const from = namedCollection(rename[1], collections) ?? (pointsBack ? pageCollection ?? lastMentionedCollection(exchanges, collections) : undefined);
+    // "rename this collection to X": the regex leaves the word "collection" as the captured name.
+    const fromText = rename[1].replace(/^(?:the|my|that|this)?\s*(?:collection|list)?$/i, (m) => (m.trim() ? "" : m)).trim();
+    const pointsBack = !fromText || /\b(that|this|it)\b/i.test(fromText);
+    const from = namedCollection(fromText, collections) ?? (pointsBack ? pageCollection ?? lastMentionedCollection(exchanges, collections) : undefined);
     if (from || /\b(collection|list)\b/i.test(message)) {
       const { name: newName, rest } = splitNewName(rename[2]);
       return { kind: "rename", name: from, newName, ...(rest ? { rest } : {}) };

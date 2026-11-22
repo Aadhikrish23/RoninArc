@@ -543,6 +543,16 @@ test.describe("AI chat API: round 6", () => {
     expect((await json(await api.get("/collection"))).Data[0].name).toBe("Hard Games");
   });
 
+  test("answering 'which collection should I rename?' with a name completes the rename @positive", async ({ api }) => {
+    await api.post("/collection", { name: "Arkham" });
+    await api.post("/collection", { name: "Batman" });
+    const ask = await chat(api, "rename this collection to Batman Arkham");
+    expect(ask.body.message).toMatch(/^Which collection should I rename\?/);
+    const { body } = await chat(api, "arkham");
+    expect(body.message).toBe('I\'ve renamed the collection "Arkham" to "Batman Arkham".');
+    expect((await json(await api.get("/collection"))).Data.map((c: any) => c.name).sort()).toEqual(["Batman", "Batman Arkham"]);
+  });
+
   test("'what did i write about gta?' finds the review and notes by shorthand @positive", async ({ api }) => {
     const game = await api.addGame(byName("Grand Theft Auto V"));
     await api.put(`/review/${game._id}`, { rating: 8.5, reviewText: "heists are great" });

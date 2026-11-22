@@ -206,6 +206,14 @@ test.describe("AI: round 11 names and renames", () => {
   test("'last night' doesn't typo-match Hollow Knight @negative", () => {
     expect(namedTitles("started hades last night", owned)).toEqual([]);
   });
+  test("'rename this collection to X and ...' uses the collection just discussed @positive", () => {
+    const talk = [{ user: "put them in one collection", assistant: 'I\'ve created the collection "Arkham".' }];
+    const cols = ["Arkham", "Batman", "God of War"];
+    expect(parseCollectionCommand("rename this collection to Batman Arkham and mark all the games in this collection as completed and delete the other collection called just batman", cols, talk)).toMatchObject({ kind: "rename", name: "Arkham", newName: "Batman Arkham" });
+    expect(parseCollectionCommand("rename this collection to Batman Arkham", cols, talk)).toEqual({ kind: "rename", name: "Arkham", newName: "Batman Arkham" });
+    // Nothing discussed yet: it still asks which one.
+    expect(parseCollectionCommand("rename this collection to Batman Arkham", cols, [])).toEqual({ kind: "rename", name: undefined, newName: "Batman Arkham" });
+  });
   test("'rename X to Git Gud and tell me whats in it' names it Git Gud @positive", () => {
     // The rest ("tell me whats in it") runs after the rename as its own message.
     expect(parseCollectionCommand("rename the soulslike list to Git Gud and tell me whats in it", ["Soulslike"], [])).toEqual({ kind: "rename", name: "Soulslike", newName: "Git Gud", rest: "tell me whats in it" });

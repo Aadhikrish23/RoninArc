@@ -14,6 +14,7 @@ import {
   asksForOpinion,
   isQuestionOnly,
   parseCollectionCommand,
+  namedCollection,
   parseQuickCommand,
   parseQuickCommands,
   type QuickCommand,
@@ -131,7 +132,14 @@ export async function preRoute({ userId, requestId, message, client, session, re
   // "delete that collection", "rename soulslikes to hard games" -- before answers from the data, so
   // "rename cozy nights to chill stuff and also whats a good co-op game" does both (the answer used
   // to win and the rename never ran).
-  const collectionCommand = parseCollectionCommand(message, requestContext.library.collections, recentExchanges.get(userId), page.collectionName);
+  let collectionCommand = parseCollectionCommand(message, requestContext.library.collections, recentExchanges.get(userId), page.collectionName);
+  // "Which collection should I rename?" -> "arkham": the answer completes the earlier request.
+  const lastExchange = recentExchanges.get(userId).slice(-1)[0];
+  if (!collectionCommand && lastExchange && /^Which collection should I (rename|delete)\?/.test(lastExchange.assistant) && message.trim().split(/\s+/).length <= 4) {
+    const picked = namedCollection(message, requestContext.library.collections);
+    const earlier = picked ? parseCollectionCommand(lastExchange.user, requestContext.library.collections, recentExchanges.get(userId).slice(0, -1), page.collectionName) : undefined;
+    if (picked && earlier && !earlier.name) collectionCommand = { ...earlier, name: picked };
+  }
   if (collectionCommand) {
     forgetChange(userId);
     const result = await runCollectionCommand(userId, collectionCommand, requestContext.library.collections);
