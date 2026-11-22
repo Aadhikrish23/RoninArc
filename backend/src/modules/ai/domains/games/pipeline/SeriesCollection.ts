@@ -122,3 +122,27 @@ export function restoredBySeries(dropped: IntentPlan["intents"], plan: IntentPla
       (i.targets ?? []).filter((t) => t.type === IntentTargetType.Game).every((t) => inPlan.has(words(t.name ?? ""))),
   ).length;
 }
+
+// "add all the assassin's creed games ...": the model names the series as ONE game; IGDB knows the rest.
+const ADD_ALL = /\badd\b[^.?!]*?\b(?:all|every)\s+(?:of\s+)?(?:the\s+|my\s+)?(.+?)\s+(?:games?|series|franchise|titles)\b/i;
+
+export async function expandSeriesAdditions(plan: IntentPlan, message: string, lookup: (series: string) => Promise<string[]>): Promise<string[] | undefined> {
+  const asked = message.match(ADD_ALL);
+  if (!asked) return undefined;
+  const adds = plan.intents.filter((i) => i.type === IntentType.AddGame);
+  if (adds.length !== 1) return undefined;
+  const target = adds[0].targets?.find((t) => t.type === IntentTargetType.Library || t.type === IntentTargetType.Game);
+  const name = target?.name?.trim();
+  // The model's one game must be the series itself ("Assassin's Creed"), as the user said it.
+  if (!name || !words(words(name)).includes(words(asked[1]).split(" ")[0])) return undefined;
+  const titles = await lookup(name).catch(() => []);
+  if (titles.length < 2) return undefined;
+  const status = plan.intents.filter((i) => i !== adds[0] && (i.targets ?? []).some((t) => words(t.name ?? "") === words(name)));
+  plan.intents = plan.intents.flatMap((intent) => {
+    if (intent === adds[0] || status.includes(intent)) {
+      return titles.map((title) => ({ ...intent, targets: (intent.targets ?? []).map((t) => (words(t.name ?? "") === words(name) ? { ...t, name: title } : t)) }));
+    }
+    return [intent];
+  });
+  return titles;
+}

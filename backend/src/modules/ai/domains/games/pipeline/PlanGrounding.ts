@@ -7,6 +7,8 @@ import { existingReviewText } from "../conversation/DirectActions";
 import type { Exchange } from "../../../conversation/RecentExchanges";
 import { titleMatchScore } from "../../../../igdb/titleMatch";
 import { AUTO_ADD_FOR, REWRITES_REVIEW } from "./Patterns";
+import { expandSeriesAdditions } from "./SeriesCollection";
+import igdbService from "../../../../igdb/igdbService";
 
 /** Comment text that's really the command: "bump my rating to an 8", "mark it done n rate it 9". */
 export const INSTRUCTION_TEXT = /\b(my rating|rating to|rate it|rated it|score it|bump|mark it|set it|change it|give it|out of 10)\b|\b\d+(\.5)?\s*\/\s*10\b/i;
@@ -35,6 +37,8 @@ interface GroundingInput {
  * that aren't owned yet added first.
  */
 export async function groundPlan(plan: IntentPlan, { userId, message, owned, lastExchange, currentGame, pageGame }: GroundingInput): Promise<GroundingResult> {
+  // "add all the assassin's creed games": one planned game becomes the whole series.
+  await expandSeriesAdditions(plan, message, (series) => igdbService.seriesTitles(series));
   const keptReviews: string[] = [];
   const skippedMissing: string[] = [];
 

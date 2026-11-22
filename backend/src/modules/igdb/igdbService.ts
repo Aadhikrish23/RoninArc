@@ -284,6 +284,24 @@ const searchNamed = async (title: string): Promise<NamedRow[]> => {
   return term ? (await igdb("games", `search "${term}"; fields ${NAMED_FIELDS}; where ${OWNABLE}; limit 10;`)).map(toNamedRow) : [];
 };
 
+/**
+ * The games in a franchise or series on PC, oldest first ("Assassin's Creed"), for "add all the X games".
+ * Mainline games, remakes and remasters only; empty when IGDB knows no such franchise.
+ */
+async function seriesTitles(name: string): Promise<string[]> {
+  const term = clean(name);
+  if (!term) return [];
+  const rows = await igdb(
+    "games",
+    `fields name,first_release_date,total_rating_count; where ${REAL_GAMES} & platforms = (6) & first_release_date != null & (franchises.name ~ "${term}" | franchise.name ~ "${term}" | collections.name ~ "${term}" | name ~ "${term}"*); sort first_release_date asc; limit 60;`,
+  );
+  const seen = new Set<string>();
+  return rows
+    .filter((r: any) => (r.total_rating_count ?? 0) >= 3)
+    .map((r: any) => r.name as string)
+    .filter((n) => (seen.has(n.toLowerCase()) ? false : (seen.add(n.toLowerCase()), true)));
+}
+
 export default {
   searchGames,
   searchBestMatch,
@@ -296,4 +314,5 @@ export default {
   idsForSteamApps,
   gamesNamed,
   searchNamed,
+  seriesTitles,
 };

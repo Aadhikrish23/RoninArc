@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { asksForOpinion, asksToReadNotes, collectionDirection, isQuestionOnly, meansDroppedStatus, normalizeSlang, parseCollectionCommand, parseBulkStatus, splitDeleteCollectionLast, parseQuickCommand, parseQuickCommands, fillCollectionThere, pinPronoun, saveThatAsNote, recommendationFollowUp, resolveOrdinals, simpleAddTitle, statedScore, unsupportedReply, wasAskedFor, withPageGame } from "../../../backend/src/modules/ai/domains/games/conversation/FollowUps";
+import { expandSeriesAdditions } from "../../../backend/src/modules/ai/domains/games/pipeline/SeriesCollection";
 import { isConfirmReply, noAndMore, yesAndMore } from "../../../backend/src/modules/ai/conversation/PendingConfirmationStore";
 import { RECOMMEND_ASK } from "../../../backend/src/modules/ai/domains/games/pipeline/Patterns";
 import { namedTitles, sameGame } from "../../../backend/src/modules/ai/domains/games/conversation/TargetGrounding";
@@ -506,5 +507,36 @@ test.describe("AI: reading notes is a library lookup, whatever the model planned
     const question: any = { intents: [{ type: "AskQuestion", targets: [], parameters: [{ type: "Text", value: "It is a great metroidvania." }] }] };
     correctPlan(question, "is hollow knight worth it?");
     expect(question.intents[0].type).toBe("AskQuestion");
+  });
+});
+
+test.describe("AI: 'add all the X games' expands a series the model named as one game", () => {
+  const plan = (intents: any[]) => ({ id: "p", requestId: "p", intents }) as any;
+  const add = (name: string) => ({ type: "AddGame", targets: [{ type: "Library", name }], parameters: [] });
+  const lookup = async () => ["Assassin's Creed", "Assassin's Creed II", "Assassin's Creed Origins"];
+
+  test("one planned game becomes the whole series @positive", async () => {
+    const p = plan([add("Assassin's Creed")]);
+    await expandSeriesAdditions(p, "Add all the Assassin's Creed games to my library with plan to play as an status", lookup);
+    expect(p.intents.map((i: any) => i.targets[0].name)).toEqual(["Assassin's Creed", "Assassin's Creed II", "Assassin's Creed Origins"]);
+  });
+  test("a status asked for applies to each game @positive", async () => {
+    const status = { type: "SetStatus", targets: [{ type: "Game", name: "Assassin's Creed" }], parameters: [{ type: "Status", value: "completed" }] };
+    const p = plan([add("Assassin's Creed"), status]);
+    await expandSeriesAdditions(p, "add all the assassin's creed games and mark them completed", lookup);
+    expect(p.intents.filter((i: any) => i.type === "SetStatus")).toHaveLength(3);
+  });
+  test("a plain add, or several games the model already listed, is left alone @negative", async () => {
+    const one = plan([add("Hades")]);
+    expect(await expandSeriesAdditions(one, "add hades", lookup)).toBeUndefined();
+    const many = plan([add("Batman: Arkham City"), add("Batman: Arkham Knight")]);
+    expect(await expandSeriesAdditions(many, "add all the batman games", lookup)).toBeUndefined();
+    expect(many.intents).toHaveLength(2);
+  });
+  test("an unknown series or a failed lookup changes nothing @negative", async () => {
+    const p = plan([add("Assassin's Creed")]);
+    expect(await expandSeriesAdditions(p, "add all the assassin's creed games", async () => [])).toBeUndefined();
+    expect(await expandSeriesAdditions(p, "add all the assassin's creed games", async () => { throw new Error("down"); })).toBeUndefined();
+    expect(p.intents).toHaveLength(1);
   });
 });
