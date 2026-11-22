@@ -176,6 +176,42 @@ export function parseCollectionCommand(message: string, collections: string[], e
   return { kind: "delete", name };
 }
 
+/**
+ * "mark them as completed and delete the other collection called batman": the delete asks "are you sure?",
+ * which ends the turn, so the first part has to run before it (it used to be dropped silently).
+ */
+export function splitDeleteCollectionLast(message: string): { first: string; last: string } | undefined {
+  const m = message.match(/^(.{8,}?)\s+(?:and|then|also|and then)\s+((?:delete|remove|get rid of|trash|scrap)\s+(?:the\s+|that\s+|my\s+)?(?:other\s+)?(?:\S+\s+){0,4}?(?:collection|list)\b.*)$/i);
+  if (!m || /\bfrom\b/i.test(m[2])) return undefined;
+  return { first: m[1].trim(), last: m[2].trim() };
+}
+
+// ---- "mark all the games in this collection as completed" ----
+const BULK_STATUS: [RegExp, string][] = [
+  [/\b(complet\w*|finish\w*|beat|beaten|done with|done)\b/i, "completed"],
+  [/\bdropp?\w*\b/i, "dropped"],
+  [/\bpaus\w*\b/i, "paused"],
+  [/\b(playing|started)\b/i, "playing"],
+  [/\b(plan to play|backlog)\b/i, "plan"],
+];
+const EVERY_GAME = /\b(all|every|each)\b|\b(them|those)\b/i;
+
+/**
+ * Says what to change for every game in a collection: the collection (named, "this/that collection", or the one the
+ * last reply was about) and the status. Undefined when the message isn't that.
+ */
+export function parseBulkStatus(message: string, collections: string[], exchanges: Exchange[], pageCollection?: string): { collection: string; status: string } | undefined {
+  if (!EVERY_GAME.test(message) || isQuestionOnly(message) || /^(?:(?:hey|ok|okay|so)[,!]?\s+)*(have|has|did|had)\b|\?\s*$/i.test(message.trim()) || /\b(except|but not|other than|apart from|besides|from)\b/i.test(message)) return undefined;
+  const status = BULK_STATUS.find(([re]) => re.test(message))?.[1];
+  if (!status) return undefined;
+  const named = namedCollection(message, collections);
+  const pointsAtCollection = /\b(this|that|the)\s+(collection|list)\b/i.test(message);
+  const pronounOnly = /\b(all of them|them all|them|those)\b/i.test(message) && !/\bgames?\b/i.test(message.replace(/\b(in|of)\s+(this|that|the)\s+(collection|list)\b/i, ""));
+  const last = exchanges.slice(-1);
+  const collection = named ?? (pointsAtCollection ? pageCollection ?? lastMentionedCollection(exchanges, collections) : undefined) ?? (pronounOnly ? pageCollection ?? lastMentionedCollection(last, collections) : undefined);
+  return collection ? { collection, status } : undefined;
+}
+
 // ---- Changes the model planned that the message never asked for. ----
 const STATUS_WORDS =
   /\b(play\w*|start\w*|began|begun|finish\w*|beat\w*|complete\w*|complted|done|paus\w*|unpaus\w*|resum\w*|continu\w*|break|on hold|drop\w*|quit\w*|gave up|giving up|abandon\w*|plan\w*|backlog|status|mark\w*|set|move|100%|platinum\w*|credits)\b/i;

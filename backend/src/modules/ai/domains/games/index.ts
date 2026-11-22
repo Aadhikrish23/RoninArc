@@ -7,7 +7,7 @@ import { LibraryContextProvider } from "./context/LibraryContextProvider";
 import { ReviewContextProvider } from "./context/ReviewContextProvider";
 import { CollectionContextProvider } from "./context/CollectionContextProvider";
 import entityResolver from "./entity/EntityResolver";
-import { normalizeSlang, resolveOrdinals, withPageGame } from "./conversation/FollowUps";
+import { normalizeSlang, resolveOrdinals, splitDeleteCollectionLast, withPageGame } from "./conversation/FollowUps";
 import { lastNamedTitle } from "./conversation/TargetGrounding";
 import { followUpOffer } from "./conversation/DirectActions";
 import { factsForQuestion } from "./conversation/GameFacts";
@@ -44,6 +44,7 @@ export const gamesPack: DomainPack = {
 
   // "add the second one" right after a list of picks names that pick.
   normalizeMessage: (message, lastExchange) => resolveOrdinals(normalizeSlang(message), lastExchange),
+  splitConfirmLast: splitDeleteCollectionLast,
   withPageContext: withPageGame,
   preRoute,
   correctPlan(plan, { message, lastReply, requestContext }) {

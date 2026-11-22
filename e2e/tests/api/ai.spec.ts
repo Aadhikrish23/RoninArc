@@ -294,6 +294,21 @@ test.describe("AI chat API (/ai/chat)", () => {
       expect(body).toMatchObject({ success: true, message: "**Cozy Nights** has 1 game:\n- Fallout Shelter" });
     });
 
+    test("'mark all the games in this collection as completed' changes every game in it @positive", async ({ api }) => {
+      const col = (await json(await api.post("/collection", { name: "Mixed" }))).Data;
+      const a = await api.addGame(shelter);
+      const b = await api.addGame(byName("Celeste"));
+      await api.addGame(byName("Hitman"));
+      await api.post(`/collection/${col._id}/games`, { gameId: a._id });
+      await api.post(`/collection/${col._id}/games`, { gameId: b._id });
+      await chat(api, "what's in mixed?");
+      const { body } = await chat(api, "mark all the games in this collection as completed");
+      expect(body.success).toBe(true);
+      const games = (await json(await api.get("/game"))).Data;
+      const list = games.games ?? games;
+      expect(list.filter((g: any) => g.progressStatus === "completed").map((g: any) => g.title).sort()).toEqual([a.title, b.title].sort());
+    });
+
     test("'read me my notes for <game>' reads them and saves nothing @positive", async ({ api }) => {
       const game = await api.addGame(shelter);
       await api.post(`/notes/${game._id}`, { content: "build the power room first" });

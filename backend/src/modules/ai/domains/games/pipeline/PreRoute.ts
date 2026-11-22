@@ -1,3 +1,6 @@
+import { Types } from "mongoose";
+import CollectionModel from "../../../../collection/CollectionModel";
+import LibraryGame from "../../../../library/LibraryGame";
 import { IntentPlan } from "../../../intent/IntentPlan";
 import { IntentType } from "../intent/IntentType";
 import { IntentParameterType } from "../../../intent/IntentParameterType";
@@ -15,6 +18,7 @@ import {
   isQuestionOnly,
   parseCollectionCommand,
   namedCollection,
+  parseBulkStatus,
   parseQuickCommand,
   parseQuickCommands,
   type QuickCommand,
@@ -149,6 +153,20 @@ export async function preRoute({ userId, requestId, message, client, session, re
     }
     pendingConfirmations.put(userId, { run: result.run, label: result.label });
     return reply(confirmationResponse(requestId, message, result.question, "Yes, delete it"));
+  }
+
+  // "mark all the games in this collection as completed", "i completed all of them": one status change per game in it.
+  const bulk = parseBulkStatus(message, requestContext.library.collections, recentExchanges.get(userId), page.collectionName);
+  if (bulk) {
+    const col = (await CollectionModel.findOne({ userId: new Types.ObjectId(userId), name: bulk.collection }).select("gameIds").lean()) as any;
+    const games = ((await LibraryGame.find({ _id: { $in: col?.gameIds ?? [] }, userId: new Types.ObjectId(userId) }).select("title").lean()) as any[]).map((g) => g.title as string);
+    if (games.length === 0) return reply({ success: true, message: `"${bulk.collection}" has no games in it, so nothing changed.` });
+    const intents = games.map((title) => ({
+      type: IntentType.SetStatus,
+      targets: [{ type: IntentTargetType.Game, name: title }],
+      parameters: [{ type: IntentParameterType.Status, value: bulk.status }],
+    }));
+    return { kind: "plan", plan: { id: requestId, requestId, intents: intents as any[] }, notice };
   }
 
   // "what's in cozy nights?", "read me my notes": answered from the data, never guessed.

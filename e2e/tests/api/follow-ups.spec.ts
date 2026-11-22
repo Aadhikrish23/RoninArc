@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { asksForOpinion, asksToReadNotes, collectionDirection, isQuestionOnly, meansDroppedStatus, normalizeSlang, parseCollectionCommand, parseQuickCommand, parseQuickCommands, fillCollectionThere, pinPronoun, saveThatAsNote, recommendationFollowUp, resolveOrdinals, simpleAddTitle, statedScore, unsupportedReply, wasAskedFor, withPageGame } from "../../../backend/src/modules/ai/domains/games/conversation/FollowUps";
+import { asksForOpinion, asksToReadNotes, collectionDirection, isQuestionOnly, meansDroppedStatus, normalizeSlang, parseCollectionCommand, parseBulkStatus, splitDeleteCollectionLast, parseQuickCommand, parseQuickCommands, fillCollectionThere, pinPronoun, saveThatAsNote, recommendationFollowUp, resolveOrdinals, simpleAddTitle, statedScore, unsupportedReply, wasAskedFor, withPageGame } from "../../../backend/src/modules/ai/domains/games/conversation/FollowUps";
 import { isConfirmReply, noAndMore, yesAndMore } from "../../../backend/src/modules/ai/conversation/PendingConfirmationStore";
 import { RECOMMEND_ASK } from "../../../backend/src/modules/ai/domains/games/pipeline/Patterns";
 import { namedTitles, sameGame } from "../../../backend/src/modules/ai/domains/games/conversation/TargetGrounding";
@@ -205,6 +205,26 @@ test.describe("AI: round 11 names and renames", () => {
   });
   test("'last night' doesn't typo-match Hollow Knight @negative", () => {
     expect(namedTitles("started hades last night", owned)).toEqual([]);
+  });
+  test("'mark all the games in this collection as completed' and its variants @positive", () => {
+    const cols = ["Batman Arkham", "God of War"];
+    const talk = [{ user: "what's in batman arkham", assistant: "**Batman Arkham** has 4 games:\n- A" }];
+    for (const m of ["mark all the games in this collection as completed", "i have completed all the games in this collection", "i completed all of them", "mark them as completed", "mark every game in batman arkham as finished"]) {
+      expect(parseBulkStatus(m, cols, talk), m).toEqual({ collection: "Batman Arkham", status: "completed" });
+    }
+    // Not a bulk change: a question, an exception, or no collection in sight.
+    expect(parseBulkStatus("have i completed all the games in this collection?", cols, talk)).toBeUndefined();
+    expect(parseBulkStatus("mark all of them as completed except the first", cols, talk)).toBeUndefined();
+    expect(parseBulkStatus("mark them as completed", cols, [])).toBeUndefined();
+    expect(parseBulkStatus("i completed all of them", cols, [{ user: "hi", assistant: "hello" }])).toBeUndefined();
+  });
+  test("the delete that asks for a yes is split off to run last @positive", () => {
+    expect(splitDeleteCollectionLast("mark all the games in this collection as completed and delete the other collection called just batman")).toEqual({
+      first: "mark all the games in this collection as completed",
+      last: "delete the other collection called just batman",
+    });
+    expect(splitDeleteCollectionLast("delete the batman collection")).toBeUndefined();
+    expect(splitDeleteCollectionLast("remove hades from my soulslikes collection and rate it 9")).toBeUndefined();
   });
   test("'rename this collection to X and ...' uses the collection just discussed @positive", () => {
     const talk = [{ user: "put them in one collection", assistant: 'I\'ve created the collection "Arkham".' }];

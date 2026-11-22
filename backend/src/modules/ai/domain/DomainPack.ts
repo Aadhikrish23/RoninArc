@@ -45,6 +45,8 @@ export interface DomainPack {
   // ---- Reading the message ----
   /** Slang, typos and references ("the second one") resolved before anything else. */
   normalizeMessage(message: string, lastExchange?: Exchange): string;
+  /** "do A and delete the collection B": the part that needs a yes must come last, so A runs first. */
+  splitConfirmLast?(message: string): { first: string; last: string } | undefined;
   /** A question about "this one" on an item's page names that item. */
   withPageContext(message: string, pageTitle?: string): string;
   /**

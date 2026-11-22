@@ -123,6 +123,14 @@ export class AIRuntime {
           confirmed = true;
         }
 
+        // "do A and delete the collection B": A first, then the part that asks for a yes.
+        const split = !intentPlan ? domain.splitConfirmLast?.(cleanRequest) : undefined;
+        if (split) {
+          const first: RuntimeResponse = await this.chat(userId, split.first, `${requestId}-a`, client);
+          const last: RuntimeResponse = await this.chat(userId, split.last, `${requestId}-b`, client);
+          return finish(withRest(first.message ?? "", split.last, last));
+        }
+
         // A bare "no" / "never mind" with nothing pending just means "leave it".
         if (!intentPlan && isCancelReply(cleanRequest) && session.status !== "WAITING_FOR_CLARIFICATION") {
           return finish({ success: true, status: "CANCELLED", message: "Okay, I won't change anything." });
