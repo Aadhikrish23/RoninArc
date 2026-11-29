@@ -95,6 +95,14 @@ Current release: **1.0.7**, on [GitHub releases](https://github.com/Aadhikrish23
 - "Read me my notes" is always a library lookup, whichever step the model plans.
 - **`backend/scripts/ai-model-eval.cjs`** replays a real prompt from an app log with 24 varied messages and scores each model, so model changes are judged before they ship (the test suite uses a stand-in model and cannot).
 
+## Unreleased (on `main`, not in an installer yet)
+
+Fixes to the assistant found by using it:
+- **"Rename this collection to X"** uses the collection the conversation was just about. If it still has to ask "which collection?", your answer finishes the original request.
+- **Changing a whole collection at once:** "mark all the games in this collection as completed", "I completed all of them" and "mark them as completed" set every game in it. Questions and "except…" are left alone.
+- **Several steps with a delete:** in "do A and delete the collection B", A runs first and the delete's confirmation comes last. Before, A was silently dropped.
+- **"Add all the Assassin's Creed games":** when the model names the series as one game, the app asks IGDB for the franchise's PC games (and titles starting with the series name) and adds each one. The title-prefix part has not been checked against live IGDB yet.
+
 ## Next
 
 - **A standing AI regression set:** grow the 24-message evaluation, and run it whenever a model or the planner prompt changes.
