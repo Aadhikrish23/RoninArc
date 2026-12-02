@@ -135,7 +135,9 @@ export async function expandSeriesAdditions(plan: IntentPlan, message: string, l
   const name = target?.name?.trim();
   // The model's one game must be the series itself ("Assassin's Creed"), as the user said it.
   if (!name || !words(words(name)).includes(words(asked[1]).split(" ")[0])) return undefined;
-  const titles = await lookup(name).catch(() => []);
+  // The model sometimes plans the user's own phrase ("all the batman arkham games"): look up the series they said.
+  const series = /^(all|every|each)\b|\bgames?$/i.test(name) ? asked[1].trim() : name;
+  const titles = await lookup(series).catch(() => []);
   if (titles.length < 2) return undefined;
   const status = plan.intents.filter((i) => i !== adds[0] && (i.targets ?? []).some((t) => words(t.name ?? "") === words(name)));
   plan.intents = plan.intents.flatMap((intent) => {

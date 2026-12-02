@@ -327,7 +327,8 @@ export function simpleAddTitle(message: string): string | undefined {
   const match = message.trim().match(SIMPLE_ADD);
   if (!match) return undefined;
   const title = withoutPoliteness(match[1]);
-  if (!title || title.length > 60 || NOT_A_TITLE.test(title) || /^(a|an|the|some|it|that|this|them)\b/i.test(title)) return undefined;
+  // "add all the batman arkham games" asks for a whole series, which is not one game's title.
+  if (!title || title.length > 60 || NOT_A_TITLE.test(title) || /^(a|an|the|some|it|that|this|them|all|every|each)\b/i.test(title)) return undefined;
   return title;
 }
 

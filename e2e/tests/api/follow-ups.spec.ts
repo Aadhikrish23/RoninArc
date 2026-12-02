@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { asksForOpinion, asksToReadNotes, collectionDirection, isQuestionOnly, meansDroppedStatus, normalizeSlang, parseCollectionCommand, parseBulkStatus, splitDeleteCollectionLast, parseQuickCommand, parseQuickCommands, fillCollectionThere, pinPronoun, saveThatAsNote, recommendationFollowUp, resolveOrdinals, simpleAddTitle, statedScore, unsupportedReply, wasAskedFor, withPageGame } from "../../../backend/src/modules/ai/domains/games/conversation/FollowUps";
+import { finishedGamesIn } from "../../../backend/src/modules/ai/domains/games/pipeline/PlanCorrections";
 import { expandSeriesAdditions } from "../../../backend/src/modules/ai/domains/games/pipeline/SeriesCollection";
 import { isConfirmReply, noAndMore, yesAndMore } from "../../../backend/src/modules/ai/conversation/PendingConfirmationStore";
 import { RECOMMEND_ASK } from "../../../backend/src/modules/ai/domains/games/pipeline/Patterns";
@@ -538,5 +539,25 @@ test.describe("AI: 'add all the X games' expands a series the model named as one
     expect(await expandSeriesAdditions(p, "add all the assassin's creed games", async () => [])).toBeUndefined();
     expect(await expandSeriesAdditions(p, "add all the assassin's creed games", async () => { throw new Error("down"); })).toBeUndefined();
     expect(p.intents).toHaveLength(1);
+  });
+});
+
+test.describe("AI: series and note phrasing found in the review run", () => {
+  test("'add all the X games' is not one game's title @negative", () => {
+    expect(simpleAddTitle("add all the batman arkham games")).toBeUndefined();
+    expect(simpleAddTitle("add every souls game")).toBeUndefined();
+    expect(simpleAddTitle("add hades")).toBe("hades");
+  });
+  test("note text with 'beat X' does not add a game @negative", () => {
+    expect(finishedGamesIn("add a note on elden ring: beat Malenia before Elden Beast")).toEqual([]);
+    expect(finishedGamesIn("note: beat the boss with fire")).toEqual([]);
+    expect(finishedGamesIn("i beat elden ring")).toEqual(["elden ring"]);
+  });
+  test("a model that plans the user's phrase as the game still gets the series looked up @positive", async () => {
+    const p = { id: "p", requestId: "p", intents: [{ type: "AddGame", targets: [{ type: "Library", name: "all the batman arkham games" }], parameters: [] }] } as any;
+    let asked = "";
+    await expandSeriesAdditions(p, "add all the batman arkham games", async (s) => { asked = s; return ["Batman: Arkham Asylum", "Batman: Arkham City"]; });
+    expect(asked).toBe("batman arkham");
+    expect(p.intents).toHaveLength(2);
   });
 });

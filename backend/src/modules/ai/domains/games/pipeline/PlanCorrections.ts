@@ -4,7 +4,7 @@ import { IntentParameterType } from "../../../intent/IntentParameterType";
 import { IntentTargetType } from "../../../intent/IntentTargetType";
 import { READ_ONLY } from "../conversation/TargetGrounding";
 import { titleMatchScore } from "../../../../igdb/titleMatch";
-import { asksToReadNotes, collectionDirection, collectionDirectionFor, isQuestionOnly, meansDroppedStatus, statedScore, wasAskedFor } from "../conversation/FollowUps";
+import { NOTE_WRITE, asksToReadNotes, collectionDirection, collectionDirectionFor, isQuestionOnly, meansDroppedStatus, statedScore, wasAskedFor } from "../conversation/FollowUps";
 
 /**
  * The plan, corrected by what the user actually said: the model's reading of a message
@@ -145,6 +145,8 @@ const NOT_A_GAME =/^(it|them|that|this|those|these|the game|the games|all|everyt
 /** "i even beat elden ring and dark souls 1": the games named after "beat"/"finished" in a statement. */
 export function finishedGamesIn(message: string): string[] {
   const names: string[] = [];
+  // "add a note on elden ring: beat Malenia before Elden Beast" is note text, not news about a game "Malenia before Elden Beast".
+  if (NOTE_WRITE.test(message)) return names;
   for (const sentence of message.split(/(?:\.\.\.|[.?!;\n])+/)) {
     const match = sentence.match(FINISHED);
     if (!match) continue;
