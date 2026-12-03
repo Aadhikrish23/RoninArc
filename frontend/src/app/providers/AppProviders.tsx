@@ -14,6 +14,15 @@ import AppErrorBoundary from "../../shared/components/AppErrorBoundary";
 // instead of shouting in all caps.
 const theme = extendTheme({
   shadows: { outline: "0 0 0 3px rgba(159, 122, 234, 0.6)" },
+  styles: {
+    global: {
+      // One clear keyboard ring on everything focusable (links, cards, selects), not a faint border on a few.
+      "a:focus-visible, button:focus-visible, select:focus-visible, [role=button]:focus-visible, [tabindex]:focus-visible": {
+        outline: "2px solid #9f7aea",
+        outlineOffset: "2px",
+      },
+    },
+  },
   components: {
     Badge: { baseStyle: { textTransform: "none", letterSpacing: "normal" } },
     Input: { defaultProps: { focusBorderColor: "purple.400" } },

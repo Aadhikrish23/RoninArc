@@ -58,11 +58,17 @@ function Section({
         {subtitle}
       </Text>
       {loading ? (
-        <SimpleGrid columns={{ base: 1, sm: 2, lg: 3 }} spacing={5}>
-          {[0, 1, 2].map((i) => (
-            <Skeleton key={i} h="320px" borderRadius="xl" />
-          ))}
-        </SimpleGrid>
+        <>
+          {/* Picks can take a while (the game database is asked live); say so instead of showing bare boxes. */}
+          <Text role="status" color={muted} fontSize="sm" mb={3}>
+            Finding picks for you. This can take a few seconds.
+          </Text>
+          <SimpleGrid columns={{ base: 1, sm: 2, lg: 3 }} spacing={5}>
+            {[0, 1, 2].map((i) => (
+              <Skeleton key={i} h="320px" borderRadius="xl" />
+            ))}
+          </SimpleGrid>
+        </>
       ) : items.length === 0 ? (
         <Box borderWidth="1px" borderStyle="dashed" borderRadius="xl" p={8} textAlign="center">
           <Text color={muted}>{empty}</Text>

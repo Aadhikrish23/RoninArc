@@ -38,7 +38,7 @@ function Navbar() {
       as="header"
       borderBottomWidth="1px"
       borderColor={subtleBorder}
-      py={4}
+      py={{ base: 3, md: 4 }}
       bg={useColorModeValue("whiteAlpha.900", "gray.900")}
       backdropFilter="blur(12px)"
       position="sticky"
@@ -46,16 +46,17 @@ function Navbar() {
       zIndex={10}
     >
       {/* Same width and gutter as the library pages, so the logo lines up with the content. */}
-      <Flex align="center" maxW="1400px" mx="auto" px={6}>
-        <Heading as="button" size="md" cursor="pointer" aria-label="RoninArc home" onClick={() => navigate("/", { state: { libraryHome: Date.now() } })}>
+      <Flex align="center" maxW="1400px" mx="auto" px={{ base: 3, md: 6 }}>
+        <Heading as="button" size={{ base: "sm", md: "md" }} cursor="pointer" aria-label="RoninArc home" onClick={() => navigate("/", { state: { libraryHome: Date.now() } })}>
           RoninArc
         </Heading>
 
         {/* Navigation Buttons */}
-        <HStack spacing={4} ml={10}>
+        <HStack spacing={{ base: 1, md: 4 }} ml={{ base: 2, md: 10 }}>
           <Button
             {...tab("dashboard")}
             size="sm"
+            px={{ base: 2, md: 3 }}
             onClick={() => navigate("/dashboard")}
           >
             Dashboard
@@ -64,6 +65,7 @@ function Navbar() {
           <Button
             {...tab("library")}
             size="sm"
+            px={{ base: 2, md: 3 }}
             onClick={() => navigate("/", { state: { libraryHome: Date.now() } })}
           >
             Library
@@ -72,6 +74,7 @@ function Navbar() {
           <Button
             {...tab("settings")}
             size="sm"
+            px={{ base: 2, md: 3 }}
             onClick={() => navigate("/settings")}
           >
             Settings
@@ -81,9 +84,10 @@ function Navbar() {
         <Spacer />
 
         {/* User Profile */}
-        <HStack spacing={3}>
+        <HStack spacing={3} flexShrink={0}>
           <Avatar size="sm" name={displayName} bg="purple.500" color="white" />
-          <Text fontSize="sm">{displayName}</Text>
+          {/* Phones have no room for the name next to three tabs; the avatar keeps the initial. */}
+          <Text fontSize="sm" display={{ base: "none", md: "block" }}>{displayName}</Text>
 
           {/* TODO: Logout button later */}
         </HStack>

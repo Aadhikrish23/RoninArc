@@ -121,10 +121,10 @@ function Hero() {
         alignItems="center"
         gap={{ base: 6, lg: 10 }}
         pt={{ base: 8, md: 14 }}
-        pb={{ base: 16, md: 24 }}
+        pb={{ base: 12, md: 16 }}
       >
         <Box order={{ base: 2, lg: 1 }}>
-          <Heading as="h1" fontSize={{ base: "2.6rem", sm: "3.4rem", md: "4.4rem", xl: "5.1rem" }} lineHeight={0.98} sx={{ textWrap: "balance" }}>
+          <Heading as="h1" fontSize={{ base: "2.6rem", sm: "3.4rem", md: "4.4rem", xl: "5.1rem" }} lineHeight={1.05} sx={{ textWrap: "balance" }}>
             Every game you own. One library you can{" "}
             <Text as="span" color="ember.400">
               talk to.
