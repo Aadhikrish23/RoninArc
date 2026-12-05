@@ -17,6 +17,7 @@ import { useAuth } from "../../features/auth/context/AuthContext";
 import GameDetailsPage from "../../features/library/pages/GameDetailsPage";
 import EpicOAuthCallback from "../../features/providers/epic/pages/EpicOAuthCallback";
 import CollectionDetailsPage from "../../features/collections/pages/CollectionDetailsPage";
+import HallHome from "../../features/hall/HallHome";
 import RecommendationsPage from "../../features/recommendations/pages/RecommendationsPage";
 
 function RequireAuth({ children }: { children: JSX.Element }) {
@@ -47,7 +48,8 @@ export default function AppRouter() {
           </RequireAuth>
         }
       >
-        <Route path="/" element={<LibraryPage />} />
+        <Route path="/" element={<HallHome />} />
+        <Route path="/library" element={<LibraryPage />} />
         <Route path="/library/browse" element={<BrowsePage />} />
 
         <Route path="/dashboard" element={<DashboardPage />} />

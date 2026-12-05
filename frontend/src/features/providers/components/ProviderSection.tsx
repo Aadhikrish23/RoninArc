@@ -1,4 +1,5 @@
-import { SettingsPanel, SettingsSection } from "../../settings/components/SettingsLayout";
+import { SimpleGrid } from "@chakra-ui/react";
+import { SettingsSection } from "../../settings/components/SettingsLayout";
 
 interface Props {
   title?: string;
@@ -9,7 +10,9 @@ interface Props {
 export default function ProviderSection({ title = "Game sources", description, children }: Props) {
   return (
     <SettingsSection id="sources" title={title} description={description}>
-      <SettingsPanel>{children}</SettingsPanel>
+      <SimpleGrid columns={{ base: 1, md: 2 }} spacing={3} pb={3}>
+        {children}
+      </SimpleGrid>
     </SettingsSection>
   );
 }

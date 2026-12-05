@@ -106,7 +106,7 @@ function Login() {
             width={["90%", "460px", "500px"]}
             bg="gray.800"
             borderRadius="xl"
-            boxShadow="0 12px 40px rgba(159, 122, 234, 0.28)" borderWidth="1px" borderColor="whiteAlpha.100"
+            boxShadow="0 12px 40px rgba(229, 50, 45, 0.28)" borderWidth="1px" borderColor="whiteAlpha.100"
             p={8}
           >
             {/* Brand / Title */}
@@ -133,7 +133,7 @@ function Login() {
                   _hover={{ borderColor: "gray.500" }}
                   _focus={{
                     borderColor: "purple.400",
-                    boxShadow: "0 0 0 1px #9F7AEA",
+                    boxShadow: "0 0 0 1px #e5322d",
                   }}
                   value={email}
                   onChange={(e) => {
@@ -155,7 +155,7 @@ function Login() {
                     _hover={{ borderColor: "gray.500" }}
                     _focus={{
                       borderColor: "purple.400",
-                      boxShadow: "0 0 0 1px #9F7AEA",
+                      boxShadow: "0 0 0 1px #e5322d",
                     }}
                     value={password}
                     onChange={(e) => {

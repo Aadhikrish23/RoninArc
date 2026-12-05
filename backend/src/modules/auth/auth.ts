@@ -25,6 +25,7 @@ authRouter.patch(
   rateLimit({ windowMs: 15 * 60_000, max: 10, message: "Too many tries. Wait a few minutes.", key: (req) => String((req as any).user?.id) }),
   authcontroller.setEmail,
 );
+authRouter.patch("/name", authMiddleware, authcontroller.setName);
 authRouter.delete("/account", authMiddleware, authcontroller.deleteAccount);
 authRouter.post("/logout-all", authMiddleware, authcontroller.logoutAllDevices);
 

@@ -24,6 +24,10 @@ const userSignup = async (displayName: string, email: string, password: string):
 const setEmail = async (email: string, password: string) =>
   (await api.patch<{ Status: string; Data: { name: string; displayName: string; email: string | null } }>("auth/email", { email: email.trim(), password })).data.Data;
 
+/** Change the name shown in the app. */
+const setName = async (name: string) =>
+  (await api.patch<{ Status: string; Data: { name: string; displayName: string; email: string | null } }>("auth/name", { name: name.trim() })).data.Data;
+
 /** The signed-in account, including whether it still needs an email. */
 const me = async () =>
   (await api.get<{ Status: string; Data: { id: string; displayName: string; email: string | null; needsEmail: boolean } }>("auth/me")).data.Data;
@@ -45,6 +49,7 @@ export default {
   userLogin,
   userSignup,
   setEmail,
+  setName,
   me,
   logoutUser,
   

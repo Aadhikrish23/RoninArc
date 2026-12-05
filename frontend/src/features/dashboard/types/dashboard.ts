@@ -37,6 +37,8 @@ export interface DashboardOverview {
     sessionsLast7Days: number;
     daily: { date: string; minutes: number }[];
     mostPlayed: { game: DashboardGameSummary; minutesPlayed: number }[];
+    /** Minutes played per game id. */
+    minutesByGame: Record<string, number>;
   };
   /** Plan to Play + Playing + Paused; no-status games are only counted in unsortedCount. */
   backlog: {

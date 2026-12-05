@@ -14,7 +14,7 @@ const throwAsync = (page: any, message: string) =>
 
 test.describe("Error monitoring (frontend)", () => {
   test("an uncaught browser error lands in the backend log with stack, url and user @positive", async ({ authedPage: page }) => {
-    await open(page, "/");
+    await open(page, "/library");
     await expect(page.getByRole("heading", { name: "My Library" })).toBeVisible();
     const message = `ui-boom-${randomUUID()}`;
     await throwAsync(page, message);
@@ -29,7 +29,7 @@ test.describe("Error monitoring (frontend)", () => {
   });
 
   test("an unhandled promise rejection is captured too @positive", async ({ authedPage: page }) => {
-    await open(page, "/");
+    await open(page, "/library");
     await expect(page.getByRole("heading", { name: "My Library" })).toBeVisible();
     const message = `ui-reject-${randomUUID()}`;
     await page.evaluate((m) => {
@@ -40,7 +40,7 @@ test.describe("Error monitoring (frontend)", () => {
   });
 
   test("errors are also reported to Sentry from the browser @positive", async ({ authedPage: page }) => {
-    await open(page, "/");
+    await open(page, "/library");
     await expect(page.getByRole("heading", { name: "My Library" })).toBeVisible();
     // Sentry's browser SDK loads lazily; give it a moment before throwing.
     await page.waitForTimeout(1500);
@@ -51,7 +51,7 @@ test.describe("Error monitoring (frontend)", () => {
   });
 
   test("while offline, errors queue locally and are delivered once back online @positive", async ({ authedPage: page, context }) => {
-    await open(page, "/");
+    await open(page, "/library");
     await expect(page.getByRole("heading", { name: "My Library" })).toBeVisible();
 
     await context.setOffline(true);
@@ -73,7 +73,7 @@ test.describe("Error monitoring (frontend)", () => {
   });
 
   test("a queued error survives a reload and is sent on the next start @positive", async ({ authedPage: page, context }) => {
-    await open(page, "/");
+    await open(page, "/library");
     await expect(page.getByRole("heading", { name: "My Library" })).toBeVisible();
     await context.setOffline(true);
     const message = `ui-restart-${randomUUID()}`;

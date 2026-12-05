@@ -14,7 +14,12 @@ import { useAuth } from "../../auth/context/AuthContext";
 import { eventBus } from "../../../shared/events/EventBus";
 import { AI_LAUNCH_EVENT } from "../../library/context/LaunchContext";
 
-import type { AISettings } from "../components/AISettingsModal";
+export interface AISettings {
+  systemPersona: "default" | "technical" | "gamer";
+  temperature: number;
+  /** Show how long each step of a reply took (for debugging). Off by default. */
+  showTechnicalDetails?: boolean;
+}
 
 interface AIContextType {
   messages: Message[];

@@ -6,12 +6,15 @@ import type { ReactNode } from "react";
  * over a panel of rows: what a setting is on the left, its buttons on the right.
  */
 
-export function SettingsSection({ id, title, description, children }: { id?: string; title: string; description?: string; children: ReactNode }) {
+export function SettingsSection({ id, title, description, danger = false, children }: { id?: string; title: string; description?: string; danger?: boolean; children: ReactNode }) {
   const muted = useColorModeValue("gray.600", "gray.400");
+  const bg = useColorModeValue("white", "gray.800");
+  const dangerText = useColorModeValue("red.600", "red.300");
+  const border = useColorModeValue(danger ? "red.200" : "gray.200", danger ? "rgba(252,129,129,0.35)" : "whiteAlpha.100");
   return (
-    <Box as="section" id={id} aria-labelledby={id ? `${id}-title` : undefined}>
-      <Box mb={3}>
-        <Heading as="h2" id={id ? `${id}-title` : undefined} fontSize="md" fontWeight="semibold">
+    <Box as="section" id={id} aria-labelledby={id ? `${id}-title` : undefined} bg={bg} borderWidth="1px" borderColor={border} borderRadius="2xl" px={{ base: 4, md: 6 }} pt={5} pb={2} minW={0}>
+      <Box mb={2}>
+        <Heading as="h2" id={id ? `${id}-title` : undefined} fontSize="md" fontWeight="semibold" color={danger ? dangerText : undefined}>
           {title}
         </Heading>
         {description && (
@@ -25,19 +28,11 @@ export function SettingsSection({ id, title, description, children }: { id?: str
   );
 }
 
-export function SettingsPanel({ danger = false, children, ...rest }: { danger?: boolean; children: ReactNode } & BoxProps) {
-  const bg = useColorModeValue("white", "gray.800");
-  const border = useColorModeValue(danger ? "red.200" : "gray.200", danger ? "rgba(252,129,129,0.35)" : "whiteAlpha.100");
+/** The rows of a card: only thin dividers between them. */
+export function SettingsPanel({ children, ...rest }: { danger?: boolean; children: ReactNode } & BoxProps) {
   const line = useColorModeValue("gray.200", "whiteAlpha.100");
   return (
-    <Box
-      bg={bg}
-      borderWidth="1px"
-      borderColor={border}
-      borderRadius="xl"
-      sx={{ "& > * + *": { borderTopWidth: "1px", borderTopColor: line } }}
-      {...rest}
-    >
+    <Box sx={{ "& > * + *": { borderTopWidth: "1px", borderTopColor: line } }} {...rest}>
       {children}
     </Box>
   );
@@ -54,15 +49,22 @@ interface RowProps {
   actions?: ReactNode;
   /** Shaded, for a question asked in place ("Stop syncing this PC?"). */
   highlight?: boolean;
+  /** A bordered tile with the buttons under the text, for rows shown side by side (game sources). */
+  tile?: boolean;
   children?: ReactNode;
 }
 
-export function SettingsRow({ label, status, detail, lead, actions, highlight, children }: RowProps) {
+export function SettingsRow({ label, status, detail, lead, actions, highlight, tile, children }: RowProps) {
   const muted = useColorModeValue("gray.600", "gray.400");
   const shade = useColorModeValue("gray.50", "whiteAlpha.50");
+  const tileBorder = useColorModeValue("gray.200", "whiteAlpha.100");
   return (
-    <Box px={5} py={4} bg={highlight ? shade : undefined}>
-      <Grid templateColumns={{ base: "1fr", md: "minmax(0, 1fr) auto" }} gap={{ base: 3, md: 6 }} alignItems="center">
+    <Box
+      py={3.5}
+      bg={highlight ? shade : undefined}
+      {...(tile ? { px: 4, borderWidth: "1px", borderColor: tileBorder, borderRadius: "xl", sx: { "&&": { borderTopWidth: "1px" } } } : {})}
+    >
+      <Grid templateColumns={tile ? "1fr" : { base: "1fr", md: "minmax(0, 1fr) auto" }} gap={{ base: 3, md: 6 }} alignItems="center">
         <HStack spacing={3.5} minW={0} align="center">
           {lead}
           <Box minW={0}>
@@ -80,7 +82,7 @@ export function SettingsRow({ label, status, detail, lead, actions, highlight, c
           </Box>
         </HStack>
         {actions && (
-          <Flex gap={2} align="center" justify={{ base: "flex-start", md: "flex-end" }} flexWrap="wrap">
+          <Flex gap={2} align="center" justify={tile ? "flex-start" : { base: "flex-start", md: "flex-end" }} flexWrap="wrap">
             {actions}
           </Flex>
         )}
@@ -124,7 +126,7 @@ export function IconTile({ children }: { children: ReactNode }) {
 export function SettingsNote({ children }: { children: ReactNode }) {
   const muted = useColorModeValue("gray.600", "gray.400");
   return (
-    <Box px={5} py={3} fontSize="13px" color={muted}>
+    <Box py={3} fontSize="13px" color={muted}>
       {children}
     </Box>
   );

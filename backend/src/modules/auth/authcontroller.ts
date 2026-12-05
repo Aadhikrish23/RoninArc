@@ -54,6 +54,15 @@ const setEmail = async (req: Request, res: Response, next: NextFunction) => {
   }
 };
 
+const setName = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const data = await authServices.setDisplayName(req.user.id, req.body?.name);
+    return res.status(200).json({ Status: "Success", Data: data });
+  } catch (error) {
+    next(error);
+  }
+};
+
 const refreshToken = async (
   req: Request,
   res: Response,
@@ -247,6 +256,7 @@ export default {
 
   refreshToken,
   getCurrentUser,
+  setName,
 
   logoutUser,
   logoutAllDevices,

@@ -13,6 +13,7 @@ import { ArrowBackIcon } from "@chakra-ui/icons";
 
 import { Button } from "@chakra-ui/react";
 
+import Crumbs from "../../../shared/components/Crumbs";
 import { useNavigate } from "react-router-dom";
 
 import { useLocation, useParams } from "react-router-dom";
@@ -111,7 +112,7 @@ export default function GameDetailsPage() {
     });
     // Back to where you came from (All Games, a collection); a direct visit lands on the library.
     if (location.key !== "default") navigate(-1);
-    else navigate("/");
+    else navigate("/library");
   };
 
   const STATUS_NAMES: Record<string, string> = {
@@ -235,6 +236,7 @@ export default function GameDetailsPage() {
 
   return (
     <Box maxW="1400px" mx="auto" px={6} py={8}>
+      <Crumbs items={[{ label: "Library", to: "/library" }, { label: "All games", to: "/library/browse" }, { label: game?.name ?? libraryGame?.title ?? "Game" }]} />
       <Flex justify="space-between" mb={6}>
         <Button
           leftIcon={<ArrowBackIcon />}

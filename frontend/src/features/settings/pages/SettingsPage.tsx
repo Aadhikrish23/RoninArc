@@ -1,7 +1,7 @@
 import {
   Box,
+  Grid,
   Heading,
-  Stack,
   Text,
   useColorModeValue,
   useDisclosure,
@@ -47,7 +47,7 @@ export default function SettingsPage() {
 
   return (
     <Box minH="100vh" bg={bg}>
-      <Box maxW="1400px" mx="auto" px={6} pt={8} pb={24}>
+      <Box maxW="1080px" mx="auto" px={6} pt={8} pb={24}>
         <Box mb={7}>
           <Heading size="lg">Settings</Heading>
           <Text mt={1.5} fontSize="sm" color={mutedText}>
@@ -55,23 +55,26 @@ export default function SettingsPage() {
           </Text>
         </Box>
 
-        {/* One column, in the order people look for things; deleting the account is last. */}
-        <Stack spacing={10} maxW="760px">
+        {/* Cards in two columns; game sources spans both. About is the footer. */}
+        <Grid templateColumns={{ base: "1fr", lg: "repeat(2, minmax(0, 1fr))" }} gap={4} alignItems="start">
           <AccountSection name={username} email={user?.email} onLogout={handleLogout} />
-
-          <ProviderSection title="Game sources" description="Import the games you own. Resync to pick up new purchases.">
-            <SteamProviderCard />
-            <EpicProviderCard />
-          </ProviderSection>
-
           <AppearanceSection />
+
+          <Box gridColumn={{ lg: "1 / -1" }}>
+            <ProviderSection title="Game sources" description="Import the games you own. Resync to pick up new purchases.">
+              <SteamProviderCard />
+              <EpicProviderCard />
+            </ProviderSection>
+          </Box>
+
           <SecuritySection
             onChangePassword={() => setPasswordOpen(true)}
             onLogoutAllDevices={() => setLogoutAllOpen(true)}
           />
-          <SupportSection />
           <DangerZoneSection onDeleteAccount={deleteModal.onOpen} />
-        </Stack>
+        </Grid>
+
+        <SupportSection />
       </Box>
 
       {/* Modals */}

@@ -37,7 +37,7 @@ export default class AppErrorBoundary extends Component<{ children: ReactNode },
             <Button
               variant="ghost"
               onClick={() => {
-                window.location.hash = "#/";
+                window.location.hash = "#/library";
                 this.setState({ error: null });
               }}
             >

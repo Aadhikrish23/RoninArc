@@ -29,6 +29,7 @@ import { useReview } from "../../reviews/hooks/useReview";
 import { useCollection } from "../../collections/hooks/useCollections";
 import { useLaunchGame } from "../hooks/useLaunchGame";
 import { matchesTitle } from "../utils/titleSearch";
+import Crumbs from "../../../shared/components/Crumbs";
 import LoadError from "../../../shared/components/LoadError";
 
 const readPref = (key: string) => {
@@ -176,13 +177,14 @@ export default function BrowsePage() {
     <Box minH="100vh" bg={bg}>
       {/* Extra bottom space so the floating assistant button never covers the last row's status. */}
       <Box maxW="1400px" mx="auto" px={6} pt={8} pb={24}>
+        <Crumbs items={[{ label: "Library", to: "/library" }, { label: "All games" }]} />
         {/* Back navigation & Header */}
         <Flex align="center" gap={4} mb={6}>
           <IconButton
             icon={<ArrowBackIcon />}
             aria-label="Back to library"
             variant="ghost"
-            onClick={() => navigate("/")}
+            onClick={() => navigate("/library")}
           />
           <Heading size="lg">All Games</Heading>
           {!loading && games.length > 0 && (
@@ -201,14 +203,14 @@ export default function BrowsePage() {
               placeholder="Search library..."
               value={searchText}
               onChange={(e) => setSearchText(e.target.value)}
-              maxW="250px"
+              maxW="200px"
               bg={useColorModeValue("white", "gray.800")}
             />
             <Select
               value={selectedProgress}
               onChange={(e) => setSelectedProgress(e.target.value)}
               w="auto"
-              minW="170px"
+              minW="140px"
               aria-label="Progress"
               bg={useColorModeValue("white", "gray.800")}
             >
@@ -224,7 +226,7 @@ export default function BrowsePage() {
               value={selectedOwnership}
               onChange={(e) => setSelectedOwnership(e.target.value)}
               w="auto"
-              minW="180px"
+              minW="140px"
               aria-label="Ownership"
               bg={useColorModeValue("white", "gray.800")}
             >
@@ -236,7 +238,7 @@ export default function BrowsePage() {
               value={selectedInstallation}
               onChange={(e) => setSelectedInstallation(e.target.value)}
               w="auto"
-              minW="180px"
+              minW="140px"
               aria-label="Installation"
               bg={useColorModeValue("white", "gray.800")}
             >
@@ -248,7 +250,7 @@ export default function BrowsePage() {
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value)}
               w="auto"
-              minW="210px"
+              minW="170px"
               aria-label="Sort by"
               bg={useColorModeValue("white", "gray.800")}
             >

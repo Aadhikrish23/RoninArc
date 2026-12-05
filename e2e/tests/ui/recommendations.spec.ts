@@ -10,7 +10,7 @@ const cardIn = (page: any, sectionName: string, title: string) =>
 test.describe("For You (recommendations) page", () => {
   test("lives under the library: no navbar tab, reached via 'See all' @positive", async ({ authedPage: page, api }) => {
     await api.addGame(byName("Celeste"));
-    await open(page, "/");
+    await open(page, "/library");
     await expect(navbar(page).getByRole("button", { name: "For You" })).toHaveCount(0);
     await section(page, "Recommended for you").getByRole("button", { name: "See all" }).click();
     await expect(page).toHaveURL(/#\/recommendations$/);
@@ -114,7 +114,7 @@ test.describe("For You (recommendations) page", () => {
 test.describe("Recommended for you strip (library home)", () => {
   test("shows picks and links to the full page @positive", async ({ authedPage: page, api }) => {
     await api.addGame(byName("Celeste"));
-    await open(page, "/");
+    await open(page, "/library");
     const strip = section(page, "Recommended for you");
     await expect(strip.getByRole("article").first()).toBeVisible();
     await strip.getByRole("button", { name: "See all" }).click();
@@ -132,7 +132,7 @@ test.describe("Recommended for you strip (library home)", () => {
     });
     // Wait for the (emptied) recommendations to arrive; asserting "no strip" earlier passes trivially.
     const answered = page.waitForResponse((r) => r.url().includes("/recommendations?"));
-    await open(page, "/");
+    await open(page, "/library");
     await answered;
     // A small library doesn't repeat Celeste under Recently added; it's under Completed games.
     await expect(page.getByRole("heading", { name: "Completed games" })).toBeVisible();

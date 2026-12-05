@@ -22,7 +22,7 @@ function NotFound() {
         maxW="md"
         bg="gray.800"
         borderRadius="xl"
-        boxShadow="0 12px 40px rgba(159, 122, 234, 0.28)" borderWidth="1px" borderColor="whiteAlpha.100"
+        boxShadow="0 12px 40px rgba(229, 50, 45, 0.28)" borderWidth="1px" borderColor="whiteAlpha.100"
         p={10}
         textAlign="center"
       >

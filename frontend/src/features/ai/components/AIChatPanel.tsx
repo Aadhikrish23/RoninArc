@@ -4,25 +4,19 @@ import {
   Flex,
   Heading,
   HStack,
-  Icon,
+  Image,
   IconButton,
   Text,
   Tooltip,
-  useColorModeValue,
-  useDisclosure,
-  Wrap,
-  WrapItem,
 } from "@chakra-ui/react";
 import { useEffect, useRef, useState } from "react";
 import type { JSX } from "react";
-import { FiSettings, FiTrash2, FiX } from "react-icons/fi";
-import { IoSparklesOutline } from "react-icons/io5";
+import { FiTrash2, FiX } from "react-icons/fi";
 import { useAI } from "../context/AIContext";
 import { useLibrary } from "../../library/hooks/useLibrary";
 import MessageBubbles from "./MessageBubbles";
 import TypingIndicator from "./TypingIndicator";
 import ChatInput from "./ChatInput";
-import AISettingsModal from "./AISettingsModal";
 
 /** Questions are safe to send in one click; anything that changes the library only fills the box. */
 const QUESTION_PROMPTS = ["What should I play tonight?", "What's in my backlog?"];
@@ -31,9 +25,9 @@ interface AIChatPanelProps {
   onClose: () => void;
 }
 
-/** The whole assistant conversation, sized to live inside the quick-access modal. */
+/** The whole assistant conversation, laid out as a command log in a side panel. */
 export default function AIChatPanel({ onClose }: AIChatPanelProps): JSX.Element {
-  const { messages, isTyping, sendMessage, clearConversation, retry, settings, updateSettings } = useAI();
+  const { messages, isTyping, sendMessage, clearConversation, retry } = useAI();
   const messagesEndRef = useRef<HTMLDivElement>(null);
   // Examples about the user's own games ("I finished Celeste" used to be sent for everyone, and
   // marked Celeste Completed for players who didn't even own it).
@@ -46,7 +40,6 @@ export default function AIChatPanel({ onClose }: AIChatPanelProps): JSX.Element 
     ...(unrated ? [`Rate ${unrated.title} 9`] : []),
   ];
   const [draft, setDraft] = useState<{ text: string; key: number }>();
-  const settingsModal = useDisclosure();
   // Clearing wipes the whole chat, so it takes a second click to confirm.
   const [confirmClear, setConfirmClear] = useState(false);
   useEffect(() => {
@@ -54,10 +47,6 @@ export default function AIChatPanel({ onClose }: AIChatPanelProps): JSX.Element 
     const id = setTimeout(() => setConfirmClear(false), 4000);
     return () => clearTimeout(id);
   }, [confirmClear]);
-
-  const headerBg = useColorModeValue("white", "gray.900");
-  const borderColor = useColorModeValue("gray.200", "gray.700");
-  const mutedText = useColorModeValue("gray.500", "gray.400");
 
   const openedRef = useRef(false);
   useEffect(() => {
@@ -76,15 +65,15 @@ export default function AIChatPanel({ onClose }: AIChatPanelProps): JSX.Element 
   }, [messages, isTyping]);
 
   return (
-    <Flex direction="column" h="full" overflow="hidden">
-      <Flex as="header" align="center" gap={3} px={5} py={3} bg={headerBg} borderBottomWidth="1px" borderColor={borderColor}>
-        <Icon as={IoSparklesOutline} w={5} h={5} color="purple.500" />
+    <Flex direction="column" h="full" overflow="hidden" bg="surface">
+      <Flex as="header" align="center" gap={3} px={5} py={3} borderBottomWidth="1px" borderColor="line" borderTopWidth="3px" borderTopColor="#e5322d">
+        <Image src="./logo-mark.png" alt="" boxSize="34px" borderRadius="full" />
         <Box flex="1" minW={0}>
-          <Heading as="h2" size="sm">
-            RoninArc AI Assistant
+          <Heading as="h2" size="sm" letterSpacing="0.18em" textTransform="uppercase">
+            Ronin
           </Heading>
-          <Text fontSize="xs" color={mutedText}>
-            {isTyping ? "Processing..." : messages.length > 0 ? `${messages.length} ${messages.length === 1 ? "message" : "messages"}` : "Ask about your library"}
+          <Text fontSize="xs" color="ink.mute">
+            {isTyping ? "Working on it…" : "Standing by"}
           </Text>
         </Box>
         <HStack spacing={1}>
@@ -102,45 +91,47 @@ export default function AIChatPanel({ onClose }: AIChatPanelProps): JSX.Element 
           >
             {confirmClear ? "Clear chat?" : "Clear"}
           </Button>
-          <Tooltip label="Settings">
-            <IconButton aria-label="Settings" icon={<FiSettings />} size="sm" variant="ghost" onClick={settingsModal.onOpen} isDisabled={isTyping} />
-          </Tooltip>
           <Tooltip label="Close">
             <IconButton aria-label="Close assistant" icon={<FiX />} size="sm" variant="ghost" onClick={onClose} />
           </Tooltip>
         </HStack>
       </Flex>
 
-      <Box flex="1" overflowY="auto" px={{ base: 4, md: 6 }} py={5} display="flex" flexDirection="column">
+      <Box flex="1" overflowY="auto" px={{ base: 4, md: 5 }} py={5} display="flex" flexDirection="column">
         <Box w="full" flex="1">
           {messages.length === 0 ? (
-            <Flex direction="column" align="center" justify="center" minH="full" textAlign="center" py={10}>
-              <Box p={4} borderRadius="full" bg="purple.500" color="white" shadow="lg" mb={5}>
-                <Icon as={IoSparklesOutline} w={8} h={8} />
-              </Box>
-              <Heading size="md" mb={2}>
-                Start a new conversation
-              </Heading>
-              <Text color={mutedText} maxW="420px" fontSize="sm">
-                Talk to me like a friend who knows your library. I can add games, change statuses, rate,
-                take notes, organise collections, answer questions and suggest what to play.
+            <Flex direction="column" justify="center" minH="full" py={8}>
+              <Text fontSize="11px" fontWeight={800} letterSpacing="0.16em" textTransform="uppercase" color="ink.mute">
+                Your library, by command
               </Text>
-              <Wrap justify="center" spacing={2} mt={5} maxW="520px">
-                {QUESTION_PROMPTS.map((prompt) => (
-                  <WrapItem key={prompt}>
-                    <Button size="sm" variant="outline" colorScheme="purple" borderRadius="full" onClick={() => sendMessage(prompt)}>
-                      {prompt}
-                    </Button>
-                  </WrapItem>
+              <Heading size="lg" mt={2} mb={3} lineHeight={1.05} letterSpacing="-0.02em">
+                What's the move?
+              </Heading>
+              <Text color="ink.mute" fontSize="sm" mb={6}>
+                Add games, change a status, rate, take a note, build a collection, or ask what to play next.
+              </Text>
+              <Box borderTopWidth="1px" borderColor="line">
+                {[...QUESTION_PROMPTS.map((p) => ({ p, send: true })), ...actionPrompts.map((p) => ({ p, send: false }))].map(({ p, send }) => (
+                  <Flex
+                    as="button"
+                    key={p}
+                    w="full"
+                    align="center"
+                    gap={3}
+                    py={3}
+                    textAlign="left"
+                    borderBottomWidth="1px"
+                    borderColor="line"
+                    _hover={{ bg: "hover", "& > span": { color: "#ff5c55" } }}
+                    onClick={() => (send ? sendMessage(p) : setDraft({ text: p, key: Date.now() }))}
+                  >
+                    <Box as="span" color="ink.mute" fontWeight={800}>
+                      ›
+                    </Box>
+                    <Text flex={1}>{p}</Text>
+                  </Flex>
                 ))}
-                {actionPrompts.map((prompt) => (
-                  <WrapItem key={prompt}>
-                    <Button size="sm" variant="outline" borderRadius="full" onClick={() => setDraft({ text: prompt, key: Date.now() })}>
-                      {prompt}
-                    </Button>
-                  </WrapItem>
-                ))}
-              </Wrap>
+              </Box>
             </Flex>
           ) : (
             <MessageBubbles
@@ -154,7 +145,7 @@ export default function AIChatPanel({ onClose }: AIChatPanelProps): JSX.Element 
           )}
 
           {isTyping && (
-            <Box mt={4}>
+            <Box mt={5}>
               <TypingIndicator />
             </Box>
           )}
@@ -164,8 +155,6 @@ export default function AIChatPanel({ onClose }: AIChatPanelProps): JSX.Element 
       </Box>
 
       <ChatInput onSendMessage={sendMessage} isDisabled={isTyping} draft={draft} />
-
-      <AISettingsModal isOpen={settingsModal.isOpen} onClose={settingsModal.onClose} settings={settings} onSave={updateSettings} />
     </Flex>
   );
 }

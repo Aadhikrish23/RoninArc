@@ -14,7 +14,7 @@ import { SearchIcon } from "@chakra-ui/icons";
 
 import type { GameSearchResult, Game } from "../types/library";
 import GameSearchDropdown from "./GameSearchDropdown";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type Ref } from "react";
 
 interface GameSearchProps {
   searchText: string;
@@ -27,6 +27,9 @@ interface GameSearchProps {
   searchedText?: string;
   onAddGame: (game: GameSearchResult) => void;
   onSearchSubmit: () => void;
+  /** Top-bar version: smaller, and the suggestions float over the page instead of pushing it down. */
+  compact?: boolean;
+  inputRef?: Ref<HTMLInputElement>;
 }
 
 export default function GameSearch({
@@ -39,6 +42,8 @@ export default function GameSearch({
   searchedText,
   onSearchSubmit,
   onAddGame,
+  compact,
+  inputRef,
 }: GameSearchProps) {
   const cardBg = useColorModeValue("white", "gray.800");
 
@@ -67,13 +72,14 @@ export default function GameSearch({
   }, []);
   return (
     <>
-      <Box mb={6} ref={wrapperRef} position="relative">
-        <InputGroup size="lg">
+      <Box mb={compact ? 0 : 6} ref={wrapperRef} position="relative" w="100%">
+        <InputGroup size={compact ? "md" : "lg"}>
           <InputLeftElement>
             <Icon as={SearchIcon} color="gray.400" />
           </InputLeftElement>
 
           <Input
+            ref={inputRef}
             placeholder="Search games..."
             value={searchText}
             onChange={(e) => {
@@ -99,6 +105,7 @@ export default function GameSearch({
 
         {/* Results are only shown for the text they belong to, never the previous search. */}
         {dropdownOpen && !error && searchText.trim() && searchedText === searchText.trim() && (ownedResults.length > 0 || discoverResults.length > 0) && (
+          <Box position={compact ? "absolute" : "static"} top="100%" left={0} right={0} zIndex={30}>
           <GameSearchDropdown
             ownedResults={ownedResults}
             discoverResults={rankedDiscoverResults}
@@ -108,6 +115,7 @@ export default function GameSearch({
               onSearchSubmit();
             }}
           />
+          </Box>
         )}
 
         {dropdownOpen && !error && searchText.trim().length >= 3 && searchedText !== searchText.trim() && (

@@ -71,7 +71,7 @@ export default function ForgotPasswordModal({ isOpen, onClose }: { isOpen: boole
                   }}
                   bg="gray.900"
                   borderColor="gray.700"
-                  _focus={{ borderColor: "purple.400", boxShadow: "0 0 0 1px #9F7AEA" }}
+                  _focus={{ borderColor: "purple.400", boxShadow: "0 0 0 1px #e5322d" }}
                   autoFocus
                 />
               </FormControl>

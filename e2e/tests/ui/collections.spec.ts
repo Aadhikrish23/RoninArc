@@ -6,7 +6,7 @@ import { expectToast, open } from "../../helpers/ui";
 test.describe("Collections", () => {
   test("creates a collection from the library page @positive", async ({ authedPage: page, api }) => {
     await api.addGame(byName("Celeste"));
-    await open(page, "/");
+    await open(page, "/library");
     await page.getByRole("button", { name: "New collection" }).click();
     const dialog = page.getByRole("dialog", { name: "Create collection" });
     await dialog.getByRole("textbox", { name: "Name" }).fill("Soulslikes");
@@ -20,7 +20,7 @@ test.describe("Collections", () => {
 
   test("a blank name does not create a collection @negative", async ({ authedPage: page, api }) => {
     await api.addGame(byName("Celeste"));
-    await open(page, "/");
+    await open(page, "/library");
     await page.getByRole("button", { name: "New collection" }).click();
     const dialog = page.getByRole("dialog", { name: "Create collection" });
     await dialog.getByRole("textbox", { name: "Name" }).fill("   ");
@@ -31,7 +31,7 @@ test.describe("Collections", () => {
 
   test("cancelling the dialog creates nothing @negative", async ({ authedPage: page, api }) => {
     await api.addGame(byName("Celeste"));
-    await open(page, "/");
+    await open(page, "/library");
     await page.getByRole("button", { name: "New collection" }).click();
     const dialog = page.getByRole("dialog", { name: "Create collection" });
     await dialog.getByRole("textbox", { name: "Name" }).fill("Never mind");
@@ -46,7 +46,7 @@ test.describe("Collections", () => {
       const c = await api.createCollection("Roguelikes");
       await api.post(`/collection/${c._id}/games`, { gameId: g._id });
 
-      await open(page, "/");
+      await open(page, "/library");
       await page.getByRole("heading", { name: "Roguelikes" }).click();
       await expect(page).toHaveURL(new RegExp(`#/collections/${c._id}$`));
       const header = page.locator("div").filter({ has: page.getByRole("heading", { name: "Roguelikes" }) }).filter({ hasText: "1 playing" }).last();
@@ -123,7 +123,7 @@ test.describe("Collections", () => {
       const dialog = page.getByRole("dialog", { name: "Delete Collection" });
       await expect(dialog).toContainText('Are you sure you want to delete "Doomed"?');
       await dialog.getByRole("button", { name: "Delete Collection" }).click();
-      await expect(page).toHaveURL(/#\/$/);
+      await expect(page).toHaveURL(/#\/library$/);
       expect((await api.get(`/collection/${c._id}`)).status()).toBe(404);
     });
 

@@ -1,97 +1,116 @@
 import {
+  Avatar,
   Box,
+  Button,
+  ButtonGroup,
   Flex,
   Heading,
   HStack,
-  Button,
-  Avatar,
+  Image,
+  Menu,
+  MenuButton,
+  MenuDivider,
+  MenuItem,
+  MenuList,
   Text,
-  Spacer,
-  useColorModeValue,
+  useColorMode,
 } from "@chakra-ui/react";
+import { useState } from "react";
+import { FiMoon, FiSun } from "react-icons/fi";
 import { useLocation, useNavigate } from "react-router-dom";
-// import { getCurrentUser } from "../utils/auth";
-import { useAuth } from "../../features/auth/context/AuthContext";
 
+import { useAuth } from "../../features/auth/context/AuthContext";
+import EditNameModal from "../../features/auth/components/EditNameModal";
+import GlobalSearch from "./GlobalSearch";
+
+type Section = "home" | "library" | "dashboard";
+
+function NavTab({ active, label, onClick }: { active: boolean; label: string; onClick: () => void }) {
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      px={{ base: 2, md: 3 }}
+      fontWeight={active ? 700 : 500}
+      color={active ? "ink" : "ink.mute"}
+      borderRadius="md"
+      position="relative"
+      aria-current={active ? "page" : undefined}
+      _hover={{ color: "ink", bg: "hover" }}
+      _after={active ? { content: '""', position: "absolute", left: 3, right: 3, bottom: "-9px", height: "2px", bg: "#e5322d" } : undefined}
+      onClick={onClick}
+    >
+      {label}
+    </Button>
+  );
+}
+
+/** Home, Library and Dashboard in the bar; search in the middle; Theme, Settings and Log out under the profile. */
 function Navbar() {
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  // The tab for the page you're on is highlighted; focus outlines alone made the wrong tab look active.
-  const active = (section: "dashboard" | "library" | "settings") =>
-    section === "dashboard" ? pathname.startsWith("/dashboard")
-      : section === "settings" ? pathname.startsWith("/settings")
-        : !pathname.startsWith("/dashboard") && !pathname.startsWith("/settings") && !pathname.startsWith("/ai");
-  const tab = (section: "dashboard" | "library" | "settings") => ({
-    variant: active(section) ? "solid" : "ghost",
-    colorScheme: active(section) ? "purple" : undefined,
-    "aria-current": active(section) ? ("page" as const) : undefined,
-  });
-
-  const { user } = useAuth();
-
+  const { user, logout } = useAuth();
+  const { colorMode, setColorMode } = useColorMode();
+  const [editingName, setEditingName] = useState(false);
   const displayName = user?.name || "Player";
 
-  const subtleBorder = useColorModeValue("gray.200", "gray.700");
+  const section: Section | null = pathname === "/" ? "home"
+    : pathname.startsWith("/dashboard") ? "dashboard"
+    : pathname.startsWith("/settings") || pathname.startsWith("/ai") ? null
+    : "library";
 
   return (
-    <Box
-      as="header"
-      borderBottomWidth="1px"
-      borderColor={subtleBorder}
-      py={{ base: 3, md: 4 }}
-      bg={useColorModeValue("whiteAlpha.900", "gray.900")}
-      backdropFilter="blur(12px)"
-      position="sticky"
-      top={0}
-      zIndex={10}
-    >
-      {/* Same width and gutter as the library pages, so the logo lines up with the content. */}
-      <Flex align="center" maxW="1400px" mx="auto" px={{ base: 3, md: 6 }}>
-        <Heading as="button" size={{ base: "sm", md: "md" }} cursor="pointer" aria-label="RoninArc home" onClick={() => navigate("/", { state: { libraryHome: Date.now() } })}>
-          RoninArc
+    <Box as="header" borderBottomWidth="1px" borderColor="line" py={{ base: 2, md: 3 }} bg="surface" position="sticky" top={0} zIndex={10}>
+      <Flex align="center" wrap="wrap" rowGap={2} gap={{ base: 2, md: 6 }} maxW="1400px" mx="auto" px={{ base: 3, md: 6 }}>
+        <Heading as="button" size={{ base: "sm", md: "md" }} letterSpacing="-0.02em" cursor="pointer" aria-label="RoninArc home" onClick={() => navigate("/")} flexShrink={0} color="ink">
+          <HStack spacing={2}>
+            <Image src="./logo-mark.png" alt="" boxSize={{ base: "28px", md: "34px" }} borderRadius="full" />
+            <span>RoninArc</span>
+          </HStack>
         </Heading>
 
-        {/* Navigation Buttons */}
-        <HStack spacing={{ base: 1, md: 4 }} ml={{ base: 2, md: 10 }}>
-          <Button
-            {...tab("dashboard")}
-            size="sm"
-            px={{ base: 2, md: 3 }}
-            onClick={() => navigate("/dashboard")}
-          >
-            Dashboard
-          </Button>
-
-          <Button
-            {...tab("library")}
-            size="sm"
-            px={{ base: 2, md: 3 }}
-            onClick={() => navigate("/", { state: { libraryHome: Date.now() } })}
-          >
-            Library
-          </Button>
-
-          <Button
-            {...tab("settings")}
-            size="sm"
-            px={{ base: 2, md: 3 }}
-            onClick={() => navigate("/settings")}
-          >
-            Settings
-          </Button>
+        <HStack as="nav" aria-label="Main" spacing={{ base: 0, md: 1 }} flexShrink={0}>
+          <NavTab active={section === "home"} label="Home" onClick={() => navigate("/")} />
+          <NavTab active={section === "library"} label="Library" onClick={() => navigate("/library", { state: { libraryHome: Date.now() } })} />
+          <NavTab active={section === "dashboard"} label="Dashboard" onClick={() => navigate("/dashboard")} />
         </HStack>
 
-        <Spacer />
+        <Box flex={{ base: "1 1 100%", md: 1 }} order={{ base: 5, md: 0 }} maxW={{ base: "none", md: "560px" }} mx="auto">
+          <GlobalSearch />
+        </Box>
 
-        {/* User Profile */}
-        <HStack spacing={3} flexShrink={0}>
-          <Avatar size="sm" name={displayName} bg="purple.500" color="white" />
-          {/* Phones have no room for the name next to three tabs; the avatar keeps the initial. */}
-          <Text fontSize="sm" display={{ base: "none", md: "block" }}>{displayName}</Text>
-
-          {/* TODO: Logout button later */}
-        </HStack>
+        <Menu placement="bottom-end">
+          <MenuButton as={Button} variant="ghost" size="sm" ml="auto" px={2} color="ink" aria-label="Account menu" _hover={{ bg: "hover" }} _active={{ bg: "hover" }}>
+            <HStack spacing={2}>
+              <Avatar size="xs" name={displayName} bg="#e5322d" color="white" />
+              <Text fontSize="sm" display={{ base: "none", md: "block" }}>{displayName}</Text>
+            </HStack>
+          </MenuButton>
+          <MenuList bg="surface" borderColor="line" minW="230px" py={2} shadow="xl">
+            <Box px={4} pb={2}>
+              <Text fontSize="sm" fontWeight={700} noOfLines={1}>{displayName}</Text>
+              {user?.email && <Text fontSize="xs" color="ink.mute" noOfLines={1}>{user.email}</Text>}
+            </Box>
+            <MenuDivider borderColor="line" />
+            <Box px={4} py={2} role="group" aria-label="Theme">
+              <Text fontSize="11px" fontWeight={700} letterSpacing="0.12em" textTransform="uppercase" color="ink.mute" mb={2}>Theme</Text>
+              <ButtonGroup isAttached size="sm" w="full" variant="outline">
+                <Button flex={1} leftIcon={<FiMoon />} aria-pressed={colorMode === "dark"} bg={colorMode === "dark" ? "#e5322d" : "transparent"} color={colorMode === "dark" ? "white" : "ink"} borderColor={colorMode === "dark" ? "#e5322d" : "line"} _hover={{ bg: colorMode === "dark" ? "#f04540" : "hover" }} onClick={() => setColorMode("dark")}>
+                  Dark
+                </Button>
+                <Button flex={1} leftIcon={<FiSun />} aria-pressed={colorMode === "light"} bg={colorMode === "light" ? "#e5322d" : "transparent"} color={colorMode === "light" ? "white" : "ink"} borderColor={colorMode === "light" ? "#e5322d" : "line"} _hover={{ bg: colorMode === "light" ? "#f04540" : "hover" }} onClick={() => setColorMode("light")}>
+                  Light
+                </Button>
+              </ButtonGroup>
+            </Box>
+            <MenuDivider borderColor="line" />
+            <MenuItem bg="transparent" _hover={{ bg: "hover" }} onClick={() => setEditingName(true)}>Edit name</MenuItem>
+            <MenuItem bg="transparent" _hover={{ bg: "hover" }} onClick={() => navigate("/settings")}>Settings</MenuItem>
+            <MenuItem bg="transparent" _hover={{ bg: "hover" }} onClick={() => void logout()}>Log out</MenuItem>
+          </MenuList>
+        </Menu>
       </Flex>
+      {editingName && <EditNameModal isOpen onClose={() => setEditingName(false)} />}
     </Box>
   );
 }

@@ -31,7 +31,7 @@ test.describe("Launch button", () => {
     await dialog(page).getByRole("button", { name: "Edit" }).click();
     await expect(dialog(page).getByPlaceholder("No path selected")).toHaveValue(EXE);
     await dialog(page).getByRole("button", { name: "Launch", exact: true }).click();
-    expect(await launched(page)).toEqual([{ gameId: g._id, path: EXE }]);
+    await expect.poll(() => launched(page)).toEqual([{ gameId: g._id, path: EXE }]);
 
     // Later launches don't ask again.
     await page.evaluate((id) => (window as any).__exitGame(id), g._id);

@@ -9,8 +9,8 @@ interface Props {
 /** Last on the page, and quiet until you mean it: the dialog asks for your password. */
 export default function DangerZoneSection({ onDeleteAccount }: Props) {
   return (
-    <SettingsSection id="delete" title="Delete account">
-      <SettingsPanel danger>
+    <SettingsSection id="delete" title="Delete account" danger>
+      <SettingsPanel>
         <SettingsRow
           label="Delete your RoninArc account"
           detail="Permanently removes your account, library, reviews, collections and activity history. This can't be undone."

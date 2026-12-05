@@ -1,9 +1,8 @@
 /* eslint-disable react-refresh/only-export-components */
-import { Icon, IconButton, Modal, ModalContent, ModalOverlay, Tooltip, useDisclosure } from "@chakra-ui/react";
+import { Button, Drawer, DrawerContent, DrawerOverlay, Image, useDisclosure } from "@chakra-ui/react";
 import { createContext, useContext, useEffect, useRef } from "react";
 import { useLocation } from "react-router-dom";
 import type { JSX, ReactNode } from "react";
-import { IoSparklesOutline } from "react-icons/io5";
 import AIChatPanel from "./AIChatPanel";
 
 interface AIAssistantLauncherValue {
@@ -36,34 +35,37 @@ export function AIAssistantLauncherProvider({ children }: { children: ReactNode 
       {children}
 
       {!isOpen && (
-        <Tooltip label="AI Assistant" placement="left" hasArrow>
-          <IconButton
-            aria-label="Open AI Assistant"
-            icon={<Icon as={IoSparklesOutline} w={6} h={6} />}
-            onClick={onOpen}
-            position="fixed"
-            bottom={6}
-            right={6}
-            zIndex="sticky"
-            w="56px"
-            h="56px"
-            borderRadius="full"
-            colorScheme="purple"
-            bg="purple.500"
-            _hover={{ bg: "purple.600", transform: "translateY(-2px)", shadow: "2xl" }}
-            color="white"
-            shadow="xl"
-            transition="all 0.2s"
-          />
-        </Tooltip>
+        <Button
+          aria-label="Open AI Assistant"
+          leftIcon={<Image src="./logo-mark.png" alt="" boxSize="26px" borderRadius="full" />}
+          onClick={onOpen}
+          position="fixed"
+          bottom={6}
+          right={6}
+          zIndex="sticky"
+          h="48px"
+          pl={2}
+          pr={5}
+          borderRadius="full"
+          bg="surface"
+          color="ink"
+          borderWidth="1px"
+          borderColor="#e5322d"
+          _hover={{ bg: "hover", transform: "translateY(-2px)" }}
+          _active={{ bg: "hover" }}
+          shadow="xl"
+          transition="all 0.2s"
+        >
+          Ask Ronin
+        </Button>
       )}
 
-      <Modal isOpen={isOpen} onClose={onClose} size="3xl" motionPreset="slideInBottom">
-        <ModalOverlay />
-        <ModalContent aria-label="AI Assistant" h="min(720px, 85vh)" my="7.5vh" overflow="hidden" borderRadius="xl">
+      <Drawer isOpen={isOpen} onClose={onClose} placement="right" size="md">
+        <DrawerOverlay />
+        <DrawerContent aria-label="AI Assistant" bg="surface" maxW="min(480px, 100vw)">
           <AIChatPanel onClose={onClose} />
-        </ModalContent>
-      </Modal>
+        </DrawerContent>
+      </Drawer>
     </AIAssistantLauncherContext.Provider>
   );
 }

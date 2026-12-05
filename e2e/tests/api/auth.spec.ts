@@ -186,6 +186,25 @@ test.describe("Auth API", () => {
     });
   });
 
+  test.describe("display name (PATCH /auth/name)", () => {
+    test("changes the name shown in the app, trimmed, and /auth/me returns it @positive", async ({ api }) => {
+      const res = await api.patch("/auth/name", { name: "  Ronin Tester  " });
+      expect(res.status()).toBe(200);
+      expect((await json(res)).Data).toMatchObject({ displayName: "Ronin Tester" });
+      expect((await json(await api.get("/auth/me"))).Data.displayName).toBe("Ronin Tester");
+    });
+
+    test("an empty name is refused and the old one stays @negative", async ({ api }) => {
+      const before = (await json(await api.get("/auth/me"))).Data.displayName;
+      expect((await api.patch("/auth/name", { name: "   " })).status()).toBe(400);
+      expect((await json(await api.get("/auth/me"))).Data.displayName).toBe(before);
+    });
+
+    test("requires being signed in @negative", async ({ anon }) => {
+      expect((await anon.patch("/auth/name", { name: "x" })).status()).toBe(401);
+    });
+  });
+
   test.describe("current user (/auth/me)", () => {
     test("returns the profile for a valid token @positive", async ({ api, user }) => {
       const res = await api.get("/auth/me");

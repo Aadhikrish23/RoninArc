@@ -118,7 +118,7 @@ test.describe("Game details page", () => {
       await api.addGame(hades);
       const c = await api.createCollection("Roguelikes");
       // Collections are loaded by the Library page (shared context), so arrive the way a user does.
-      await open(page, "/");
+      await open(page, "/library");
       await page.getByRole("paragraph").filter({ hasText: /^Hades$/ }).last().click();
       await expect(page.getByRole("heading", { name: "Your library" })).toBeVisible();
 
@@ -144,7 +144,7 @@ test.describe("Game details page", () => {
       const g = await api.addGame(hades);
       const c = await api.createCollection("Only one");
       await api.post(`/collection/${c._id}/games`, { gameId: g._id });
-      await open(page, "/");
+      await open(page, "/library");
       await page.getByRole("paragraph").filter({ hasText: /^Hades$/ }).first().click();
       await expect(page.getByText("Collections (1)")).toBeVisible();
       await page.getByRole("button", { name: "Add to collection" }).click();
@@ -190,7 +190,7 @@ test.describe("Game details page", () => {
     await page.getByRole("button", { name: "Remove from library" }).click();
     await page.getByRole("alertdialog", { name: "Remove Hades from your library?" }).getByRole("button", { name: "Remove" }).click();
     await expectToast(page, "Game Removed", "Game has been removed from library.");
-    await expect(page).toHaveURL(/#\/$/);
+    await expect(page).toHaveURL(/#\/library$/);
     expect((await json(await api.get("/game"))).Data).toEqual([]);
   });
 

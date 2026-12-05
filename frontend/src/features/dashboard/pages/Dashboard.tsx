@@ -24,17 +24,9 @@ import type { ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import type { IconType } from "react-icons";
 import {
-  FiActivity,
   FiBookmark,
-  FiCheckCircle,
   FiClock,
-  FiEdit3,
-  FiFolderMinus,
-  FiFolderPlus,
   FiPlay,
-  FiPlusCircle,
-  FiStar,
-  FiTrash2,
 } from "react-icons/fi";
 import { getDashboardOverview } from "../api/dashboardApi";
 import type { DashboardGameSummary, DashboardOverview } from "../types/dashboard";
@@ -80,23 +72,6 @@ function sincePhrase(iso: string): string {
   const rel = timeAgo(iso);
   return /ago$|^Just now$|^Yesterday$/.test(rel) ? rel.toLowerCase() : `on ${rel}`;
 }
-
-const ACTIVITY_ICONS: Record<string, IconType> = {
-  GAME_ADDED: FiPlusCircle,
-  GAME_REMOVED: FiTrash2,
-  STATUS_CHANGED: FiCheckCircle,
-  REVIEW_CREATED: FiStar,
-  REVIEW_UPDATED: FiStar,
-  REVIEW_DELETED: FiStar,
-  COLLECTION_CREATED: FiFolderPlus,
-  COLLECTION_UPDATED: FiFolderPlus,
-  COLLECTION_DELETED: FiTrash2,
-  GAME_ADDED_TO_COLLECTION: FiFolderPlus,
-  GAME_REMOVED_FROM_COLLECTION: FiFolderMinus,
-  GAME_LAUNCHED: FiPlay,
-  NOTE_CREATED: FiEdit3,
-  NOTE_DELETED: FiEdit3,
-};
 
 function Panel({ title, icon, action, children }: { title: string; icon: IconType; action?: ReactNode; children: ReactNode }) {
   const cardBg = useColorModeValue("white", "gray.800");
@@ -194,7 +169,7 @@ function DashboardPage() {
               title="Pick up where you left off"
               icon={FiPlay}
               action={
-                <Button size="xs" variant="ghost" colorScheme="purple" onClick={() => navigate("/")}>
+                <Button size="xs" variant="ghost" colorScheme="purple" onClick={() => navigate("/library")}>
                   Library
                 </Button>
               }
@@ -389,39 +364,6 @@ function DashboardPage() {
                 )}
               </Panel>
             </SimpleGrid>
-
-            {/* Recent activity */}
-            <Panel title="Recent activity" icon={FiActivity}>
-              {data.recentActivity.length === 0 ? (
-                <Text fontSize="sm" color={mutedText}>
-                  No activity yet. Adding, rating and finishing games will show up here.
-                </Text>
-              ) : (
-                <VStack as="ol" listStyleType="none" align="stretch" spacing={0}>
-                  {data.recentActivity.map((a) => (
-                    <HStack
-                      as="li"
-                      key={a._id}
-                      spacing={3}
-                      py={2}
-                      px={1}
-                      borderRadius="md"
-                      cursor={a.game ? "pointer" : "default"}
-                      _hover={a.game ? { bg: rowHover } : undefined}
-                      onClick={() => a.game && navigate(detailsPath(a.game))}
-                    >
-                      <Icon as={ACTIVITY_ICONS[a.type] ?? FiActivity} color="purple.400" flexShrink={0} />
-                      <Text flex="1" fontSize="sm" noOfLines={1}>
-                        {a.message}
-                      </Text>
-                      <Text fontSize="xs" color={mutedText} flexShrink={0}>
-                        {timeAgo(a.createdAt)}
-                      </Text>
-                    </HStack>
-                  ))}
-                </VStack>
-              )}
-            </Panel>
           </Stack>
         ) : null}
       </Box>

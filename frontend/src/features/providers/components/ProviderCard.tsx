@@ -58,6 +58,7 @@ export default function ProviderCard({
 
   return (
     <SettingsRow
+      tile
       lead={icon ? <IconTile>{icon}</IconTile> : undefined}
       label={title}
       status={isStateLoading ? undefined : <ProviderStatusBadge connected={connected} connectionState={connectionState} />}

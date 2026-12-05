@@ -115,7 +115,7 @@ function Signup() {
             width={["90%", "460px", "500px"]}
             bg="gray.800"
             borderRadius="xl"
-            boxShadow="0 12px 40px rgba(159, 122, 234, 0.28)" borderWidth="1px" borderColor="whiteAlpha.100"
+            boxShadow="0 12px 40px rgba(229, 50, 45, 0.28)" borderWidth="1px" borderColor="whiteAlpha.100"
             p={[6, 7]}
           >
             {/* Brand / Title */}
@@ -143,7 +143,7 @@ function Signup() {
                   _hover={{ borderColor: "gray.500" }}
                   _focus={{
                     borderColor: "purple.400",
-                    boxShadow: "0 0 0 1px #9F7AEA",
+                    boxShadow: "0 0 0 1px #e5322d",
                   }}
                   value={displayName}
                   onChange={(e) => {
@@ -168,7 +168,7 @@ function Signup() {
                   _hover={{ borderColor: "gray.500" }}
                   _focus={{
                     borderColor: "purple.400",
-                    boxShadow: "0 0 0 1px #9F7AEA",
+                    boxShadow: "0 0 0 1px #e5322d",
                   }}
                   type="email"
                   value={email}
@@ -189,7 +189,7 @@ function Signup() {
                     _hover={{ borderColor: "gray.500" }}
                     _focus={{
                       borderColor: "purple.400",
-                      boxShadow: "0 0 0 1px #9F7AEA",
+                      boxShadow: "0 0 0 1px #e5322d",
                     }}
                     value={password}
                     onChange={(e) => {
@@ -224,7 +224,7 @@ function Signup() {
                     _hover={{ borderColor: "gray.500" }}
                     _focus={{
                       borderColor: "purple.400",
-                      boxShadow: "0 0 0 1px #9F7AEA",
+                      boxShadow: "0 0 0 1px #e5322d",
                     }}
                     value={confirmpassword}
                     onChange={(e) => {

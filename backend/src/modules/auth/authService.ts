@@ -332,6 +332,22 @@ async function loginUser(identifier: string, password: string) {
  * An account from before email sign-in adds its email (the password confirms it). On a PC that
  * syncs, the cloud account takes it first, so the two never disagree about who owns an email.
  */
+/** Change the name shown in the app (not the sign-in email). */
+async function setDisplayName(userId: string, nameRaw: unknown) {
+  const name = typeof nameRaw === "string" ? nameRaw.trim().slice(0, 60) : "";
+  if (!name) throw new AppError("Name can't be empty.", 400);
+  const user = await usermodel.findById(userId);
+  if (!user) throw new AppError("User not found", 404);
+  user.displayName = name;
+  await user.save();
+  // A linked cloud account shows the same name; if the cloud can't be reached now, the PC name still changes.
+  if (!isCloud()) {
+    const link = await localSync.cloudSession(userId).catch(() => undefined);
+    if (link) await localSync.withCloud(link, (api) => api.patch("/auth/name", { name })).catch(() => undefined);
+  }
+  return userdata(user);
+}
+
 async function setEmail(userId: string, emailRaw: unknown, password: string) {
   const email = cleanEmail(emailRaw);
   const user = await usermodel.findById(userId);
@@ -503,6 +519,7 @@ export {
   deleteAccount,
   logoutAllDevices,
   setEmail,
+  setDisplayName,
 };
  
 

@@ -1,6 +1,6 @@
 # RoninArc roadmap
 
-Current release: **1.0.8**, on [GitHub releases](https://github.com/Aadhikrish23/RoninArc/releases).
+Current release: **1.0.9**, on [GitHub releases](https://github.com/Aadhikrish23/RoninArc/releases).
 
 ## Done
 
@@ -91,6 +91,15 @@ Current release: **1.0.8**, on [GitHub releases](https://github.com/Aadhikrish23
 - **The AI fallback chain had been dead since 2026-11-18**, when NVIDIA retired both fallback models. The client now logs every model failure in production too, drops a retired model (HTTP 404/410) until restart, and still reports a clear error if none are left.
 - "Read me my notes" is always a library lookup, whichever step the model plans.
 - **`backend/scripts/ai-model-eval.cjs`** replays a real prompt from an app log with 24 varied messages and scores each model, so model changes are judged before they ship (the test suite uses a stand-in model and cannot).
+
+### Done in 1.0.9 (2026-12-06)
+
+- **New look ("Hall"):** a 3D Home (the games you're playing on a turntable, up to 7), a top bar with Home, Library and Dashboard, a global search (your library, backlog and games to add), breadcrumbs, a red-arc theme with a working light mode, and a side-panel assistant ("Ronin"). The profile menu holds Theme, Edit name, Settings and Log out.
+- **Library** is at `#/library`; Home is `#/`.
+- **Display name** can be changed (`PATCH /auth/name`).
+- **One account on PC and phone:** sign-up creates the cloud and local account together; the link code, QR and manual sync are gone.
+- **Smart launch**, stronger password rules, a single-file backend, a forced update pop-up, and crash reports (needs a Sentry DSN to be live).
+- Dashboard: Recent activity and the 3D bars were removed.
 
 ### Done in 1.0.8 (2026-12-03)
 

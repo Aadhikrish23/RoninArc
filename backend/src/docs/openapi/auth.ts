@@ -158,6 +158,20 @@ export const authPaths = {
       },
     },
   },
+  "/auth/name": {
+    patch: {
+      tags,
+      summary: "Change the display name",
+      description: "The name shown in the apps (not the sign-in email). Trimmed and cut to 60 characters. On a PC linked to the cloud, the cloud account is updated too when it can be reached.",
+      security: bearerAuth,
+      requestBody: jsonBody({ type: "object", required: ["name"], additionalProperties: false, properties: { name: { type: "string", maxLength: 60 } } }, { name: "Ronin" }),
+      responses: {
+        200: ok("Name saved.", ref("UserData")),
+        400: appError("Empty name.", "Name can't be empty."),
+        401: appError("Not signed in.", "No token provided"),
+      },
+    },
+  },
   "/auth/change-password": {
     patch: {
       tags,

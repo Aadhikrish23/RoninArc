@@ -225,7 +225,7 @@ export const librarySchemas: Record<string, Schema> = {
         type: "object",
         additionalProperties: false,
         description: "From recorded play sessions (desktop launches). Open sessions count as 0 minutes until they end.",
-        required: ["last7DaysMinutes", "last30DaysMinutes", "totalMinutes", "sessionsLast7Days", "daily", "mostPlayed"],
+        required: ["last7DaysMinutes", "last30DaysMinutes", "totalMinutes", "sessionsLast7Days", "daily", "mostPlayed", "minutesByGame"],
         properties: {
           last7DaysMinutes: { type: "integer", minimum: 0 },
           last30DaysMinutes: { type: "integer", minimum: 0 },
@@ -243,6 +243,7 @@ export const librarySchemas: Record<string, Schema> = {
               properties: { date: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$", example: "2026-10-09" }, minutes: { type: "integer", minimum: 0 } },
             },
           },
+          minutesByGame: { type: "object", description: "Minutes played per game id (only games with at least one minute).", additionalProperties: { type: "integer", minimum: 0 } },
           mostPlayed: {
             type: "array",
             maxItems: 5,

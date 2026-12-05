@@ -1,3 +1,4 @@
+import Crumbs from "../../../shared/components/Crumbs";
 import {
   Alert,
   AlertDescription,
@@ -95,6 +96,7 @@ export default function RecommendationsPage() {
 
   return (
     <Box maxW="1400px" mx="auto" px={6} pt={8} pb={24}>
+      <Crumbs items={[{ label: "Library", to: "/library" }, { label: "For you" }]} />
       <Flex justify="space-between" align={{ base: "start", md: "end" }} direction={{ base: "column", md: "row" }} gap={4} mb={6}>
         <Box>
           <Heading size="lg">For You</Heading>
@@ -184,7 +186,7 @@ export default function RecommendationsPage() {
         </Box>
 
         {!loading && data && data.backlog.length === 0 && data.discover.length === 0 && (
-          <Button alignSelf="center" colorScheme="purple" variant="outline" onClick={() => navigate("/")}>
+          <Button alignSelf="center" colorScheme="purple" variant="outline" onClick={() => navigate("/library")}>
             Back to your library
           </Button>
         )}

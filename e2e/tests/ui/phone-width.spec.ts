@@ -22,8 +22,8 @@ test.describe("Narrow windows", () => {
     await open(page, "/login");
     await fillLogin(page, user.email, user.password);
     await page.getByRole("dialog", { name: "Welcome to RoninArc" }).getByRole("button", { name: "Skip" }).click();
-    for (const name of ["Dashboard", "Library", "Settings"]) {
-      const box = await page.getByRole("button", { name }).first().boundingBox();
+    for (const name of ["Home", "Dashboard", "Library", "Account menu"]) {
+      const box = await page.getByRole("button", { name, exact: true }).first().boundingBox();
       expect(box, name).not.toBeNull();
       expect(box!.x + box!.width, `${name} runs off the right edge`).toBeLessThanOrEqual(390);
     }

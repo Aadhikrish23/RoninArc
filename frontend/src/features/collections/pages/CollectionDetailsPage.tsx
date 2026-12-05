@@ -1,3 +1,4 @@
+import Crumbs from "../../../shared/components/Crumbs";
 import {
   Box,
   Button,
@@ -134,16 +135,17 @@ export default function CollectionDetailsPage() {
     //   status: "success",
     // });
 
-    navigate("/");
+    navigate("/library");
   };
 
   return (
     <Box maxW="1400px" mx="auto" px={6} py={8}>
+      <Crumbs items={[{ label: "Library", to: "/library" }, { label: collection.name }]} />
       <HStack mb={6}>
         <Button
           leftIcon={<ArrowBackIcon />}
           variant="ghost"
-          onClick={() => navigate("/")}
+          onClick={() => navigate("/library")}
         >
           Back to library
         </Button>

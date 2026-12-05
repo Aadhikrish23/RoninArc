@@ -12,7 +12,7 @@ import {
 } from "@chakra-ui/react";
 
 import { useEffect, useMemo, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useToast } from "@chakra-ui/react";
 
 import type { GameSearchResult } from "../types/library";
@@ -27,7 +27,6 @@ import CreateCollectionModal from "../../collections/components/CreateCollection
 
 import LibraryHeader from "../sections/LibraryHeader";
 import GameResultsSection from "../sections/GameResultsSection";
-import GameSearch from "../components/GameSearch";
 import { useProvider } from "../../providers/context/ProviderContext";
 
 import HorizontalSection from "../components/HorizontalSection";
@@ -56,7 +55,6 @@ function LibraryPage() {
     loading: searchLoading,
     error: searchError,
     clearSearch,
-    searchedText,
     performSearch,
   } = useGameSearch();
   const navigate = useNavigate();
@@ -145,22 +143,25 @@ function LibraryPage() {
   const closeCollectionModal = () => {
     setIsCreateCollectionOpen(false);
   };
-  const handleSearchSubmit = () => {
-    if (!searchText.trim()) return;
-
-    setShowSearchResults(true);
-  };
+  // The top-bar search sends its full results here as /library?search=...
+  const [params, setParams] = useSearchParams();
+  const searchParam = params.get("search")?.trim() ?? "";
+  useEffect(() => {
+    if (searchParam) {
+      setSearchText(searchParam);
+      setShowSearchResults(true);
+    } else {
+      setShowSearchResults(false);
+      clearSearch();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParam]);
 
   const handleBackToLibrary = () => {
     clearSearch();
-
     setShowSearchResults(false);
+    setParams({}, { replace: true });
   };
-
-  // Clearing the box on the results page goes back to the library, not to 'No games found matching ""'.
-  useEffect(() => {
-    if (showSearchResults && !searchText.trim()) setShowSearchResults(false);
-  }, [showSearchResults, searchText]);
   useEffect(() => {
     fetchLibrary();
     fetchCollections();
@@ -226,17 +227,6 @@ function LibraryPage() {
       <Box maxW="1400px" mx="auto" px={6} pt={8} pb={24}>
         {showSearchResults ? (
           <>
-          <GameSearch
-            searchText={searchText}
-            onSearchChange={setSearchText}
-            ownedResults={ownedResults}
-            discoverResults={discoverResults}
-            loading={searchLoading}
-            error={searchError}
-            searchedText={searchedText}
-            onAddGame={handleAddGame}
-            onSearchSubmit={handleSearchSubmit}
-          />
           <GameResultsSection
             searchText={searchText}
             ownedResults={ownedResults}
@@ -250,17 +240,6 @@ function LibraryPage() {
           </>
         ) : (
           <>
-            <GameSearch
-              searchText={searchText}
-              onSearchChange={setSearchText}
-              ownedResults={ownedResults}
-              discoverResults={discoverResults}
-              loading={searchLoading}
-              error={searchError}
-              searchedText={searchedText}
-              onAddGame={handleAddGame}
-              onSearchSubmit={handleSearchSubmit}
-            />
             <Flex justify="space-between" align="center" mb={8} mt={4}>
               <LibraryHeader />
               <HStack spacing={3}>
@@ -304,8 +283,7 @@ function LibraryPage() {
                 <VStack spacing={4}>
                   <Heading size="md">Your library is empty</Heading>
                   <Text color="gray.500" maxW="520px">
-                    Search for a game above and click Add (press Enter to see
-                    all results), or connect Steam or Epic Games to import everything you own.
+                    Search for a game in the top bar and click Add, or connect Steam or Epic Games to import everything you own.
                   </Text>
                   <Button
                     colorScheme="purple"

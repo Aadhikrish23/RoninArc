@@ -26,6 +26,7 @@ export interface DashboardOverview {
     /** Oldest first, always 7 entries ending today (local server date). */
     daily: { date: string; minutes: number }[];
     mostPlayed: { game: GameSummary; minutesPlayed: number }[];
+    minutesByGame: Record<string, number>;
   };
   /**
    * The backlog is what you've committed to play: Plan to Play, Playing and
@@ -167,7 +168,10 @@ const getOverview = async (userId: string, now = new Date()): Promise<DashboardO
 
   return {
     continuePlaying,
-    playtime: { last7DaysMinutes, last30DaysMinutes, totalMinutes, sessionsLast7Days, daily, mostPlayed },
+    playtime: {
+      last7DaysMinutes, last30DaysMinutes, totalMinutes, sessionsLast7Days, daily, mostPlayed,
+      minutesByGame: Object.fromEntries([...perGame.entries()].filter(([id, v]) => v.minutes > 0 && gamesById.has(id)).map(([id, v]) => [id, v.minutes])),
+    },
     backlog: {
       size: byStatus.plan + byStatus.playing + byStatus.paused,
       byStatus,

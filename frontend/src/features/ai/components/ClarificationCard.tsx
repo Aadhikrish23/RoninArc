@@ -102,7 +102,7 @@ export default function ClarificationCard({
                 _hover={{
                   bg: destructive ? "red.600" : safe ? "whiteAlpha.100" : "purple.600",
                   transform: "translateY(-1px)",
-                  boxShadow: "0px 4px 12px rgba(159, 122, 234, 0.3)",
+                  boxShadow: "0px 4px 12px rgba(229, 50, 45, 0.3)",
                 }}
                 _active={{
                   bg: "purple.700",

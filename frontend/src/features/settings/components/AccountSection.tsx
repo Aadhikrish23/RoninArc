@@ -3,6 +3,7 @@ import { Avatar, Button } from "@chakra-ui/react";
 
 import { SettingsPanel, SettingsRow, SettingsSection, StatusDot } from "./SettingsLayout";
 import AddEmailModal from "../../auth/components/AddEmailModal";
+import EditNameModal from "../../auth/components/EditNameModal";
 
 interface Props {
   /** The display name. */
@@ -13,6 +14,7 @@ interface Props {
 
 export default function AccountSection({ name, email, onLogout }: Props) {
   const [addEmail, setAddEmail] = useState(false);
+  const [editName, setEditName] = useState(false);
   return (
     <SettingsSection id="account" title="Account">
       <SettingsPanel>
@@ -21,9 +23,14 @@ export default function AccountSection({ name, email, onLogout }: Props) {
           label={name}
           detail={email ? `${email} · Signed in on this PC` : "Signed in on this PC"}
           actions={
-            <Button size="sm" variant="outline" onClick={onLogout}>
-              Log out
-            </Button>
+            <>
+              <Button size="sm" variant="outline" mr={2} onClick={() => setEditName(true)}>
+                Edit name
+              </Button>
+              <Button size="sm" variant="outline" onClick={onLogout}>
+                Log out
+              </Button>
+            </>
           }
         />
         {!email && (
@@ -39,6 +46,7 @@ export default function AccountSection({ name, email, onLogout }: Props) {
           />
         )}
       </SettingsPanel>
+      {editName && <EditNameModal isOpen onClose={() => setEditName(false)} />}
       <AddEmailModal isOpen={addEmail} onClose={() => setAddEmail(false)} />
     </SettingsSection>
   );

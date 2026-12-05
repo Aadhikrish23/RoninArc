@@ -234,6 +234,7 @@ test.describe("Onboarding wizard", () => {
     await wizard.getByRole("button", { name: "Skip" }).click();
     await expect(wizard).toBeHidden();
     await page.reload();
+    await open(page, "/library");
     await expect(page.getByRole("heading", { name: "My Library" })).toBeVisible();
     await expect(wizard).toBeHidden();
   });
@@ -291,7 +292,7 @@ test.describe("Session & route guard", () => {
     await api.addGame(byName("Hades"));
     await seedSession(page, user.userdata, "expired.or.invalid.token", user.refreshToken);
     const refreshed = page.waitForResponse((r) => r.url().endsWith("/auth/refresh") && r.status() === 200);
-    await open(page, "/");
+    await open(page, "/library");
     await refreshed;
     await expect(page.getByRole("heading", { name: "Recently added" })).toBeVisible();
     await expect(page.getByText("Hades").first()).toBeVisible();

@@ -6,7 +6,7 @@ import { assistant, assistantButton, emulateDesktop, expectToast, navbar, open }
 const panel = (page: any, name: string) => page.getByRole("region", { name });
 
 test.describe("Dashboard", () => {
-  test("shows what you're playing, backlog progress and recent activity @positive", async ({ authedPage: page, api }) => {
+  test("shows what you're playing, backlog progress @positive", async ({ authedPage: page, api }) => {
     const hades = await api.addGame(byName("Hades"));
     await api.patch(`/game/${hades._id}`, { progressStatus: "playing" });
     const celeste = await api.addGame(byName("Celeste"));
@@ -26,9 +26,7 @@ test.describe("Dashboard", () => {
     await expect(backlog).toContainText("Hitman");
     await expect(backlog).not.toContainText("No status");
 
-    const activity = panel(page, "Recent activity");
-    await expect(activity).toContainText("Celeste marked as Completed");
-    await expect(activity).toContainText("Hades marked as Playing");
+    await expect(panel(page, "Recent activity")).toHaveCount(0);
 
     await pickUp.getByRole("article", { name: "Hades" }).click();
     await expect(page).toHaveURL(new RegExp(`#/library/game/${byName("Hades").id}$`));
@@ -41,7 +39,6 @@ test.describe("Dashboard", () => {
     // An empty account gets one line, not "0 games ... 0 of 0 finished" over a grid of zeros.
     await expect(panel(page, "Backlog progress")).toContainText("Nothing in your backlog yet.");
     await expect(panel(page, "Backlog progress")).not.toContainText("0 of 0");
-    await expect(panel(page, "Recent activity")).toContainText("No activity yet.");
   });
 
   test("a failing overview shows an error with a retry @negative", async ({ authedPage: page }) => {
@@ -59,11 +56,27 @@ test.describe("Dashboard", () => {
 
 test.describe("Navigation", () => {
   test("navbar buttons route to each page @positive", async ({ authedPage: page }) => {
-    await open(page, "/");
-    for (const [name, url] of [["Dashboard", /#\/dashboard$/], ["Settings", /#\/settings$/], ["Library", /#\/$/]] as const) {
-      await navbar(page).getByRole("button", { name }).click();
+    await open(page, "/library");
+    for (const [name, url] of [["Dashboard", /#\/dashboard$/], ["Home", /#\/$/], ["Library", /#\/library$/]] as const) {
+      await navbar(page).getByRole("button", { name, exact: true }).click();
       await expect(page).toHaveURL(url);
     }
+    // Settings and Log out live under the profile menu.
+    await navbar(page).getByRole("button", { name: "Account menu" }).click();
+    await page.getByRole("menuitem", { name: "Settings" }).click();
+    await expect(page).toHaveURL(/#\/settings$/);
+  });
+
+  test("the profile menu switches the theme and edits the name @positive", async ({ authedPage: page }) => {
+    await open(page, "/library");
+    await navbar(page).getByRole("button", { name: "Account menu" }).click();
+    await page.getByRole("button", { name: "Light" }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+    await page.getByRole("menuitem", { name: "Edit name" }).click();
+    await page.getByRole("textbox", { name: "Name" }).fill("Ronin Tester");
+    await page.getByRole("button", { name: "Save" }).click();
+    await expectToast(page, "Name updated");
+    await expect(navbar(page).getByRole("button", { name: "Account menu" })).toContainText("Ronin Tester");
   });
 
   test("an unknown route shows the 404 page @negative", async ({ authedPage: page }) => {
@@ -245,7 +258,7 @@ test.describe("AI assistant (quick-access modal)", () => {
   test("desktop: 'launch <game>' starts it through the app and shows it Running @positive", async ({ authedPage: page, api }) => {
     const g = await api.addGame(byName("Fallout Shelter"), { exePath: "C:\\Games\\FalloutShelter\\FalloutShelter.exe" });
     await emulateDesktop(page);
-    await open(page, "/");
+    await open(page, "/library");
     await assistantButton(page).click();
     await assistant(page).getByPlaceholder("Type a message...").fill("launch fallout shelter");
     await page.keyboard.press("Enter");
@@ -263,7 +276,7 @@ test.describe("AI assistant (quick-access modal)", () => {
   test("desktop: 'launch <game>' without a known executable opens the launch dialog @negative", async ({ authedPage: page, api }) => {
     await api.addGame(byName("Fallout Shelter"));
     await emulateDesktop(page);
-    await open(page, "/");
+    await open(page, "/library");
     await assistantButton(page).click();
     await assistant(page).getByPlaceholder("Type a message...").fill("launch fallout shelter");
     await page.keyboard.press("Enter");
@@ -274,7 +287,7 @@ test.describe("AI assistant (quick-access modal)", () => {
 
   test("web: 'launch <game>' explains it needs the desktop app and starts nothing @negative", async ({ authedPage: page, api }) => {
     await api.addGame(byName("Fallout Shelter"), { exePath: "C:\\Games\\FalloutShelter\\FalloutShelter.exe" });
-    await open(page, "/");
+    await open(page, "/library");
     await assistantButton(page).click();
     await assistant(page).getByPlaceholder("Type a message...").fill("launch fallout shelter");
     await page.keyboard.press("Enter");
@@ -285,7 +298,7 @@ test.describe("AI assistant (quick-access modal)", () => {
   });
 
   test("the navbar has no AI tab, and old #/ai links open the modal @negative", async ({ authedPage: page }) => {
-    await open(page, "/");
+    await open(page, "/library");
     await expect(navbar(page).getByRole("button", { name: "AI Assistant" })).toHaveCount(0);
     await open(page, "/ai");
     await expect(page).toHaveURL(/#\/$/);
@@ -329,11 +342,11 @@ test.describe("AI assistant (quick-access modal)", () => {
     await open(page, "/ai");
     await page.getByPlaceholder("Type a message...").fill("rate fallout shelter 9");
     await page.keyboard.press("Enter");
-    await expect(page.getByText("2 messages")).toBeVisible();
+    await expect(page.getByText("rate fallout shelter 9", { exact: true })).toBeVisible();
     // Clearing asks for a second click.
     await page.getByRole("button", { name: "Clear" }).click();
-    await expect(page.getByText("2 messages")).toBeVisible();
+    await expect(page.getByText("rate fallout shelter 9", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Clear chat?" }).click();
-    await expect(page.getByRole("heading", { name: "Start a new conversation" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "What's the move?" })).toBeVisible();
   });
 });

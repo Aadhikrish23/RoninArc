@@ -74,6 +74,6 @@ test.describe("Browse all games page", () => {
   test("'Back to library' returns home @positive", async ({ authedPage: page }) => {
     await open(page, "/library/browse");
     await page.getByRole("button", { name: "Back to library" }).click();
-    await expect(page).toHaveURL(/#\/$/);
+    await expect(page).toHaveURL(/#\/library$/);
   });
 });
