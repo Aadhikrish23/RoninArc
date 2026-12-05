@@ -39,7 +39,7 @@ RoninArc is one backend that runs in two places, plus three front ends and a key
 - **Local (default).** One PC, one embedded database, works offline. A local account can link to RoninArc Cloud and sync (`CLOUD_API_URL` set by the desktop app). Every successful write schedules a sync a few seconds later (`syncSoon` in `app.ts`).
 - **Cloud (`CLOUD_MODE=true`).** Many users on MongoDB Atlas. Serves the phone app directly and PCs' sync. Adds rate limits on sign-in and sign-up, a per-person daily AI allowance (`AI_DAILY_LIMIT_PER_USER`, default 150), password reset emails through Resend, and "sign out everywhere" on password change.
 
-Some routes only exist in one mode (for example `/sync/register`, `/sync/push`, `/sync/pull` in the cloud; `/sync/link`, `/sync/now`, `/sync/unlink` on a PC). The OpenAPI document is built for the mode the server runs in.
+Some routes only exist in one mode (for example `/sync/register`, `/sync/push`, `/sync/pull` in the cloud; `/sync/status`, `/sync/now` on a PC). The OpenAPI document is built for the mode the server runs in.
 
 ## Backend
 
@@ -63,7 +63,7 @@ modules/
   playSession/         play sessions and playtime totals
   recommendation/      "play next" from the library and "discover" from IGDB, dismissals
   providers/           Steam (OpenID + Web API) and Epic (OAuth + library API) import and resync
-  sync/                cloud sync: link, auto-link, push, pull, tombstones, phone link codes, name checks, AI quota
+  sync/                cloud sync: sign-up link, push, pull, tombstones, name checks, AI quota
   logs/                client log ingestion (POST /logs/client)
   ai/                  the AI assistant (see below)
 ```
@@ -103,18 +103,9 @@ Modules follow the same shape: routes, controller, service, Mongoose model. Ever
 - **Deletes:** recorded as tombstones so they propagate.
 - **Conflicts:** the later change wins.
 - **Schedule (PC):** every 60 seconds while linked, and about 4 seconds after any change. The first request to a sleeping free-plan cloud can take up to about 90 seconds.
-- **Linking a PC:** `POST /sync/link` creates the cloud account with the PC account's id and password hash (`mode: "create"`), or signs in to an existing cloud account and merges (`mode: "signin"`). Settings → RoninArc Cloud → "Sync to cloud" calls it.
-- **"Sync with my other devices"** (desktop login and sign-up, ticked by default): after a local sign-in the UI calls `POST /sync/auto-link` in the background, which never blocks sign-in.
-  - Offline, the choice is stored (`SyncIntent`) and the scheduler retries every minute.
-  - If the email already has a cloud account, it silently tries the just-typed password on it. If that works it's the same person, so the libraries merge.
-  - Otherwise `/sync/status` reports `autoLink.attention: "email-taken"`, and Settings shows "Sync needs your attention" ("Enter its password" for that cloud account, or "Not now").
-  - An account with no email gets `attention: "needs-email"`; adding an email retries the link straight away.
-  - Choosing "Stop syncing" or "Not now" makes the box start unticked from then on.
-- **Linking a phone:** a linked PC asks the cloud for a 6-digit code (`POST /sync/phone-code` on the PC, `POST /sync/link-code` in the cloud). It shows it in "Connect your phone" (`ConnectPhoneModal`) as a QR code of `roninarc://link/<code>` with the digits under it and a countdown.
-  - The phone scans it (`expo-camera`) or types it, and `POST /sync/link-code/claim` returns a session, so there's no password on the phone.
-  - Codes are stored as an HMAC under the server secret in the `linkcodes` collection (TTL index). They last 10 minutes, work once, and there's one per account. Claims are limited to 10 per 15 minutes per network.
-  - The phone sends `X-RoninArc-Client: phone` when signing in; the cloud records `phoneLinkedAt`, and the PC sees `phoneLinked` in `/sync/status` on its next pull.
-  - The desktop dashboard shows a dismissible "Get your library on your phone" banner while the library has games and no phone is linked. Settings has a permanent "Your phone" row.
+- **Sign-up on a PC:** `registerOnPc` needs internet. It creates the cloud account first (`POST /sync/register` with the PC-generated id, email, name and password hash), then the local account with the same id, then stores the cloud session (`adoptCloudSession`) and starts a first sync. No internet gives a 503 and creates nothing; an email the cloud already has gives a 409 and creates nothing. If the local create fails after the cloud one succeeded, an orphan cloud account is possible (rare, accepted).
+- **Sign-in on a PC:** `ensureLinked` links an account that has no link yet (made before this design) or re-links one the cloud refused, in the background, with the password just typed. A password changed in the cloud is taken at the next online sign-in (`signInThroughCloud`).
+- There is no manual sync, link code or phone pairing; Settings has no cloud section.
 - **Signing in on a new PC:** when local sign-in fails, the PC tries the same details against the cloud (`signInThroughCloud`). If they work, it creates the local account with the cloud account's id, links it and pulls the library down.
 
 ### The AI assistant
@@ -155,7 +146,9 @@ Questions get a second, plain-text "answer mode" call with library facts and IGD
 - **Store pages** (`services/gamePage.js`): "Open in Steam / Epic" for owned games that aren't installed. Epic store slugs are looked up through Electron's network stack.
 - **Scanners:** `steamScanner.js` and `epicScanner.js` find installed games.
 - **Updates** (`services/updates.js`): electron-updater reading GitHub releases (`release.json`: `"github": { owner, repo }`; the older `updateUrl` generic feed still works). It checks shortly after start and every 4 hours, downloads in the background, and asks before restarting. From 1.0.2 on, installers have the version in their name, so an update downloads only the parts that changed (using the previous release's blockmap). 1.0.0 and 1.0.1 installs do one last full download.
-- **Problem reports** (`services/diagnostics.js`): Settings → "Create problem report" zips `startup.log`, recent JSON logs and the 40 newest AI logs onto the Desktop, with tokens and keys removed.
+- **Crash reports** (`services/crashReporter.js`): when the app, its window, the database or the backend crashes, one scrubbed report goes to Sentry by itself (plain HTTP envelope, no extra library). The DSN is `sentryDsn` in `release.json` (or `SENTRY_DSN`); without one it does nothing. Passwords, tokens, emails and the Windows user name are removed, no IP or library data is sent, offline reports wait in `crash-queue/` for the next launch, and a repeated crash is one report. The backend gets the same DSN for its own 5xx errors.
+- **Updates are required** (`services/updates.js`, `UpdateGate` in the UI): the updater checks right after launch and every 4 hours; a newer version downloads in the background and the window shows an update pop-up that cannot be closed until the person restarts into it. Offline or a failed check never blocks; only a known newer version does.
+- **Single-file backend** (`scripts/bundle-backend.js`): the installer ships the backend as one esbuild bundle instead of hundreds of files plus all of `node_modules`, which cut the backend's start from ~25 s to a few seconds. The API docs page is not served inside the desktop app.
 - **Startup log:** `startup.log` in the app data folder, for "won't start" reports.
 
 ## Desktop UI
@@ -174,7 +167,7 @@ features/
   reviews/  notes/  playSession/  activity/
   providers/    Steam and Epic connect, resync, status
   ai/           the floating assistant and the full /ai page
-  settings/     one-column Settings (account, game sources, cloud, your phone, appearance, security, support, delete), Connect your phone (QR + code), the sync attention flow
+  settings/     one-column Settings (account, game sources, appearance, security, about, delete)
 ```
 
 Routes: `/` library, `/library/browse`, `/library/game/:igdbId`, `/collections/:collectionId`, `/dashboard`, `/recommendations`, `/ai`, `/settings`, `/providers/epic/callback`, plus `/login` and `/signup`.
@@ -211,11 +204,13 @@ Changes made after a static security review (`issues/SECURITY-AND-ENGINEERING-FE
 - **Accounts and tokens.** One account per email is enforced by a unique, case-insensitive database index (a duplicate sign-up race gets a 409). Refresh tokens are stored as SHA-256 hashes and are claimed atomically, so one token can be used once even under concurrent requests; tokens stored the old way keep working until they expire and are replaced by hashed ones. A password-reset link is claimed atomically. Passwords are used as typed and must be at least 8 characters for new accounts and changed passwords; older passwords still sign in.
 - **AI confirmations.** A casual reply ("thanks", "cool", "fine") is never taken as a yes to removing a game.
 - **Desktop sessions.** The renderer keeps its sign-in in one store (localStorage for "Remember me", else sessionStorage) and clears the other on sign-in.
-- **Desktop app.** Every privileged call from the page (launching a game, the Epic and Steam sign-in windows, store pages, updates, problem reports) is accepted only from RoninArc's own page. A game launches only from an existing `.exe`, `.lnk` or `.url` path, or a `steam://` / `com.epicgames.launcher://` link; paths with shell characters are refused, and `.exe` files start without a shell. The sign-in windows open only the real Epic and Steam pages. The main window can't navigate away from the app, open extra windows or embed web views; web links open in the user's browser. The checks live in `desktop/services/ipcGuards.js`.
+- **Desktop app.** Every privileged call from the page (launching a game, the Epic and Steam sign-in windows, store pages, updates, crash reports) is accepted only from RoninArc's own page. A game launches only from an existing `.exe`, `.lnk` or `.url` path, or a `steam://` / `com.epicgames.launcher://` link; paths with shell characters are refused, and `.exe` files start without a shell. The sign-in windows open only the real Epic and Steam pages. The main window can't navigate away from the app, open extra windows or embed web views; web links open in the user's browser. The checks live in `desktop/services/ipcGuards.js`.
 - **Downloaded database.** `desktop/scripts/fetch-mongod.js` can verify the MongoDB download against a pinned SHA-256 (`MONGO_ZIP_SHA256`); until a hash is pinned it prints a warning.
 - **CI.** `.github/workflows/ci.yml` builds and type-checks each project, scans for secrets (gitleaks), reports `npm audit`, and runs the API tests on Windows (non-blocking until it has passed once).
 
 ### Pentest findings, 2026-11-13
+
+_Historical: the link-code route this finding is about was removed in the seamless-account change (2026-12-05). The sign-in limiter part still applies._
 
 A black-box test against a local copy (never the live service) found that the per-network rate limits on
 `POST /sync/link-code/claim` and `POST /auth/login` are keyed by `req.ip`, which behind a reverse proxy

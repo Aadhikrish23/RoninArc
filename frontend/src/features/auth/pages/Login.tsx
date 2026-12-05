@@ -19,13 +19,14 @@ import { ViewIcon, ViewOffIcon } from "@chakra-ui/icons";
 import { useRef, useState } from "react";
 
 import authApi from "../api/authApi";
+import RuleList from "../components/RuleList";
+import { isValidEmail } from "../utils/passwordRules";
 import DynamicBackground from "../../../shared/components/DynamicBackground";
 import { Link as RouterLink, useNavigate } from "react-router-dom";
 // import { deleteCurrentUser } from "../utils/auth";
 import { useAuth } from "../context/AuthContext";
 import { getErrorMessage } from "../../../shared/utils/error";
 import ForgotPasswordModal from "../components/ForgotPasswordModal";
-import { setSyncPreference, syncPreference, syncWithOtherDevices } from "../../settings/syncOtherDevices";
 
 function Login() {
   const [show, setShow] = useState<boolean>(false);
@@ -34,7 +35,6 @@ function Login() {
   const [saveme, setSaveme] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(false);
   const [forgotOpen, setForgotOpen] = useState(false);
-  const [syncDevices, setSyncDevices] = useState<boolean>(syncPreference);
 
   const navigate = useNavigate();
   const toast = useToast();
@@ -71,9 +71,6 @@ function Login() {
 
       // Save user/token
       login(datas.userdata, datas.accessToken, datas.refreshToken, saveme);
-      setSyncPreference(syncDevices);
-      // In the background: the sign-in is done whatever happens here.
-      if (syncDevices) void syncWithOtherDevices({ password: pass, rememberMe: saveme, email: datas.userdata.email ?? undefined, login, toast });
 
       // Success toast
       toast({
@@ -109,7 +106,7 @@ function Login() {
             width={["90%", "460px", "500px"]}
             bg="gray.800"
             borderRadius="xl"
-            boxShadow="8px 8px 15px #ff004d"
+            boxShadow="0 12px 40px rgba(159, 122, 234, 0.28)" borderWidth="1px" borderColor="whiteAlpha.100"
             p={8}
           >
             {/* Brand / Title */}
@@ -143,6 +140,7 @@ function Login() {
                     setEmail(e.target.value);
                   }}
                 />
+                <RuleList label="Email" started={email.length > 0} rules={[{ id: "email", label: "A valid email address", met: isValidEmail(email) }]} />
               </FormControl>
 
               <FormControl>
@@ -194,12 +192,6 @@ function Login() {
                 </Link>
               </Flex>
 
-              <Checkbox colorScheme="purple" color="gray.200" isChecked={syncDevices} onChange={(e) => setSyncDevices(e.target.checked)}>
-                <Text as="span" fontSize="sm">
-                  Sync with my other devices
-                </Text>
-              </Checkbox>
-
               {/* Login button */}
               <Button
                 mt={2}
@@ -213,10 +205,6 @@ function Login() {
                 Log in
               </Button>
             </Stack>
-
-            <Text mt={4} fontSize="xs" color="gray.400" textAlign="center">
-              Using RoninArc on your phone? Sign in here with the same account and your library comes along.
-            </Text>
 
             {/* Footer: Sign up link */}
             <Text mt={6} fontSize="sm" color="gray.400" textAlign="center">

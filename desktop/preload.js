@@ -55,13 +55,16 @@ contextBridge.exposeInMainWorld("electronAPI", {
     return await ipcRenderer.invoke("steam:login", loginUrl);
   },
 
+  /** Does this launch path still exist? Launcher links (steam://, ...) count as existing. */
+  pathExists: (p) => ipcRenderer.invoke("path:exists", p),
+
   /** { version, packaged } */
   getAppInfo: () => ipcRenderer.invoke("app:info"),
-  /** { state: "disabled" | "idle" | "checking" | "up-to-date" | "downloading" | "ready" | "error", current, version?, percent?, message? } */
+  /** { state: "disabled" | "idle" | "checking" | "up-to-date" | "downloading" | "ready" | "error", current, required, version?, percent?, message? } */
   getUpdateStatus: () => ipcRenderer.invoke("updates:status"),
   checkForUpdates: () => ipcRenderer.invoke("updates:check"),
   /** Restarts into a downloaded update. */
   installUpdate: () => ipcRenderer.invoke("updates:install"),
-  /** Zips the logs (secrets removed) onto the Desktop and shows it. { ok, path?, message? } */
-  createProblemReport: () => ipcRenderer.invoke("diagnostics:create"),
+  /** Sends a UI error to the automatic crash reports (no-op without a Sentry DSN). */
+  reportError: (payload) => ipcRenderer.invoke("crash:report", payload),
 });

@@ -42,18 +42,23 @@ export const assistant = (page: Page) => page.getByRole("dialog", { name: "AI As
  * `window.electronAPI` that records launches instead of starting processes.
  * Launch, Running and Rescan controls only exist in the desktop shell.
  */
-export async function emulateDesktop(page: Page, opts: { exePath?: string | null; gamePageOpens?: boolean } = {}) {
+export async function emulateDesktop(
+  page: Page,
+  opts: { exePath?: string | null; gamePageOpens?: boolean; /** saved paths whose file is gone */ missingPaths?: string[]; /** the app fails to start the game */ launchFails?: boolean } = {},
+) {
   const exePath = opts.exePath === undefined ? "C:\\Games\\Game.exe" : opts.exePath;
-  await page.addInitScript(([picked, gamePageOpens]) => {
+  await page.addInitScript(([picked, gamePageOpens, missing, launchFails]) => {
     const w = window as any;
     w.__launched = [];
     w.__gamePages = [];
     w.electronAPI = {
       selectExePath: async () => picked,
       launchGame: async (gameId: string, path: string) => {
+        if (launchFails) return false;
         w.__launched.push({ gameId, path });
         return true;
       },
+      pathExists: async (path: string) => !(missing as string[]).includes(path),
       openGamePage: async (game: unknown) => {
         w.__gamePages.push(game);
         return gamePageOpens;
@@ -67,5 +72,5 @@ export async function emulateDesktop(page: Page, opts: { exePath?: string | null
       epicLogin: async () => null,
       steamLogin: async () => null,
     };
-  }, [exePath, opts.gamePageOpens ?? true] as const);
+  }, [exePath, opts.gamePageOpens ?? true, opts.missingPaths ?? [], opts.launchFails ?? false] as const);
 }

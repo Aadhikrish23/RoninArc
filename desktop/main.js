@@ -10,8 +10,8 @@ const { scanEpicGames } = require("./services/epicScanner");
 const { scanSteamGames } = require("./services/steamScanner");
 const { openGamePage } = require("./services/gamePage");
 const keygate = require("./services/keygate");
-const diagnostics = require("./services/diagnostics");
-const { setupUpdates, loadCloudUrl } = require("./services/updates");
+const { setupUpdates, loadCloudUrl, loadSentryDsn } = require("./services/updates");
+const { createCrashReporter } = require("./services/crashReporter");
 const ipcGuards = require("./services/ipcGuards");
 
 const DEV_SERVER_URL = "http://localhost:5173";
@@ -78,6 +78,20 @@ function debugLog(...args) {
   }
 }
 
+// Automatic crash reports (services/crashReporter.js): off unless the build has a Sentry DSN.
+let crashReporter = null;
+let quitting = false; // our own children exiting while we close is not a crash
+const reportCrash = (input) => (crashReporter ? crashReporter.capture(input) : undefined);
+// Monitors only: they report, then Electron does exactly what it did before.
+process.on("uncaughtExceptionMonitor", (error) => reportCrash({ error, where: "main.uncaught" }));
+process.on("unhandledRejection", (reason) => reportCrash({ error: reason instanceof Error ? reason : undefined, message: reason instanceof Error ? undefined : String(reason), where: "main.rejection" }));
+app.on("render-process-gone", (_event, _contents, details) => {
+  if (details.reason !== "clean-exit") reportCrash({ message: `Window process gone: ${details.reason} (exit ${details.exitCode})`, where: "renderer.gone", level: "fatal" });
+});
+app.on("child-process-gone", (_event, details) => {
+  if (details.reason !== "clean-exit") reportCrash({ message: `${details.type} process gone: ${details.reason} (exit ${details.exitCode})`, where: "child.gone", level: "fatal" });
+});
+
 function startEmbeddedMongo() {
   return new Promise((resolve, reject) => {
     const dataDir = path.join(app.getPath("userData"), "mongodb-data");
@@ -110,6 +124,7 @@ function startEmbeddedMongo() {
     });
     mongodProcess.on("exit", (code) => {
       debugLog("[mongod] exited with code", code);
+      if (!quitting && code !== 0 && code !== null) reportCrash({ message: `The database stopped unexpectedly (exit code ${code}).`, where: "mongod.exit", level: "fatal" });
       mongodProcess = null;
       if (!settled) {
         settled = true;
@@ -197,6 +212,7 @@ function startBackend(extraEnv = {}) {
     });
     backendProcess.on("exit", (code) => {
       debugLog("[backend] exited with code", code);
+      if (!quitting && code !== 0 && code !== null) reportCrash({ message: `The backend stopped unexpectedly (exit code ${code}).`, where: "backend.exit", level: "fatal" });
       backendProcess = null;
       if (!settled) {
         settled = true;
@@ -229,14 +245,19 @@ function createSplashWindow() {
   });
   const html = `<!doctype html><html><head><meta charset="utf-8"><title>Starting RoninArc</title><style>
     html,body{margin:0;height:100%;background:#1A202C;color:#fff;font-family:"Segoe UI",system-ui,sans-serif;-webkit-app-region:drag;user-select:none}
-    body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;border-bottom:4px solid #ff004d;box-sizing:border-box}
+    body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;border-bottom:4px solid #805AD5;box-sizing:border-box}
     h1{margin:0;font-size:24px;font-weight:700}
     p{margin:0;font-size:13px;color:#A0AEC0;text-align:center;padding:0 28px}
     i{width:26px;height:26px;border-radius:50%;border:3px solid #2D3748;border-top-color:#805AD5;animation:s 1s linear infinite}
     @keyframes s{to{transform:rotate(360deg)}}
     @media (prefers-reduced-motion:reduce){i{animation-duration:4s}}
-  </style></head><body><h1>RoninArc</h1><i></i><p>Starting up. The first launch can take up to a minute.</p></body></html>`;
+  </style></head><body><h1>RoninArc</h1><i></i><p id="m">Starting RoninArc…</p></body></html>`;
   splash.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+  // Normally a few seconds. Only say "this can take a while" when it really is taking a while.
+  const slow = setTimeout(() => {
+    if (!splash.isDestroyed()) splash.webContents.executeJavaScript('document.getElementById("m").textContent="Still starting. A slow start can take up to a minute."').catch(() => {});
+  }, 20_000);
+  splash.once("closed", () => clearTimeout(slow));
   return splash;
 }
 
@@ -324,42 +345,18 @@ function handleTrusted(channel, handler) {
   });
 }
 
-// ── Settings: version, updates, problem reports ──────────────────────────
+// ── Version and updates (the update pop-up in the UI) ──────────────────────────
 let updates = null;
 
 handleTrusted("app:info", async () => ({ version: app.getVersion(), packaged: app.isPackaged }));
 handleTrusted("updates:status", async () => (updates ? updates.status() : { state: "disabled", current: app.getVersion() }));
 handleTrusted("updates:check", async () => (updates ? updates.check() : { state: "disabled", current: app.getVersion() }));
-handleTrusted("updates:install", async () => (updates ? updates.install() : false));
-
-handleTrusted("diagnostics:create", async () => {
-  try {
-    const savedToken = (() => {
-      try {
-        return JSON.parse(fs.readFileSync(path.join(app.getPath("userData"), keygate.TOKEN_FILE), "utf8"));
-      } catch {
-        return undefined;
-      }
-    })();
-    const zipPath = await diagnostics.createReport({
-      userDataDir: app.getPath("userData"),
-      outputDir: app.getPath("desktop"),
-      info: {
-        appVersion: app.getVersion(),
-        electron: process.versions.electron,
-        packaged: app.isPackaged,
-        // The token's public id identifies this install in keygate; the token itself never goes in.
-        keygate: { configured: !!keygate.loadBuildConfig(__dirname), tokenId: savedToken?.id ?? null, enrolledAt: savedToken?.enrolledAt ?? null },
-        updates: updates ? await updates.status() : { state: "disabled" },
-      },
-    });
-    shell.showItemInFolder(zipPath);
-    return { ok: true, path: zipPath };
-  } catch (err) {
-    debugLog("diagnostics: failed", err && err.message ? err.message : String(err));
-    return { ok: false, message: `Couldn't create the report. Please send ${DEBUG_LOG_PATH} instead.` };
-  }
+// The window reports its own crashes (UI errors) through here; it can't reach Sentry itself.
+handleTrusted("crash:report", async (_event, payload) => {
+  if (!payload || typeof payload !== "object") return false;
+  return reportCrash({ message: String(payload.message ?? "UI error").slice(0, 1000), error: payload.stack ? { name: "Error", message: String(payload.message ?? ""), stack: String(payload.stack).slice(0, 8000) } : undefined, where: "renderer", extra: payload.context });
 });
+handleTrusted("updates:install", async () => (updates ? updates.install() : false));
 
 handleTrusted("select-exe-path", async () => {
   const { canceled, filePaths } = await dialog.showOpenDialog({
@@ -435,6 +432,14 @@ function startThroughShell(file, cwd) {
   });
 }
 
+// The Launch button checks the saved path first, so a moved game gets a clear dialog instead of a silent failure.
+handleTrusted("path:exists", async (_event, p) => {
+  if (typeof p !== "string" || p.length === 0 || p.length > 1000) return false;
+  const target = ipcGuards.validateLaunchTarget(p);
+  if (!target.ok) return false;
+  return target.kind === "uri" ? true : fs.existsSync(p);
+});
+
 handleTrusted("launch-game", async (_event, gameId, exePath) => {
   try {
     if (!ipcGuards.validateGameId(gameId)) {
@@ -447,6 +452,11 @@ handleTrusted("launch-game", async (_event, gameId, exePath) => {
       return false;
     }
     console.log("[launch-game] Requested exePath:", exePath);
+
+    if (target.kind !== "uri" && !fs.existsSync(exePath)) {
+      debugLog("[launch-game] file not found:", String(exePath).slice(0, 200));
+      return false;
+    }
 
     const before = await gameTracker.listProcesses();
     let pid;
@@ -478,23 +488,37 @@ handleTrusted("launch-game", async (_event, gameId, exePath) => {
 });
 
 app.whenReady().then(async () => {
+  crashReporter = createCrashReporter({ dsn: loadSentryDsn(__dirname), userDataDir: app.getPath("userData"), release: `roninarc@${app.getVersion()}`, environment: isDev ? "development" : "desktop", log: debugLog });
+  void crashReporter.flushQueue();
   debugLog("app.whenReady: isDev=", isDev, "resourcesPath=", process.resourcesPath, "__dirname=", __dirname);
   let splash = null;
   if (!isDev) {
     splash = createSplashWindow();
     try {
       debugLog("app.whenReady: starting embedded mongo...");
+      // The key-proxy enrollment is a network call; it runs while the database starts instead of after.
+      const onlineEnvPromise = keygateBackendEnv().catch((err) => {
+        debugLog("keygate: failed", err && err.message ? err.message : String(err));
+        return {};
+      });
       await startEmbeddedMongo();
       debugLog("app.whenReady: embedded mongo ready, starting backend...");
       // Never blocks startup: offline, the library still works and enrollment is retried next launch.
-      const onlineEnv = await keygateBackendEnv();
+      const onlineEnv = await onlineEnvPromise;
       // RoninArc Cloud: this PC's library can sync with the phone app (Settings -> RoninArc Cloud).
       const cloudUrl = loadCloudUrl(__dirname);
       if (cloudUrl) onlineEnv.CLOUD_API_URL = cloudUrl;
+      // The backend reports its own server errors (5xx) to the same Sentry project.
+      if (crashReporter.enabled()) {
+        onlineEnv.SENTRY_DSN = loadSentryDsn(__dirname);
+        onlineEnv.SENTRY_ENVIRONMENT = "desktop";
+        onlineEnv.APP_VERSION = `roninarc@${app.getVersion()}`;
+      }
       await startBackend(onlineEnv);
       debugLog("app.whenReady: backend ready");
     } catch (err) {
       debugLog("app.whenReady: FAILED", err.message || String(err));
+      await reportCrash({ error: err instanceof Error ? err : undefined, message: String(err?.message ?? err), where: "startup.failed", level: "fatal" });
       console.error("[startup] Failed to start embedded backend/database:", err);
       splash.destroy();
       dialog.showErrorBox(
@@ -513,19 +537,6 @@ app.whenReady().then(async () => {
     app,
     dir: __dirname,
     log: debugLog,
-    askToRestart: async (version) => {
-      const win = BrowserWindow.getAllWindows()[0];
-      const { response } = await dialog.showMessageBox(win, {
-        type: "info",
-        buttons: ["Restart now", "Later"],
-        defaultId: 0,
-        cancelId: 1,
-        title: "Update ready",
-        message: `RoninArc ${version} is ready to install.`,
-        detail: "Restart now to update, or it will update the next time you close RoninArc. Your library is kept either way.",
-      });
-      return response === 0;
-    },
   });
 
   app.on("activate", () => {
@@ -543,6 +554,7 @@ app.on("window-all-closed", () => {
 });
 
 app.on("before-quit", () => {
+  quitting = true;
   stopChildProcesses();
 });
 

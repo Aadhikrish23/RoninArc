@@ -133,19 +133,62 @@ test.describe("Signup page", () => {
     await expect(page).toHaveURL(/#\/signup$/);
   });
 
-  test("an invalid email is flagged on blur and cleared, not sent @negative", async ({ page }) => {
+  test("an invalid email is flagged live in red, kept (not cleared) and not sent @negative", async ({ page }) => {
     let called = false;
     page.on("request", (r) => r.url().endsWith("/auth/register") && (called = true));
     await open(page, "/signup");
     const email = page.getByRole("textbox", { name: "Email" });
+    const rule = page.getByRole("list", { name: "Email" }).getByRole("listitem");
+    await expect(rule).toHaveAttribute("data-met", "idle");
     await email.fill("not-an-email");
+    await expect(rule).toHaveAttribute("data-met", "false");
     await email.blur();
-    await expectToast(page, "Invalid Email", "Please enter a valid email address");
-    await expect(email).toHaveValue("");
+    await expect(email).toHaveValue("not-an-email");
+    await email.fill("me@example.com");
+    await expect(rule).toHaveAttribute("data-met", "true");
+    await email.fill("not-an-email");
 
-    await fillSignup(page, { name: uniqueName("ui"), password: DEFAULT_PASSWORD, confirm: DEFAULT_PASSWORD });
-    await expectToast(page, "Signup failed", "Enter your name, email and a password.");
+    await page.getByRole("textbox", { name: "Name" }).fill(uniqueName("ui"));
+    await page.getByRole("textbox", { name: "Password", exact: true }).fill(DEFAULT_PASSWORD);
+    await page.getByRole("textbox", { name: "Confirm password" }).fill(DEFAULT_PASSWORD);
+    await page.getByRole("button", { name: "Sign up" }).click();
+    await expectToast(page, "Signup failed", "Enter a valid email address. You sign in with it.");
     expect(called).toBe(false);
+  });
+
+  test("password rules go red while typing and green once met, as does the match line @positive", async ({ page }) => {
+    await open(page, "/signup");
+    const rules = page.getByRole("list", { name: "Password rules" });
+    const length = rules.getByRole("listitem").filter({ hasText: "At least 8 characters" });
+    const password = page.getByRole("textbox", { name: "Password", exact: true });
+    const confirm = page.getByRole("textbox", { name: "Confirm password" });
+    const match = page.getByRole("list", { name: "Confirm password" }).getByRole("listitem");
+
+    await expect(length).toHaveAttribute("data-met", "idle");
+    await password.fill("1234");
+    await expect(length).toHaveAttribute("data-met", "false");
+    await expect(length).toContainText("(not met yet)");
+    await password.fill("12345678");
+    await expect(length).toHaveAttribute("data-met", "true");
+    await expect(length).toContainText("(met)");
+
+    await confirm.fill("1234");
+    await expect(match).toHaveAttribute("data-met", "false");
+    await confirm.fill("12345678");
+    await expect(match).toHaveAttribute("data-met", "true");
+
+    await password.fill("        ");
+    await expect(rules.getByRole("listitem").filter({ hasText: "Not just spaces" })).toHaveAttribute("data-met", "false");
+  });
+
+  test("login shows whether the email looks valid while typing, and a wrong password is still the server's message @negative", async ({ page }) => {
+    await open(page, "/login");
+    const email = page.getByRole("textbox", { name: "Email" });
+    const rule = page.getByRole("list", { name: "Email" }).getByRole("listitem");
+    await email.fill("nope");
+    await expect(rule).toHaveAttribute("data-met", "false");
+    await email.fill("someone@example.com");
+    await expect(rule).toHaveAttribute("data-met", "true");
   });
 
   test("missing fields are rejected @negative", async ({ page }) => {
@@ -167,7 +210,7 @@ test.describe("Signup page", () => {
     await expectToast(page, "Signup successful");
   });
 
-  test("a too-short password shows the server error @negative", async ({ page }) => {
+  test("a too-short password is refused with a clear message @negative", async ({ page }) => {
     await open(page, "/signup");
     const name = uniqueName("ui");
     await fillSignup(page, { name, email: `${name}@example.com`, password: "123", confirm: "123" });

@@ -71,7 +71,7 @@ function LibraryPage() {
 
   const { refreshInstallations } = useProvider("steam");
   const [isRescanning, setIsRescanning] = useState(false);
-  const { openLaunchModal, runningGames } = useLaunchGame();
+  const { launchGame, runningGames } = useLaunchGame();
 
   const handleRescanInstallations = async () => {
     setIsRescanning(true);
@@ -244,7 +244,7 @@ function LibraryPage() {
             loading={searchLoading}
             error={searchError}
             onAddGame={handleAddGame}
-            onLaunchGame={openLaunchModal}
+            onLaunchGame={launchGame}
             onBack={handleBackToLibrary}
           />
           </>
@@ -321,7 +321,7 @@ function LibraryPage() {
                   <HorizontalSection title="Continue playing">
                     <GameCarousel
                       games={continuePlayingGames}
-                      onLaunch={openLaunchModal}
+                      onLaunch={launchGame}
                       onStatusChange={updateStatus}
                       runningGames={runningGames}
                     />
@@ -332,7 +332,7 @@ function LibraryPage() {
                   <HorizontalSection title="Favorites (rated 8+)">
                     <GameCarousel
                       games={favoriteGames}
-                      onLaunch={openLaunchModal}
+                      onLaunch={launchGame}
                       onStatusChange={updateStatus}
                       runningGames={runningGames}
                     />
@@ -378,7 +378,7 @@ function LibraryPage() {
                   <HorizontalSection title="Recently added">
                     <GameCarousel
                       games={recentlyAddedGames}
-                      onLaunch={openLaunchModal}
+                      onLaunch={launchGame}
                       onStatusChange={updateStatus}
                       runningGames={runningGames}
                     />
@@ -392,7 +392,7 @@ function LibraryPage() {
                   <HorizontalSection title="Completed games">
                     <GameCarousel
                       games={completedGames}
-                      onLaunch={openLaunchModal}
+                      onLaunch={launchGame}
                       onStatusChange={updateStatus}
                       runningGames={runningGames}
                     />

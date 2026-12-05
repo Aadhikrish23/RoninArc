@@ -12,13 +12,15 @@
 // version's own release (download/v<old>/RoninArc-Setup-<old>.exe.blockmap) and compares it with
 // the installer copy NSIS keeps in %LOCALAPPDATA%\desktop-updater. A generic "latest/download"
 // URL can't do that, because only the newest release's files are reachable there.
-// The app checks a little after launch and every few hours, downloads a newer version in the
-// background, and asks before restarting into it.
+// The app checks right after launch and every few hours. A newer version downloads in the
+// background and is REQUIRED: the window shows an update pop-up that can't be dismissed (see
+// UpdateGate in the frontend) and the person restarts into it. Offline or a failed check never
+// blocks anyone; only a version that exists and hasn't been installed does.
 
 const fs = require("node:fs");
 const path = require("node:path");
 
-const FIRST_CHECK_MS = 15_000;
+const FIRST_CHECK_MS = 2_000;
 const CHECK_EVERY_MS = 4 * 60 * 60 * 1000;
 
 function readRelease(dir) {
@@ -48,6 +50,13 @@ function feedFor(config) {
     : { provider: "generic", url: config.updateUrl };
 }
 
+/** Where automatic crash reports go (release.json "sentryDsn" or SENTRY_DSN); undefined = off. */
+function loadSentryDsn(dir) {
+  const config = readRelease(dir);
+  const dsn = isUrl(config.sentryDsn) ? config.sentryDsn : process.env.SENTRY_DSN;
+  return isUrl(dsn) ? dsn : undefined;
+}
+
 /** RoninArc Cloud's address (release.json "cloudUrl"): where this PC's library syncs. */
 function loadCloudUrl(dir) {
   const config = readRelease(dir);
@@ -58,7 +67,7 @@ function loadCloudUrl(dir) {
  * Starts update checks for a packaged build with a release.json. Returns `status()` and
  * `check()` for Settings; both report "disabled" when updates aren't set up.
  */
-function setupUpdates({ app, dir, log = () => {}, askToRestart, updaterImpl }) {
+function setupUpdates({ app, dir, log = () => {}, updaterImpl }) {
   const config = loadReleaseConfig(dir);
   if (!app.isPackaged || !config) {
     log("updates: off", !app.isPackaged ? "(not packaged)" : "(no release.json in this build)");
@@ -74,24 +83,24 @@ function setupUpdates({ app, dir, log = () => {}, askToRestart, updaterImpl }) {
 
   let state = { state: "idle", current: app.getVersion() };
   const set = (next) => {
-    state = { ...next, current: app.getVersion() };
+    // Once a newer version is known it stays required until the app restarts into it.
+    const required = next.required ?? (state.required === true && next.state !== "up-to-date" && next.state !== "idle");
+    state = { ...next, required, current: app.getVersion() };
     log("updates: state", JSON.stringify(state));
   };
 
   updater.on("checking-for-update", () => set({ state: "checking" }));
   updater.on("update-not-available", () => set({ state: "up-to-date" }));
-  updater.on("update-available", (info) => set({ state: "downloading", version: info?.version }));
+  updater.on("update-available", (info) => set({ state: "downloading", version: info?.version, required: true }));
   updater.on("download-progress", (p) => set({ state: "downloading", version: state.version, percent: Math.round(p?.percent ?? 0) }));
   updater.on("error", (err) => set({ state: "error", message: err?.message ? String(err.message).slice(0, 200) : "Update check failed." }));
-  updater.on("update-downloaded", async (info) => {
-    set({ state: "ready", version: info?.version });
-    // Restart now, or let it install on the next quit (autoInstallOnAppQuit).
-    if (askToRestart && (await askToRestart(info?.version))) updater.quitAndInstall();
-  });
+  // The pop-up offers "Restart and update"; quitting any other way installs it too (autoInstallOnAppQuit).
+  updater.on("update-downloaded", (info) => set({ state: "ready", version: info?.version, required: true }));
 
   const check = async () => {
     if (state.state === "downloading" || state.state === "ready") return state;
     try {
+      // A failed download is retried from the pop-up: checking again starts it over.
       await updater.checkForUpdates();
     } catch (err) {
       set({ state: "error", message: err?.message ? String(err.message).slice(0, 200) : "Update check failed." });
@@ -101,7 +110,7 @@ function setupUpdates({ app, dir, log = () => {}, askToRestart, updaterImpl }) {
 
   setTimeout(check, FIRST_CHECK_MS);
   setInterval(check, CHECK_EVERY_MS);
-  /** Restart into a downloaded update (Settings, for anyone who chose "Later"). */
+  /** Restart into the downloaded update (the pop-up's button). */
   const install = () => {
     if (state.state !== "ready") return false;
     updater.quitAndInstall();
@@ -111,4 +120,4 @@ function setupUpdates({ app, dir, log = () => {}, askToRestart, updaterImpl }) {
   return { status: async () => state, check, install };
 }
 
-module.exports = { setupUpdates, loadReleaseConfig, loadCloudUrl, feedFor };
+module.exports = { setupUpdates, loadReleaseConfig, loadCloudUrl, loadSentryDsn, feedFor };

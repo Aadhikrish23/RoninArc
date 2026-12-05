@@ -31,8 +31,7 @@ const KEYS = { access: "roninarc.access", refresh: "roninarc.refresh", user: "ro
 export interface Session {
   accessToken: string;
   refreshToken: string;
-  /** `via`: how this phone signed in, a code from the PC or a password (Settings says which). */
-  user: { name: string; email?: string | null; via?: "code" | "password" };
+  user: { name: string; email?: string | null };
 }
 
 export async function loadSession(): Promise<Session | null> {

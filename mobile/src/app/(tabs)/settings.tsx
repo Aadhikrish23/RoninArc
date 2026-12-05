@@ -94,12 +94,7 @@ export default function Settings() {
           <SettingsRow
             label={`Syncing as ${user?.email ?? name}`}
             status={<StatusDot tone="ok">On</StatusDot>}
-            detail={user?.via === "code" ? "Connected with a code from your PC." : "Signed in with your password."}
-          />
-          <SettingsRow
-            label="Your PC"
-            detail={`On a PC, open RoninArc and sign in with ${user?.email ?? "your email"} with "Sync with my other devices" ticked. Already syncing there? Connect your phone shows a code that signs a phone in.`}
-            actions={<Button title="Use a code from a PC" size="sm" variant="outline" icon="maximize" onPress={() => router.push("/connect")} />}
+            detail="Sign in with this email on your PC and your library is there."
           />
         </SettingsPanel>
       </SettingsSection>

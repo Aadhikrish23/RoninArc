@@ -11,6 +11,8 @@ import {
   Input,
   Button,
   Text,
+  Alert,
+  AlertIcon,
 } from "@chakra-ui/react";
 
 import type { Game } from "../types/library";
@@ -19,6 +21,9 @@ interface LaunchModalProps {
   game: Game | null;
 
   launchPath: string;
+
+  /** Why the dialog is open when it isn't the first time (the saved path stopped working). */
+  notice?: string;
 
   onClose: () => void;
 
@@ -32,6 +37,7 @@ interface LaunchModalProps {
 export default function LaunchModal({
   game,
   launchPath,
+  notice,
   onClose,
   onEditPath,
   onLaunch,
@@ -58,6 +64,13 @@ export default function LaunchModal({
             align="stretch"
             spacing={3}
           >
+            {notice && (
+              <Alert status="warning" borderRadius="md" fontSize="sm">
+                <AlertIcon />
+                {notice}
+              </Alert>
+            )}
+
             <Text
               fontSize="sm"
               color="gray.500"

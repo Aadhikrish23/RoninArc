@@ -129,16 +129,8 @@ In the cloud each person has a daily message allowance. Past it, `/ai/chat` retu
 
 | Method | Path | Mode | Auth | What it does |
 |---|---|---|---|---|
-| GET | `/sync/status` | PC | yes | Whether sync is available and linked, the cloud name, last sync, last error, whether it needs a fresh sign-in, pending changes, `cloudEmail` ("Syncing as ..."), `phoneLinked` (a phone uses this account) and `autoLink` (`waiting`, `attention`: `email-taken`, `needs-email` or `failed`, `message`) |
-| POST | `/sync/link` | PC | yes | Start syncing: `mode: "create"` (new cloud account from this PC's account) or `"signin"` with `email` and `password` (existing cloud account, libraries merged) |
-| POST | `/sync/auto-link` | PC | yes | "Sync with my other devices" at sign-in. Links like `create` but never fails: offline it waits and retries every minute; if the email already has a cloud account it tries the just-typed password on it (merging, since it's the same person); otherwise the status says it needs attention (`email-taken` or `needs-email`). Returns `result`: `linked`, `waiting`, `needs-attention` or `unavailable` |
-| DELETE | `/sync/auto-link` | PC | yes | Stop waiting to link ("Not now") |
-| POST | `/sync/phone-code` | PC | yes | Link the PC first if needed, then ask the cloud for a phone link code (shown with a QR code) |
-| POST | `/sync/reconnect` | PC | yes | Sign in to the cloud again after a password change |
-| POST | `/sync/now` | PC | yes | Sync now |
-| POST | `/sync/unlink` | PC | yes | Stop syncing (the library stays on the PC) |
-| POST | `/sync/register` | Cloud | none | Create a cloud account for a PC's existing account, keeping its id and password hash (rate limited) |
-| POST | `/sync/link-code` | Cloud | yes | A new 6-digit code for this account; any older one stops working. Stored as an HMAC, lasts 10 minutes, rate limited per account |
-| POST | `/sync/link-code/claim` | Cloud | none | A phone trades a code (`"482913"`, `"482 913"` or `roninarc://link/482913`) for a session. Works once; 10 tries per 15 minutes per network |
+| GET | `/sync/status` | PC | yes | Whether sync is available and linked, the cloud email, last sync, last error, whether it needs a fresh sign-in, and pending changes |
+| POST | `/sync/now` | PC | yes | Run one sync cycle now (diagnostic; the app syncs on its own) |
+| POST | `/sync/register` | Cloud | none | Create a cloud account for a PC's new account, keeping its id and password hash (rate limited). Called by the PC at sign-up |
 | POST | `/sync/push` | Cloud | yes | Receive a batch of changes from a PC |
 | GET | `/sync/pull?since=...` | Cloud | yes | Changes since a point in time |

@@ -19,7 +19,16 @@ export async function makeLegacyPcAccount(email: string): Promise<string> {
     const users = client.db(PC_DB).collection("users");
     const user = await users.findOne({ email: email.toLowerCase() });
     if (!user) throw new Error(`no PC account with ${email}`);
+    // Sign-up starts a first sync in the background; let it finish, or it would bring the email back.
+    const links = client.db(PC_DB).collection("synclinks");
+    for (let i = 0; i < 50; i++) {
+      const l = await links.findOne({ userId: user._id });
+      if (!l || l.lastSyncAt) break;
+      await new Promise((r) => setTimeout(r, 200));
+    }
     await users.updateOne({ _id: user._id }, { $unset: { email: "", displayName: "" } });
+    // Accounts that old never had a cloud account: drop the link made at sign-up, or a sync would bring the email back.
+    await client.db(PC_DB).collection("synclinks").deleteMany({ userId: user._id });
     return user.username as string;
   } finally {
     await client.close();

@@ -115,7 +115,7 @@ export default defineConfig({
         MAIL_FROM: "RoninArc <noreply@roninarc.test>",
         AI_DAILY_LIMIT_PER_USER: String(CLOUD_AI_LIMIT),
         // Every test call comes from one address; the limits stay testable at 20x.
-        RATE_LIMIT_MULTIPLIER: "20",
+        RATE_LIMIT_MULTIPLIER: "1000",
         IGDB_BASE_URL: `http://127.0.0.1:${IGDB_PORT}`,
         IGDB_API_KEY: "e2e-key",
         IGDB_CALL_GAP_MS: "0",

@@ -20,7 +20,6 @@ import AppearanceSection from "../components/AppearanceSection";
 import SecuritySection from "../components/SecuritySection";
 import DangerZoneSection from "../components/DangerZoneSection";
 import SupportSection from "../components/SupportSection";
-import CloudSyncSection from "../components/CloudSyncSection";
 
 import ProviderSection from "../../providers/components/ProviderSection";
 import EpicProviderCard from "../../providers/epic/components/EpicProviderCard";
@@ -65,7 +64,6 @@ export default function SettingsPage() {
             <EpicProviderCard />
           </ProviderSection>
 
-          <CloudSyncSection />
           <AppearanceSection />
           <SecuritySection
             onChangePassword={() => setPasswordOpen(true)}

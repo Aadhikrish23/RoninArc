@@ -50,32 +50,6 @@ function DynamicGameBackground({ children }: Props) {
       onMouseMove={handleMouseMove}
       onMouseLeave={handleMouseLeave}
     >
-      {/* Pink glow */}
-      <Box
-        position="absolute"
-        top="-25%"
-        left="0%"
-        w="60vw"
-        h="60vh"
-        bg="radial-gradient(circle, rgba(255,0,90,0.3) 0, transparent 65%)"
-        filter="blur(18px)"
-        transform={layer(20, 10)}
-        transition="transform 0.12s ease-out"
-      />
-
-      {/* Purple glow */}
-      <Box
-        position="absolute"
-        bottom="-30%"
-        right="-5%"
-        w="55vw"
-        h="55vh"
-        bg="radial-gradient(circle, rgba(110,75,255,0.28) 0, transparent 65%)"
-        filter="blur(22px)"
-        transform={layer(-18, -8)}
-        transition="transform 0.12s ease-out"
-      />
-
       {/* Floating game / anime icons */}
       <Box
         position="absolute"

@@ -8,7 +8,7 @@ import crypto from "crypto";
 
 import AppError from "../../shared/errors/AppError";
 import { deleteUserData } from "./userCleanupService";
-import { isCloud } from "../../shared/runtimeMode";
+import { cloudApiUrl, isCloud } from "../../shared/runtimeMode";
 import * as localSync from "../sync/localSync";
 import { cutOffTokens } from "./tokenCutoff";
 
@@ -248,6 +248,33 @@ async function registerUser(
   };
 }
 
+/**
+ * Sign-up on a PC. With RoninArc Cloud set up, the cloud account is created first (same id, email,
+ * name and password), then the local one: an email is unique everywhere, and signing in from any
+ * device shows the same library. No internet means no account (a clear message, nothing created).
+ */
+async function registerOnPc(name: string, password: string, emailRaw?: string) {
+  if (isCloud() || !cloudApiUrl()) return registerUser(name, password, emailRaw);
+
+  const plainPassword = typeof password === "string" ? password : "";
+  const email = cleanEmail(emailRaw);
+  if (plainPassword.length < MIN_PASSWORD_LENGTH) {
+    throw new AppError(`Use a password of at least ${MIN_PASSWORD_LENGTH} characters.`, 400);
+  }
+  // Already here: registerUser signs a just-made, same-password repeat in (a double click) or says "already exists".
+  if (await findByEmail(email)) return registerUser(name, password, emailRaw);
+
+  const id = new mongoose.Types.ObjectId();
+  const displayName = (name ?? "").trim().slice(0, 60) || email.split("@")[0];
+  const handle = await newHandle(email);
+  const passwordHash = await bcryptjs.hash(plainPassword, 11);
+
+  const tokens = await localSync.createCloudAccount({ id: String(id), email, displayName, handle, passwordHash });
+  const created = await registerUser(displayName, "", email, { id: String(id), passwordHash, handle });
+  await localSync.adoptCloudSession(String(id), { handle, email }, tokens);
+  return created;
+}
+
 /* ============================
    LOGIN
 ============================ */
@@ -286,6 +313,9 @@ async function loginUser(identifier: string, password: string) {
   if (!existingUser || !passwordMatch) {
     throw new AppError("Wrong email or password.", 401);
   }
+
+  // In the background: link an account that isn't syncing yet, or re-link one the cloud refused.
+  if (!isCloud()) void localSync.ensureLinked(String(existingUser._id), password).catch(() => undefined);
 
   return {
     userdata: userdata(existingUser),
@@ -459,6 +489,7 @@ async function logoutAllDevices(
   await cutOffTokens(userId);
 }
 export {
+  registerOnPc,
   registerUser,
   loginUser,
   getCurrentUser,

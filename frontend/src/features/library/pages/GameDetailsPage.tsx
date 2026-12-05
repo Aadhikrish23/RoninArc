@@ -67,7 +67,7 @@ export default function GameDetailsPage() {
     removeGameFromCollection,
   } = useCollection();
   const { loadGameStats, gameStats } = usePlaySession();
-  const { openLaunchModal,runningGames } = useLaunchGame();
+  const { launchGame, openLaunchModal, runningGames } = useLaunchGame();
   const navigate = useNavigate();
   const toast = useToast();
 
@@ -266,8 +266,11 @@ export default function GameDetailsPage() {
     onRemoveFromCollection={removeGameFromCollection}
     onLaunch={() => {
         if (libraryGame) {
-            openLaunchModal(libraryGame);
+            void launchGame(libraryGame);
         }
+    }}
+    onChangeLaunchPath={() => {
+        if (libraryGame) openLaunchModal(libraryGame);
     }}
     isRunning={
         libraryGame

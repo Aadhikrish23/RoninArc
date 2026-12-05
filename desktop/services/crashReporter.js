@@ -1,0 +1,201 @@
+// desktop/services/crashReporter.js
+//
+// Automatic crash reports. When the app, its window or its background services crash, one scrubbed
+// report goes to Sentry by itself; nothing to click and no zip to send. It uses Sentry's plain
+// HTTP "envelope" endpoint, so there is no extra library inside the installer.
+//
+// The DSN comes from release.json ("sentryDsn", written at build time, never committed) or the
+// SENTRY_DSN environment variable. Without one this does nothing.
+//
+// What is sent: the error type/message/stack, app and Windows version, and a short tag saying where
+// it happened. What is never sent: passwords, tokens, API keys, email addresses, your Windows user
+// name (paths become C:\Users\<user>), IP address, library or game data. Reports that can't be
+// delivered (offline) wait in a small folder and go out on the next launch.
+
+const crypto = require("node:crypto");
+const fs = require("node:fs");
+const http = require("node:http");
+const https = require("node:https");
+const os = require("node:os");
+const path = require("node:path");
+
+const QUEUE_DIR = "crash-queue";
+const MAX_QUEUED = 20;
+const MAX_PER_MINUTE = 10;
+const SEND_TIMEOUT_MS = 8000;
+
+/** "https://<key>@<host>/<project>" -> where to POST and the key to send. */
+function parseDsn(dsn) {
+  try {
+    const url = new URL(dsn);
+    const projectId = url.pathname.replace(/^\/+/, "").split("/").pop();
+    if (!url.username || !projectId || !/^https?:$/.test(url.protocol)) return undefined;
+    return { key: url.username, endpoint: `${url.protocol}//${url.host}/api/${projectId}/envelope/` };
+  } catch {
+    return undefined;
+  }
+}
+
+/** Secrets, emails and the Windows user name never leave the PC. */
+function scrub(text) {
+  if (typeof text !== "string") return text;
+  return text
+    .replace(/kg_[A-Za-z0-9_-]{8,}/g, "kg_[redacted]")
+    .replace(/nvapi-[A-Za-z0-9_-]{8,}/g, "nvapi-[redacted]")
+    .replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]{12,}/gi, "$1[redacted]")
+    .replace(/eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}/g, "[jwt redacted]")
+    .replace(/([?&](?:key|api_key|token)=)[^&\s"']+/gi, "$1[redacted]")
+    .replace(/("(?:password|newPassword|currentPassword|token|accessToken|refreshToken|jwt|authorization|enrollKey)"\s*:\s*")[^"]*(")/gi, "$1[redacted]$2")
+    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "[email]")
+    .replace(/([A-Za-z]:[\\/]+Users[\\/]+)[^\\/\s"']+/gi, "$1<user>")
+    .replace(/(\/home\/|\/Users\/)[^/\s"']+/g, "$1<user>");
+}
+
+function scrubDeep(value, depth = 0) {
+  if (depth > 4) return undefined;
+  if (typeof value === "string") return scrub(value).slice(0, 2000);
+  if (Array.isArray(value)) return value.slice(0, 20).map((v) => scrubDeep(v, depth + 1));
+  if (value && typeof value === "object") {
+    const out = {};
+    for (const [k, v] of Object.entries(value).slice(0, 30)) out[k] = /pass|token|secret|key|auth/i.test(k) ? "[redacted]" : scrubDeep(v, depth + 1);
+    return out;
+  }
+  return value;
+}
+
+/** A Sentry event from an Error (or any thrown value). */
+function buildEvent({ error, message, level = "error", where = "main", extra, release, environment }) {
+  const err = error instanceof Error ? error : undefined;
+  const text = scrub(err ? err.message : String(message ?? error ?? "Unknown error")).slice(0, 1000);
+  const event = {
+    event_id: crypto.randomUUID().replace(/-/g, ""),
+    timestamp: Date.now() / 1000,
+    platform: "node",
+    level,
+    release,
+    environment,
+    server_name: "redacted",
+    tags: { where, os: `${os.platform()} ${os.release()}` },
+    extra: scrubDeep(extra),
+    // No user, no IP: Sentry is told not to infer one.
+    user: { ip_address: null },
+  };
+  if (err || (typeof error === "object" && error?.stack)) {
+    event.exception = {
+      values: [
+        {
+          type: scrub(String(err?.name ?? error?.name ?? "Error")).slice(0, 200),
+          value: text,
+          stacktrace: { frames: scrub(String(err?.stack ?? error?.stack ?? "")).split("\n").slice(1, 40).map((line) => ({ filename: line.trim().slice(0, 300) })).reverse() },
+        },
+      ],
+    };
+  } else {
+    event.message = text;
+  }
+  return event;
+}
+
+function envelope(event, dsn) {
+  const header = JSON.stringify({ event_id: event.event_id, sent_at: new Date().toISOString(), dsn: undefined });
+  const item = JSON.stringify(event);
+  return `${header}\n${JSON.stringify({ type: "event", length: Buffer.byteLength(item) })}\n${item}\n`;
+}
+
+function post(endpoint, key, body) {
+  return new Promise((resolve) => {
+    let target;
+    try {
+      target = new URL(endpoint);
+    } catch {
+      return resolve(false);
+    }
+    const lib = target.protocol === "http:" ? http : https;
+    const req = lib.request(
+      target,
+      {
+        method: "POST",
+        timeout: SEND_TIMEOUT_MS,
+        headers: {
+          "Content-Type": "application/x-sentry-envelope",
+          "Content-Length": Buffer.byteLength(body),
+          "X-Sentry-Auth": `Sentry sentry_version=7, sentry_client=roninarc-desktop/1, sentry_key=${key}`,
+        },
+      },
+      (res) => {
+        res.resume();
+        resolve(res.statusCode >= 200 && res.statusCode < 300);
+      },
+    );
+    req.on("timeout", () => req.destroy());
+    req.on("error", () => resolve(false));
+    req.end(body);
+  });
+}
+
+/**
+ * Starts the reporter. `capture(...)` is safe to call anywhere, any time: it never throws, never
+ * blocks, and does nothing without a DSN.
+ */
+function createCrashReporter({ dsn, userDataDir, release, environment = "desktop", log = () => {}, sender = post }) {
+  const target = dsn ? parseDsn(dsn) : undefined;
+  const queueDir = path.join(userDataDir, QUEUE_DIR);
+  const recent = new Map(); // message -> last sent, so a crash loop is one report
+  let sentThisMinute = [];
+
+  const enabled = () => !!target;
+
+  const queue = (event) => {
+    try {
+      fs.mkdirSync(queueDir, { recursive: true });
+      const files = fs.readdirSync(queueDir).sort();
+      for (const old of files.slice(0, Math.max(0, files.length - MAX_QUEUED + 1))) fs.rmSync(path.join(queueDir, old), { force: true });
+      fs.writeFileSync(path.join(queueDir, `${Date.now()}-${event.event_id}.json`), JSON.stringify(event));
+    } catch {
+      /* a full disk must not make a crash worse */
+    }
+  };
+
+  const deliver = async (event) => (await sender(target.endpoint, target.key, envelope(event))) === true;
+
+  /** Sends reports that were waiting from an offline launch. */
+  const flushQueue = async () => {
+    if (!enabled() || !fs.existsSync(queueDir)) return 0;
+    let sent = 0;
+    for (const name of fs.readdirSync(queueDir).sort()) {
+      const file = path.join(queueDir, name);
+      try {
+        const event = JSON.parse(fs.readFileSync(file, "utf8"));
+        if (!(await deliver(event))) break; // still offline: keep the rest
+        fs.rmSync(file, { force: true });
+        sent++;
+      } catch {
+        fs.rmSync(file, { force: true });
+      }
+    }
+    return sent;
+  };
+
+  const capture = async (input) => {
+    try {
+      if (!enabled()) return false;
+      const event = buildEvent({ ...input, release, environment });
+      const sig = `${event.tags.where}:${event.exception?.values[0]?.value ?? event.message}`;
+      const now = Date.now();
+      if (now - (recent.get(sig) ?? 0) < 60_000) return false;
+      recent.set(sig, now);
+      sentThisMinute = sentThisMinute.filter((t) => now - t < 60_000);
+      if (sentThisMinute.length >= MAX_PER_MINUTE) return false;
+      sentThisMinute.push(now);
+      log("crash report:", event.tags.where, event.exception?.values[0]?.value ?? event.message);
+      if (!(await deliver(event))) queue(event);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  return { enabled, capture, flushQueue };
+}
+
+module.exports = { createCrashReporter, parseDsn, scrub, buildEvent, envelope };

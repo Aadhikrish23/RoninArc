@@ -2,7 +2,6 @@ import express from "express";
 import cors from "cors";
 import dotenv from "dotenv";
 import helmet from "helmet";
-import swaggerUi from "swagger-ui-express";
 import openApiDocument from "./docs/openapi";
 import authRouter from "./modules/auth/auth";
 import type { Request, Response, NextFunction } from "express";
@@ -94,15 +93,21 @@ app.use(express.json());
 
 // API documentation: interactive UI at /api/docs, raw OpenAPI 3.1 JSON at /api/docs.json.
 app.get("/api/docs.json", (req: Request, res: Response) => res.json(openApiDocument));
-app.use(
-  "/api/docs",
-  swaggerUi.serve,
-  swaggerUi.setup(openApiDocument, {
-    customSiteTitle: "RoninArc API",
-    swaggerOptions: { persistAuthorization: true, displayRequestDuration: true, docExpansion: "list", tryItOutEnabled: true },
-  }),
-);
-
+// The interactive page is skipped inside the desktop app: nobody opens it there, and loading it at
+// startup costs time on every launch (the packaged backend is a single bundled file, see
+// desktop/scripts/bundle-backend.js, which leaves swagger out).
+if (process.env.ELECTRON_EMBEDDED !== "1") {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const swaggerUi = require("swagger-ui-express") as typeof import("swagger-ui-express");
+  app.use(
+    "/api/docs",
+    swaggerUi.serve,
+    swaggerUi.setup(openApiDocument, {
+      customSiteTitle: "RoninArc API",
+      swaggerOptions: { persistAuthorization: true, displayRequestDuration: true, docExpansion: "list", tryItOutEnabled: true },
+    }),
+  );
+}
 
 app.get("/health", (req: Request, res: Response) => {
   return res.json({ Status: "ok", message: "RoninArc was healthy ", version: appVersion });

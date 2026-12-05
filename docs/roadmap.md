@@ -56,10 +56,7 @@ Current release: **1.0.8**, on [GitHub releases](https://github.com/Aadhikrish23
 - **First sign-in:** no longer fails while the free-plan cloud wakes up. The app waits, says "Waking up the server…", and retries.
 
 **Getting the library onto the phone**
-- **Empty phone library:** a "Your games are on your PC" card with Scan code / Enter code.
-- **Link code and QR code:** "Connect your phone" on the PC shows a 6-digit code and a QR code. The phone signs in with no password and no cloud name.
-- **PC prompts:** a dismissible "Get your library on your phone" banner on the dashboard, and a permanent "Your phone" row in Settings.
-- **Sign-in checkbox:** "Sync with my other devices", ticked by default, on desktop login and sign-up. Offline, it links once the PC is online.
+- **Seamless account:** sign-up (needs internet) creates the PC and cloud account together; sign in anywhere and the library follows. The earlier link code, QR code, manual sync and "Sync with my other devices" checkbox were removed.
 
 **Housekeeping**
 - **Website:** shows the current version.

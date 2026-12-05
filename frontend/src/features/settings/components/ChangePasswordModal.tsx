@@ -8,6 +8,8 @@ import {
   useToast,
 } from "@chakra-ui/react";
 import { useState } from "react";
+import RuleList from "../../auth/components/RuleList";
+import { matchRule, passwordRules } from "../../auth/utils/passwordRules";
 import { useNavigate } from "react-router-dom";
 
 import settingsApi from "../api/settingsApi";
@@ -138,6 +140,7 @@ export default function ChangePasswordModal({
             )
           }
         />
+        <RuleList label="Password rules" started={newPassword.length > 0} rules={passwordRules(newPassword)} />
       </FormControl>
 
       <FormControl>
@@ -154,6 +157,7 @@ export default function ChangePasswordModal({
             )
           }
         />
+        <RuleList label="Confirm password" started={confirmPassword.length > 0} rules={[matchRule(newPassword, confirmPassword)]} />
       </FormControl>
       <Text fontSize="sm" color="gray.500">
         You'll be signed out afterwards. Sign in with the new password.

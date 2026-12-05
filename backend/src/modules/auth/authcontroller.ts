@@ -7,11 +7,6 @@ import type {
 import * as authServices from "./authService";
 
 import AppError from "../../shared/errors/AppError";
-import { isCloud } from "../../shared/runtimeMode";
-import { markPhoneLinked } from "../sync/linkCodes";
-
-/** The phone app says so in a header; the PC then stops offering "get your library on your phone". */
-const fromPhone = (req: Request) => isCloud() && req.get("x-roninarc-client") === "phone";
 
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 /** A password exactly as typed: never trimmed (login also tries it trimmed, for older accounts). */
@@ -25,8 +20,8 @@ const registerUser = async (req: Request, res: Response, next: NextFunction) => 
     const email = str(req.body?.email);
     const password = raw(req.body?.password);
     if (!email || !password) return next(new AppError("Email and password are required", 400));
-    const data = await authServices.registerUser(name, password, email);
-    if (fromPhone(req)) await markPhoneLinked(data.userdata.email).catch(() => undefined);
+    // On a PC this creates the cloud account too (and needs the internet); in the cloud, just the account.
+    const data = await authServices.registerOnPc(name, password, email);
     return res.status(201).json({ Status: "Success", Data: data });
   } catch (error) {
     next(error);
@@ -41,7 +36,6 @@ const loginUser = async (req: Request, res: Response, next: NextFunction) => {
     const password = raw(req.body?.password);
     if (!identifier || !password) return next(new AppError(authServices.SIGN_IN_WITH_EMAIL, 400));
     const data = await authServices.loginUser(identifier, password);
-    if (fromPhone(req)) await markPhoneLinked(data.userdata.email).catch(() => undefined);
     return res.status(200).json({ Status: "Success", Data: data });
   } catch (error) {
     next(error);

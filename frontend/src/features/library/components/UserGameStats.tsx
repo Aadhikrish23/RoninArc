@@ -44,7 +44,10 @@ interface Props {
   collections: Collection[];
   onAddToCollection(collectionId: string, gameId: string): void;
   onRemoveFromCollection(collectionId: string, gameId: string): void;
-  onLaunch(): void;isRunning?: boolean;
+  onLaunch(): void;
+  /** Opens the launch-path dialog (the Launch button no longer does). */
+  onChangeLaunchPath?: () => void;
+  isRunning?: boolean;
 }
 
 const STATUS_COLORS: Record<Status, string> = {
@@ -99,7 +102,9 @@ export default function UserGameStats({
   collections,
   onAddToCollection,
   onRemoveFromCollection,
-  onLaunch,isRunning
+  onLaunch,
+  onChangeLaunchPath,
+  isRunning
 }: Props) {
   const { createCollection } = useCollection();
   const [isCreateOpen, setIsCreateOpen] = useState(false);
@@ -362,6 +367,12 @@ export default function UserGameStats({
                 : "Launch"}
           </Button>
        ))}
+
+        {canLaunchGames() && !gamePage && onChangeLaunchPath && (
+          <Button variant="link" size="xs" colorScheme="gray" alignSelf="flex-start" onClick={onChangeLaunchPath}>
+            Change launch path
+          </Button>
+        )}
 
         {canLaunchGames() && <Divider my={2} />}
 

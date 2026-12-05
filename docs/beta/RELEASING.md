@@ -68,7 +68,7 @@ Install the GitHub CLI and sign in once with `gh auth login`.
    ```
    The first line should be the new version. The website's version updates itself from the latest release tag.
 
-Installed copies find the update shortly after they start and every 4 hours, or straight away from **Settings → About and support → Check for updates**. It downloads in the background, then asks whether to restart now. Otherwise it updates the next time the app is closed.
+Installed copies find the update right after they start and every 4 hours. The update is **required**: a pop-up that can't be closed shows the download, then "Restart and update". If the check fails or they are offline, the app opens normally. Check the crash reports in Sentry after a release.
 
 ## Building the APK
 

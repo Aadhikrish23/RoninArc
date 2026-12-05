@@ -13,6 +13,8 @@ interface EpicGame {
 interface UpdateStatus {
   state: "disabled" | "idle" | "checking" | "up-to-date" | "downloading" | "ready" | "error";
   current: string;
+  /** A newer version exists and isn't installed yet: the app is blocked until it is. */
+  required?: boolean;
   version?: string;
   percent?: number;
   message?: string;
@@ -24,6 +26,9 @@ declare global {
       selectExePath: () => Promise<string | null>;
 
       launchGame: (gameId: string, exePath: string) => Promise<boolean>;
+
+      /** Does the saved launch path still exist? (Launcher links count as existing.) */
+      pathExists?: (path: string) => Promise<boolean>;
 
       /** Opens a game's page in Steam or Epic; false if that didn't work. */
       openGamePage?: (game: { provider: string; gameId: string; namespace?: string }) => Promise<boolean>;
@@ -71,8 +76,8 @@ declare global {
       checkForUpdates?: () => Promise<UpdateStatus>;
       /** Restarts into a downloaded update; false if none is ready. */
       installUpdate?: () => Promise<boolean>;
-      /** Zips the logs (secrets removed) onto the Desktop and shows the file. */
-      createProblemReport?: () => Promise<{ ok: boolean; path?: string; message?: string }>;
+      /** Sends a UI error to the automatic crash reports. */
+      reportError?: (payload: { message: string; stack?: string; context?: Record<string, unknown> }) => Promise<boolean>;
     };
   }
 }

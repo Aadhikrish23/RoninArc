@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "electron .",
     "start": "electron .",
-    "predist": "node scripts/fetch-mongod.js && npm --prefix ../backend run build && npm --prefix ../frontend run build && node scripts/copy-frontend.js",
+    "predist": "node scripts/fetch-mongod.js && npm --prefix ../backend run build && node scripts/bundle-backend.js && npm --prefix ../frontend run build && node scripts/copy-frontend.js",
     "dist": "electron-builder --publish never",
     "stage-release": "node scripts/stage-release.js"
   },
@@ -39,12 +39,9 @@
         "to": "mongodb-bin"
       },
       {
-        "from": "../backend/dist",
-        "to": "backend/dist"
-      },
-      {
-        "from": "../backend/node_modules",
-        "to": "backend/node_modules"
+        "from": "backend-bundle",
+        "to": "backend/dist",
+        "filter": ["server.js"]
       },
       {
         "from": "../backend/package.json",

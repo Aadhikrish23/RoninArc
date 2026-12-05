@@ -9,6 +9,7 @@ import { LibraryProvider } from "../../features/library/context/LibraryContext";
 import { CollectionProvider } from "../../features/collections/context/CollectionContext";
 import { AIProvider } from "../../features/ai/context/AIContext";
 import AppErrorBoundary from "../../shared/components/AppErrorBoundary";
+import UpdateGate from "../../shared/components/UpdateGate";
 
 // Chakra's defaults, except badges keep the case they're written in ("84% match", "In your library")
 // instead of shouting in all caps.
@@ -53,6 +54,7 @@ export default function AppProviders({ children }: Props) {
         </ProviderProvider>
       </AuthProvider>
       </AppErrorBoundary>
+      <UpdateGate />
     </ChakraProvider>
   );
 }

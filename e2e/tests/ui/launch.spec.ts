@@ -1,0 +1,86 @@
+import { test, expect } from "../../fixtures/test";
+import { json } from "../../helpers/api";
+import { byName } from "../../fixtures/catalog.mjs";
+import { emulateDesktop, expectToast, open } from "../../helpers/ui";
+
+const GAME = "Fallout Shelter";
+const EXE = "C:\Games\FalloutShelter\FalloutShelter.exe";
+
+const dialog = (page: any) => page.getByRole("dialog", { name: `Launch ${GAME}` });
+const launched = (page: any) => page.evaluate(() => (window as any).__launched);
+const sessions = async (api: any) => (await json(await api.get("/play-session/recent"))).Data;
+
+test.describe("Launch button", () => {
+  test("a game with a working saved path launches at once, with no dialog @positive", async ({ authedPage: page, api }) => {
+    const g = await api.addGame(byName(GAME), { exePath: EXE });
+    await emulateDesktop(page);
+    await open(page, `/library/game/${byName(GAME).id}`);
+    await page.getByRole("button", { name: "Launch", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Running" })).toBeDisabled();
+    await expect(dialog(page)).toHaveCount(0);
+    expect(await launched(page)).toEqual([{ gameId: g._id, path: EXE }]);
+  });
+
+  test("the first time, with no path yet, it asks once and remembers the answer @positive", async ({ authedPage: page, api }) => {
+    const g = await api.addGame(byName(GAME));
+    await emulateDesktop(page, { exePath: EXE });
+    await open(page, `/library/game/${byName(GAME).id}`);
+    await page.getByRole("button", { name: "Launch", exact: true }).click();
+    await expect(dialog(page)).toContainText("Choose the executable file for this game.");
+    await expect(dialog(page).getByRole("alert")).toHaveCount(0);
+    await dialog(page).getByRole("button", { name: "Edit" }).click();
+    await expect(dialog(page).getByPlaceholder("No path selected")).toHaveValue(EXE);
+    await dialog(page).getByRole("button", { name: "Launch", exact: true }).click();
+    expect(await launched(page)).toEqual([{ gameId: g._id, path: EXE }]);
+
+    // Later launches don't ask again.
+    await page.evaluate((id) => (window as any).__exitGame(id), g._id);
+    await expect(page.getByRole("button", { name: "Launch", exact: true })).toBeEnabled();
+    await page.getByRole("button", { name: "Launch", exact: true }).click();
+    await expect(dialog(page)).toHaveCount(0);
+    await expect.poll(async () => (await launched(page)).length).toBe(2);
+  });
+
+  test("a saved path whose file is gone opens the dialog with a clear message and starts nothing @negative", async ({ authedPage: page, api }) => {
+    await api.addGame(byName(GAME), { exePath: EXE });
+    await emulateDesktop(page, { missingPaths: [EXE] });
+    await open(page, `/library/game/${byName(GAME).id}`);
+    await page.getByRole("button", { name: "Launch", exact: true }).click();
+    await expect(dialog(page).getByRole("alert")).toContainText("The path may have changed. Check it and update it.");
+    await expect(dialog(page).getByPlaceholder("No path selected")).toHaveValue(EXE);
+    expect(await launched(page)).toEqual([]);
+    expect(await sessions(api)).toEqual([]);
+    await expect(page.getByRole("button", { name: "Running" })).toHaveCount(0);
+  });
+
+  test("when the app can't start the game, there is no Launching toast or play session @negative", async ({ authedPage: page, api }) => {
+    await api.addGame(byName(GAME), { exePath: EXE });
+    await emulateDesktop(page, { launchFails: true });
+    await open(page, `/library/game/${byName(GAME).id}`);
+    await page.getByRole("button", { name: "Launch", exact: true }).click();
+    await expect(dialog(page).getByRole("alert")).toContainText("The path may have changed");
+    await expect(page.getByText(`Launching ${GAME}`)).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Running" })).toHaveCount(0);
+    await expect.poll(async () => (await sessions(api)).filter((s: any) => s.endedAt === null)).toEqual([]);
+  });
+
+  test("Change launch path opens the dialog for a game that works, without a warning @positive", async ({ authedPage: page, api }) => {
+    await api.addGame(byName(GAME), { exePath: EXE });
+    await emulateDesktop(page, { exePath: "D:\Moved\FalloutShelter.exe" });
+    await open(page, `/library/game/${byName(GAME).id}`);
+    await page.getByRole("button", { name: "Change launch path" }).click();
+    await expect(dialog(page)).toBeVisible();
+    await expect(dialog(page).getByRole("alert")).toHaveCount(0);
+    await expect(dialog(page).getByPlaceholder("No path selected")).toHaveValue(EXE);
+    await dialog(page).getByRole("button", { name: "Edit" }).click();
+    await expectToast(page, "Launch path updated");
+    await expect(dialog(page).getByPlaceholder("No path selected")).toHaveValue("D:\Moved\FalloutShelter.exe");
+  });
+
+  test("in the browser there is no Launch button and no Change launch path @negative", async ({ authedPage: page, api }) => {
+    await api.addGame(byName(GAME), { exePath: EXE });
+    await open(page, `/library/game/${byName(GAME).id}`);
+    await expect(page.getByRole("button", { name: "Launch", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Change launch path" })).toHaveCount(0);
+  });
+});

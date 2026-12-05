@@ -295,7 +295,6 @@ export function startSyncScheduler() {
 export async function status(userIdRaw: string) {
   const userId = new mongoose.Types.ObjectId(userIdRaw);
   const link: any = await SyncLink.findOne({ userId }).lean();
-  const intent: any = link ? null : await SyncIntent.findOne({ userId }).lean();
   return {
     available: !!cloudApiUrl(),
     linked: !!link,
@@ -306,25 +305,7 @@ export async function status(userIdRaw: string) {
     lastError: link?.lastError ?? null,
     needsSignIn: !!link?.needsSignIn,
     pending: link ? await pendingCounts(userId) : { changes: 0, deletes: 0 },
-    /** A phone has signed in to this account (so no "get your library on your phone"). */
-    phoneLinked: !!link?.phoneLinkedAt,
-    /** "Sync with my other devices" was ticked but isn't linked yet: waiting for internet, or for the person. */
-    autoLink: intent
-      ? { waiting: !intent.attention, attention: intent.attention ?? null, message: intent.message ?? null }
-      : null,
   };
-}
-
-/** A code (and QR) a phone uses to sign in to this PC's cloud account, no password needed. */
-export async function phoneCode(userIdRaw: string): Promise<{ code: string; expiresAt: string }> {
-  const link: any = await SyncLink.findOne({ userId: new mongoose.Types.ObjectId(userIdRaw) }).lean();
-  if (!link) throw new AppError("Sync this PC with RoninArc Cloud first.", 409);
-  if (link.needsSignIn) throw new AppError("Sign in to RoninArc Cloud again first (Settings → RoninArc Cloud).", 409);
-  try {
-    return await withCloud(link, async (api) => (await api.post("/sync/link-code")).data);
-  } catch (error) {
-    throw cloudError(error, "Couldn't make a code for your phone.");
-  }
 }
 
 const isTaken = (error: any) => error instanceof AppError && error.statusCode === 409;
@@ -552,6 +533,61 @@ export async function signInThroughCloud(email: string, password: string): Promi
 export async function cloudSession(userIdRaw: string) {
   const link: any = await SyncLink.findOne({ userId: new mongoose.Types.ObjectId(userIdRaw) }).lean();
   return link && !link.needsSignIn ? link : undefined;
+}
+
+/**
+ * Creating an account on a PC makes the cloud account first (same id, email, name and password
+ * hash), so an email is unique everywhere and the library follows the person to any device.
+ * Needs the internet: with none, nothing is created. Returns the cloud session; the caller makes
+ * the local account with the same id, then calls adoptCloudSession().
+ */
+export async function createCloudAccount(input: { id: string; email: string; displayName: string; handle: string; passwordHash: string }) {
+  if (!cloudApiUrl()) throw new AppError("RoninArc Cloud isn't set up in this build.", 503);
+  try {
+    // Long: a cloud that's been idle can take this long to wake up.
+    const { data } = await http(CLOUD_WAKE_TIMEOUT_MS).post("/sync/register", {
+      email: input.email,
+      displayName: input.displayName,
+      username: input.handle,
+      passwordHash: input.passwordHash,
+      userId: input.id,
+    });
+    return tokensFrom(data);
+  } catch (error: any) {
+    if (!error?.response) {
+      throw new AppError("Creating an account needs an internet connection. Connect to the internet and try again.", 503);
+    }
+    throw cloudError(error, "Couldn't create your RoninArc Cloud account. Try again.");
+  }
+}
+
+/** The local account now exists: remember its cloud session and start syncing. */
+export async function adoptCloudSession(userIdRaw: string, cloud: { handle: string; email: string }, tokens: { accessToken: string; refreshToken: string }) {
+  const userId = new mongoose.Types.ObjectId(userIdRaw);
+  await saveLink(userId, { username: cloud.handle, email: cloud.email }, tokens);
+  void syncNow(userIdRaw).catch((error) => log.warn({ err: error }, "first sync after sign-up failed; the scheduler retries"));
+}
+
+/**
+ * Sign-in on a PC: an account that isn't linked yet (made before sign-up created the cloud account
+ * too), or whose cloud session was refused (the password changed elsewhere), gets linked quietly
+ * with the password just typed. Never fails, never blocks the sign-in, and never moves the account
+ * to another id: if the cloud has a different account for the email, nothing happens.
+ */
+export async function ensureLinked(userIdRaw: string, password: string) {
+  if (isCloud() || !cloudApiUrl()) return;
+  const userId = new mongoose.Types.ObjectId(userIdRaw);
+  const existing: any = await SyncLink.findOne({ userId }).lean();
+  try {
+    if (existing?.needsSignIn) {
+      await reconnect(userIdRaw, password);
+    } else if (!existing) {
+      const account: any = await usermodel.collection.findOne({ _id: userId });
+      if (account?.email) await link(userIdRaw, { mode: "create" });
+    }
+  } catch (error) {
+    log.warn({ err: error }, "couldn't link this account to RoninArc Cloud at sign-in; it retries at the next one");
+  }
 }
 
 export { withCloud, cloudError, http as cloudHttp };

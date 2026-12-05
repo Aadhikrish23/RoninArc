@@ -33,7 +33,7 @@ It brings every game you own into one place, whatever store it came from. You tr
 ### Windows desktop app (main product)
 
 - **Account:**
-  - Sign in with an **email** and password. Sign-up asks for a name (shown in the app, doesn't have to be unique), an email and a password, with "Remember me" and "Sync with my other devices" (ticked by default). A cloud account made on the phone can also sign in on a PC with its email, and its library comes down.
+  - Sign-up needs internet: it creates the PC account and the cloud account together (same id, email and password), and the email is unique everywhere. Sign-up asks for a name (shown in the app, doesn't have to be unique), an email and a password, with "Remember me". After that the app works offline. Forgot password and change password need internet.
   - A PC account made before email sign-in (no email) still signs in with its old name and is asked once to add an email (password-confirmed); Settings keeps offering it until it's added.
   - Change password, sign out everywhere, delete the account.
 - **Library:**
@@ -66,18 +66,17 @@ It brings every game you own into one place, whatever store it came from. You tr
 
   It also answers general game questions.
 - **Cloud sync and the phone:**
-  - Ticking "Sync with my other devices" at sign-in (the default) puts the library in RoninArc Cloud in the background. If the PC is offline, it does this once it's back online.
-  - If the email already has a cloud account (made on the phone first, say), the same password links to it and the libraries merge. A different password puts "Sync needs your attention" in Settings, which asks for that account's password.
-  - "Connect your phone" (Settings, or the dashboard banner "Get your library on your phone") shows a QR code and a 6-digit code. The phone signs in by scanning or typing it, with no password.
-  - Turning sync off keeps everything on the PC.
+  - There is nothing to turn on. The account is linked to RoninArc Cloud from the moment it is made, and the library syncs in the background (changes go up within seconds; offline changes go up when the PC is back online).
+  - Sign in with the same email and password on a new PC or on the phone and the library follows.
+  - If the password was changed elsewhere (a reset, the phone), the next sign-in on the PC, online, takes the new one.
 - **Updates:** automatic, from GitHub releases, downloading only what changed. The app asks before restarting.
-- **Support:** one-click problem report zipped to the Desktop, including the recent AI logs.
+- **Support:** crashes are reported automatically through Sentry (scrubbed of passwords, emails and game data); updates are checked at launch and required.
 - **Appearance:** light and dark themes.
 
 ### Android app (companion)
 
-- Sign in with email and password, sign up (name, email, password) and forgot password against RoninArc Cloud, or sign in by scanning the PC's QR code or typing its 6-digit code. While the cloud wakes up, it says "Waking up the server…" instead of failing.
-- An empty library shows "Your games are on your PC" with Scan code / Enter code.
+- Sign in with email and password, sign up (name, email, password) and forgot password against RoninArc Cloud. While the cloud wakes up, it says "Waking up the server…" instead of failing.
+- An empty library shows "Your games live on your PC": sign in on the PC with the same email and the library syncs by itself, or add a game here.
 - Library home with collections and recommendations; all games; game page with status, rating, review and notes; collection pages.
 - Add games from IGDB search.
 - Dashboard with stats and activity.

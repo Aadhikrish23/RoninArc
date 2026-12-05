@@ -33,7 +33,7 @@ export default function CollectionDetailsPage() {
     useCollection();
   const [addOpen, setAddOpen] = useState(false);
 
-  const { openLaunchModal, runningGames } = useLaunchGame();
+  const { launchGame, runningGames } = useLaunchGame();
 
   const [deleteOpen, setDeleteOpen] = useState(false);
   const toast = useToast();
@@ -178,7 +178,7 @@ export default function CollectionDetailsPage() {
       <CollectionGamesSection
         games={filteredGames}
         collectionId={collection._id}
-        onLaunch={openLaunchModal}
+        onLaunch={launchGame}
         onStatusChange={handleStatusChange}
         onRemove={handleRemove}
         runningGames={runningGames}

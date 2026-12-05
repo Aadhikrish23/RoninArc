@@ -77,7 +77,7 @@ export default function BrowsePage() {
   const [visibleCount, setVisibleCount] = useState(24);
 
   // Modals State
-  const { openLaunchModal, runningGames } = useLaunchGame();
+  const { launchGame, runningGames } = useLaunchGame();
   const [isCreateCollectionOpen, setIsCreateCollectionOpen] = useState(false);
 
   const navigate = useNavigate();
@@ -307,7 +307,7 @@ export default function BrowsePage() {
                   <GameCard
                     key={game._id}
                     game={game}
-                    onLaunch={openLaunchModal}
+                    onLaunch={launchGame}
                     onStatusChange={updateStatus}
                     isRunning={runningGames.has(game._id)}
                   />
@@ -319,7 +319,7 @@ export default function BrowsePage() {
                   <GameListRow
                     key={game._id}
                     game={game}
-                    onLaunch={openLaunchModal}
+                    onLaunch={launchGame}
                     onStatusChange={updateStatus}
                      isRunning={runningGames.has(game._id)}
                   />

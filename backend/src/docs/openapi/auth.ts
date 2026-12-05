@@ -79,12 +79,13 @@ export const authPaths = {
       tags,
       summary: "Create an account",
       description:
-        "Creates an account and signs it in. You sign in with the email; the display name is only shown in the app and doesn't have to be unique. Repeating a sign-up that just succeeded (same email and password, within 10 minutes) signs in instead of failing. Apps before 1.0.3 send the name as `username`, which still works.",
+        "Creates an account and signs it in. You sign in with the email; the display name is only shown in the app and doesn't have to be unique. Repeating a sign-up that just succeeded (same email and password, within 10 minutes) signs in instead of failing. Apps before 1.0.3 send the name as `username`, which still works. On a PC (the desktop app's own backend) the RoninArc Cloud account is created first, with the same id, email and password, so one email is one account on every device; with no internet nothing is created and the answer is 503.",
       requestBody: jsonBody(ref("RegisterRequest"), { displayName: "Ronin", email: "ronin@example.com", password: "Sup3rSecret!" }),
       responses: {
         201: { ...ok("Account created and signed in.", ref("AuthSession")), description: "Account created and signed in." },
         400: appError("Missing or invalid email, or a password under 8 characters.", "Email and password are required", "Use a password of at least 8 characters."),
         409: appError("The email already has an account.", "An account with this email already exists. Sign in, or reset its password."),
+        503: appError("On a PC: RoninArc Cloud can't be reached, so no account was made.", "Creating an account needs an internet connection. Connect to the internet and try again."),
       },
     },
   },

@@ -124,10 +124,7 @@ function RecommendationCard({ rec, topPick }: { rec: Recommendation; topPick: bo
   );
 }
 
-/**
- * An empty library on the phone usually means the games are on a PC that hasn't been connected:
- * say so, and offer its code (scan or type) before "add a game by hand".
- */
+/** An empty library: the games may be on a PC that hasn't synced yet, or there are none. */
 function OnYourPc() {
   const c = useColors();
   return (
@@ -135,19 +132,13 @@ function OnYourPc() {
       <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
         <Feather name="monitor" size={20} color={c.accent} />
         <T size="lg" weight="700" accessibilityRole="header">
-          Your games are on your PC
+          Your games live on your PC
         </T>
       </View>
       <T size="sm" tone="muted">
-        {"Open RoninArc on your PC and choose Show the code on the dashboard (or Settings → RoninArc Cloud → Connect your phone). Scan it here and your library comes along."}
+        {"Sign in to RoninArc on your PC with this same email. It syncs by itself, so your library shows up here shortly. Pull down to refresh."}
       </T>
-      <Button title="Scan code from your PC" icon="maximize" variant="solid" onPress={() => router.push("/connect")} />
-      <Button title="Enter code" icon="hash" variant="outline" onPress={() => router.push({ pathname: "/connect", params: { mode: "enter" } })} />
-      <Pressable accessibilityRole="button" accessibilityLabel="No PC? Add a game here" onPress={() => router.push("/add")} hitSlop={8} style={{ alignSelf: "center", paddingTop: space.xs }}>
-        <T size="sm" tone="accent" weight="600">
-          No PC? Add a game here
-        </T>
-      </Pressable>
+      <Button title="Add a game here" icon="plus" variant="outline" onPress={() => router.push("/add")} />
     </View>
   );
 }

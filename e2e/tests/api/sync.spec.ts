@@ -13,11 +13,11 @@ async function cloudSignIn(request: any, email: string, password = DEFAULT_PASSW
   return new Api(request, CLOUD_URL, (await res.json()).Data.accessToken);
 }
 
-async function link(api: Api, user: RegisteredUser, extra: Record<string, unknown> = {}) {
-  const res = await api.post("/sync/link", { mode: "create", email: user.email, password: user.password, ...extra });
-  const body = await json(res);
-  expect(res.status(), JSON.stringify(body)).toBe(200);
-  return body;
+/** Accounts made on the PC are linked to the cloud at sign-up; this runs one cycle so the cloud has what was done so far. */
+async function link(api: Api, _user: RegisteredUser) {
+  const status = await json(await api.post("/sync/now"));
+  expect(status).toMatchObject({ linked: true, lastError: null });
+  return status;
 }
 
 const syncNow = async (api: Api) => json(await api.post("/sync/now"));
@@ -25,12 +25,16 @@ const titles = async (api: Api) => ((await json(await api.get("/game"))).Data as
 const gameByTitle = async (api: Api, title: string) => ((await json(await api.get("/game"))).Data as any[]).find((g) => g.title === title);
 
 test.describe("Sync with RoninArc Cloud", () => {
-  test("a PC isn't linked until asked, and says sync is available @positive", async ({ api }) => {
+  test("a new account is linked to the cloud from the moment it is made, with the same id @positive", async ({ api, user, request }) => {
     const status = await json(await api.get("/sync/status"));
-    expect(status).toMatchObject({ available: true, linked: false, pending: { changes: 0, deletes: 0 } });
+    expect(status).toMatchObject({ available: true, linked: true, cloudEmail: user.email });
+    const cloud = await cloudSignIn(request, user.email, user.password);
+    const mine = (await json(await api.get("/auth/me"))).Data;
+    const theirs = (await json(await cloud.get("/auth/me"))).Data;
+    expect(theirs.id).toBe(mine.id);
   });
 
-  test("linking uploads the whole library, keeping the same account @positive", async ({ api, user, request }) => {
+  test("the library goes up to the cloud, keeping the same account @positive", async ({ api, user, request }) => {
     const hades = await api.addGame(byName("Hades"));
     await api.post(`/notes/${hades._id}`, { content: "beat Meg first" });
     await api.put(`/review/${hades._id}`, { rating: 9, reviewText: "so good" });
@@ -148,39 +152,6 @@ test.describe("Sync with RoninArc Cloud", () => {
     expect((await phone.delete("/recommendations/dismiss/11")).status()).toBe(200);
   });
 
-  test("signing in to an existing cloud account merges this PC's library into it @positive", async ({ api, user, request }) => {
-    // The phone account came first, with Hades and a note.
-    const cloudUser = await registerUser(request, CLOUD_URL, { username: uniqueName("phone") });
-    const phone = new Api(request, CLOUD_URL, cloudUser.accessToken);
-    const cloudHades = await phone.addGame(byName("Hades"));
-    await phone.post(`/notes/${cloudHades._id}`, { content: "from the phone" });
-    const phoneCol = await phone.createCollection("Favourites");
-    await phone.post(`/collection/${phoneCol._id}/games`, { gameId: cloudHades._id });
-
-    // This PC's own account has Hades too (another id), with a review, plus Celeste.
-    const pcHades = await api.addGame(byName("Hades"));
-    await api.put(`/review/${pcHades._id}`, { rating: 8 });
-    const celeste = await api.addGame(byName("Celeste"));
-    const pcCol = await api.createCollection("Favourites");
-    await api.post(`/collection/${pcCol._id}/games`, { gameId: celeste._id });
-
-    const res = await link(api, user, { mode: "signin", email: cloudUser.email, password: cloudUser.password });
-    expect(res.moved).toBe(true);
-    const pc = new Api(request, API_URL, res.session.accessToken);
-    await syncNow(pc);
-
-    for (const side of [pc, phone]) {
-      expect(await titles(side)).toEqual(["Celeste", "Hades"]);
-      const h = await gameByTitle(side, "Hades");
-      expect(h._id).toBe(cloudHades._id); // one Hades: the cloud's
-      expect((await json(await side.get(`/notes/${h._id}`))).Data.map((n: any) => n.content)).toEqual(["from the phone"]);
-      expect((await json(await side.get(`/review/${h._id}`))).Data).toMatchObject({ rating: 8 });
-      const favs = (await json(await side.get("/collection"))).Data.filter((c: any) => c.name === "Favourites");
-      expect(favs).toHaveLength(1);
-      expect(favs[0].gameIds.map((g: any) => String(g._id ?? g)).sort()).toEqual([celeste._id, cloudHades._id].sort());
-    }
-  });
-
   test("a new PC signs in with the cloud account and gets the library @positive", async ({ request }) => {
     const cloudUser = await registerUser(request, CLOUD_URL, { username: uniqueName("newpc") });
     const phone = new Api(request, CLOUD_URL, cloudUser.accessToken);
@@ -199,41 +170,58 @@ test.describe("Sync with RoninArc Cloud", () => {
     expect(res.status()).toBe(401);
   });
 
-  test("changing the password on the phone: the PC asks to sign in again, then syncs @positive", async ({ api, user, request }) => {
+  test("changing the password on the phone: the PC signs in with the new one and keeps syncing @positive", async ({ api, user, request }) => {
     await link(api, user);
     const phone = await cloudSignIn(request, user.email);
     expect((await phone.patch("/auth/change-password", { currentPassword: user.password, newPassword: "N3wPassw0rd!" })).status()).toBe(200);
 
+    // The cloud signed this PC out; the next sign-in on the PC (online) takes the new password.
     await syncNow(api);
     expect(await json(await api.get("/sync/status"))).toMatchObject({ needsSignIn: true });
-    const again = await json(await api.post("/sync/reconnect", { password: "N3wPassw0rd!" }));
-    expect(again).toMatchObject({ needsSignIn: false, lastError: null });
+    const again = await request.post(`${API_URL}/auth/login`, { data: { email: user.email, password: "N3wPassw0rd!" } });
+    expect(again.status(), await again.text()).toBe(200);
+    const pc = new Api(request, API_URL, (await again.json()).Data.accessToken);
+    expect(await json(await pc.post("/sync/now"))).toMatchObject({ needsSignIn: false, lastError: null });
   });
 
-  test("unlinking keeps the library on the PC @positive", async ({ api, user }) => {
-    await api.addGame(byName("Hades"));
-    await link(api, user);
-    const status = await json(await api.post("/sync/unlink"));
-    expect(status).toMatchObject({ linked: false });
-    expect(await titles(api)).toEqual(["Hades"]);
-  });
-
-  test("linking twice, or with an email the cloud already has, is refused @negative", async ({ api, user, request }) => {
-    const taken = await registerUser(request, CLOUD_URL, { username: uniqueName("taken") });
-    const clash = await api.post("/sync/link", { mode: "create", email: taken.email, password: DEFAULT_PASSWORD });
-    expect(clash.status()).toBe(409);
-    await link(api, user);
-    expect((await api.post("/sync/link", { mode: "create", email: user.email, password: user.password })).status()).toBe(409);
-  });
-
-  test("linking with no details uses this PC's account, and its password works in the cloud @positive", async ({ api, user, request }) => {
-    await api.addGame(byName("Hades"));
-    const res = await api.post("/sync/link", { mode: "create" });
-    expect(res.status()).toBe(200);
-    expect(await json(res)).toMatchObject({ linked: true, cloudEmail: user.email, lastError: null, moved: false });
-    expect(await titles(await cloudSignIn(request, user.email, user.password))).toEqual(["Hades"]);
+  test("signing up on a PC makes the cloud account too: its password works there, and a wrong one doesn't @positive", async ({ api, user, request }) => {
+    expect(await titles(await cloudSignIn(request, user.email, user.password))).toEqual([]);
     const wrong = await request.post(`${CLOUD_URL}/auth/login`, { data: { email: user.email, password: "not-the-password" } });
     expect(wrong.status()).toBe(401);
+  });
+
+  test("an email the cloud already has can't sign up on a PC, and no local account is left behind @negative", async ({ request }) => {
+    const phoneUser = await registerUser(request, CLOUD_URL, { username: uniqueName("phone") });
+    const res = await request.post(`${API_URL}/auth/register`, { data: { displayName: "Someone", email: phoneUser.email, password: DEFAULT_PASSWORD } });
+    expect(res.status()).toBe(409);
+    expect((await res.json()).error).toMatch(/already exists/);
+    // Nothing was made on the PC: signing in there asks the cloud, and the password differs.
+    const login = await request.post(`${API_URL}/auth/login`, { data: { email: phoneUser.email, password: DEFAULT_PASSWORD + "-other" } });
+    expect(login.status()).toBe(401);
+  });
+
+  test("the email is unique across the PC and the cloud, whichever side signed up first @negative", async ({ user, request }) => {
+    const onCloud = await request.post(`${CLOUD_URL}/auth/register`, { data: { displayName: "Dup", email: user.email.toUpperCase(), password: DEFAULT_PASSWORD + "-other" } });
+    expect(onCloud.status()).toBe(409);
+    const onPc = await request.post(`${API_URL}/auth/register`, { data: { displayName: "Dup", email: user.email, password: DEFAULT_PASSWORD + "-other" } });
+    expect(onPc.status()).toBe(409);
+  });
+
+  test("signing up with no internet makes no account and says why @negative", async () => {
+    const saved = process.env.CLOUD_API_URL;
+    process.env.CLOUD_API_URL = "http://127.0.0.1:9"; // nothing listens there
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const { createCloudAccount } = require("../../../backend/src/modules/sync/localSync");
+      const hash = ["$2b$11$", "a".repeat(53)].join("");
+      await expect(createCloudAccount({ id: "6a8f00c2b1d3e4f5a6b7c8d9", email: "x@example.com", displayName: "X", handle: "x", passwordHash: hash })).rejects.toMatchObject({
+        statusCode: 503,
+        message: "Creating an account needs an internet connection. Connect to the internet and try again.",
+      });
+    } finally {
+      if (saved === undefined) delete process.env.CLOUD_API_URL;
+      else process.env.CLOUD_API_URL = saved;
+    }
   });
 
   test("the cloud only takes a PC's password as a well-formed hash of a sensible cost @negative", async ({ request }) => {

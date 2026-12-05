@@ -28,7 +28,6 @@ RoninArc lets a person:
 | Linked PC | A PC whose local account syncs with a cloud account |
 | IGDB | The Internet Game Database, the source of game metadata |
 | keygate | The Cloudflare Worker proxy that holds API keys and enforces per-token limits |
-| Link code | A 6-digit, single-use, 10-minute code a linked PC shows (also as a QR code) that signs a phone in to the same cloud account |
 | Intent | One action the AI planned from a message, for example `SetStatus` or `OrganizeCollection` |
 | Status | One of Plan to Play, Playing, Paused, Completed, Dropped (or none) |
 
@@ -162,37 +161,28 @@ RoninArc lets a person:
 
 ### 3.11 Cloud sync
 
-- **FR-11.1** A player on a PC can start syncing. Either a new cloud account is made from the PC account, keeping its id and password, or the player signs in to an existing cloud account and the libraries are merged.
+- **FR-11.1** Creating an account on a PC needs internet. The cloud account is created first (same id, email, name and password hash), then the PC account; with no internet nothing is created and the person is told why. The email is unique across PC and cloud.
 - **FR-11.2** A linked PC sends changes about 4 seconds after they happen and syncs every 60 seconds. Changes made while offline are sent when it's back online.
 - **FR-11.3** Games, collections, reviews, notes, play sessions, activities and dismissals sync. Executable paths and store sign-ins don't.
 - **FR-11.4** The same game added on two devices becomes one game. On conflicting edits, the later change wins. Deletes propagate.
-- **FR-11.5** A player can sync now, stop syncing (keeping the PC library), and sign in again after a password change.
+- **FR-11.5** There is no manual sync, link or unlink in the app. After a password change made elsewhere, the next online sign-in on the PC takes the new password and syncing resumes.
 - **FR-11.6** The phone app reads and writes the cloud copy directly.
-- **FR-11.7** Desktop login and sign-up have a "Sync with my other devices" checkbox, ticked by default. When ticked, the PC links to the cloud in the background after a local sign-in, as in FR-11.1.
-  - It never blocks or fails the local sign-in.
-  - Offline, the choice is kept and retried every minute until the PC is online.
-  - After "Stop syncing" or "Not now" the box starts unticked.
-- **FR-11.8** When the email already has a cloud account:
-  - linking silently tries the just-typed password on that cloud account; if it works, it's the same person and the libraries merge
-  - otherwise the local account keeps working, and Settings shows "Sync needs your attention" once, asking for that cloud account's password ("Enter its password") or "Not now"
-  - an account with no email (FR-1.1a) waits ("Add your email to turn on sync") and links as soon as an email is added
-- **FR-11.9** A linked PC can show a link code as digits and as a QR code (`roninarc://link/<code>`) from Settings → "Connect your phone" or the dashboard banner. A PC that isn't linked yet is linked first.
-  - The phone scans the QR code or types the code and is signed in to the same cloud account with no password and no cloud name.
-  - A code lasts 10 minutes, works once, and making a new one cancels the old one.
-- **FR-11.10** The desktop dashboard shows a dismissible "Get your library on your phone" banner while the library has games and no phone has signed in to the account. Settings always has a "Your phone" row.
+- **FR-11.7** Signing in on a PC links an account that isn't synced yet, or re-links one the cloud refused, quietly with the password just typed. It never blocks or fails the sign-in.
+- **FR-11.8** Signing in on a new PC (or with a password changed in the cloud) asks the cloud; if it accepts, the local account is created or updated with the cloud account's id and the library comes down.
 
 ### 3.12 Desktop app lifecycle
 
 - **FR-12.1** Only one instance runs at a time.
 - **FR-12.2** On first launch the app creates its JWT secret and enrolls with keygate. Without a keygate token, offline features keep working.
 - **FR-12.3** The app checks for updates shortly after starting and every 4 hours, downloads in the background, and asks before restarting. Otherwise it installs on quit. From 1.0.2 on, an update downloads only the parts that changed since the installed version.
-- **FR-12.4** "Create problem report" saves a zip of recent logs, including the 40 newest AI request logs, to the Desktop with tokens, keys and passwords removed.
+- **FR-12.4** A crash in the desktop app, its window, database or backend is sent automatically to Sentry (when the build has a DSN) with tokens, passwords, emails and the Windows user name removed; offline reports are sent on the next launch.
+- **FR-12.5** A newer version is required: the app checks at launch and every 4 hours, and shows a pop-up that cannot be dismissed until the person restarts into the update. Offline or a failed check does not block.
 
 ### 3.13 Android app
 
-- **FR-13.1** A player can sign in (email and password), sign up (name, email, password) and reset their password against RoninArc Cloud, or sign in by scanning or typing a link code from their PC (FR-11.9).
+- **FR-13.1** A player can sign in (email and password), sign up (name, email, password) and reset their password against RoninArc Cloud.
 - **FR-13.1a** While the cloud is waking up, sign-in and sign-up wait (up to about 100 seconds) and say "Waking up the server…" instead of failing.
-- **FR-13.1b** A phone with an empty library shows "Your games are on your PC" with "Scan code from your PC", "Enter code" and "No PC? Add a game here".
+- **FR-13.1b** A phone with an empty library shows "Your games live on your PC" (sign in on the PC with the same email) and "Add a game here".
 - **FR-13.2** A player can browse their library, collections and dashboard, change statuses, rate, review, take notes and add games.
 - **FR-13.3** A player can use the AI assistant. The conversation survives leaving the screen.
 - **FR-13.4** Settings matches the desktop's one-column layout: account and log out, RoninArc Cloud ("Syncing as …", how this phone was connected, use a code from a PC), change password, delete account, and the app version with the IGDB credit.
@@ -217,8 +207,7 @@ RoninArc lets a person:
 - **NFR-2.4** Every API call is scoped to the signed-in user. Someone else's ids behave as not found.
 - **NFR-2.5** Sync accepts only plain data the app's own models would write: no query operators, and no changing the owner.
 - **NFR-2.6** HTTP security headers come from Helmet. In the cloud, CORS is limited to `ALLOWED_ORIGIN`.
-- **NFR-2.7** Problem reports and logs remove tokens, keys and bearer headers.
-- **NFR-2.8** Link codes are stored only as an HMAC under the server secret, expire after 10 minutes (TTL index), work once, and are limited to one per account. Claims are limited to 10 per 15 minutes per network; making codes to 20 per 15 minutes per account; name checks to 120 per 15 minutes per network.
+- **NFR-2.7** Crash reports and logs remove tokens, keys and bearer headers.
 
 ### 4.3 Privacy
 
@@ -263,10 +252,8 @@ RoninArc lets a person:
 | Resend | cloud → Resend | Password reset emails |
 | GitHub Releases | desktop updater, landing page → GitHub | `latest.yml`, versioned installer and blockmap (differential updates), fixed-name installer copy, APK, latest release tag |
 | Camera | phone | Scanning the PC's QR code (`expo-camera`, no microphone) |
-| Electron IPC | UI → desktop | App info, updates, problem report, choose exe, launch, scan, store sign-in, open store page |
+| Electron IPC | UI → desktop | App info, updates, crash report, choose exe, launch, scan, store sign-in, open store page |
 
 ## 6. Planned requirements (not built yet)
 
-- **Link-code claims across networks:** claims are limited per network only. A global limit (or a longer code) would cap guessing spread over many networks.
-- **Switching a phone's account by code:** the old account's refresh token isn't revoked; it just expires. It should be revoked.
 - **Release signing for the APK:** the APK is signed with the debug key. A release keystore is needed before wider sharing, and every later APK must use the same key.

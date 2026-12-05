@@ -83,31 +83,80 @@ test.describe("Settings", () => {
     await expect(page.getByRole("group", { name: "Theme" }).getByRole("button", { name: pick })).toHaveAttribute("aria-pressed", "true");
   });
 
-  test("in the browser, About and support points to the desktop app @negative", async ({ authedPage: page }) => {
+  test("About has no update or problem-report controls, in the browser or the desktop app @negative", async ({ authedPage: page }) => {
     await open(page, "/settings");
-    await expect(page.getByText("Updates and problem reports are in the RoninArc desktop app.")).toBeVisible();
+    await expect(page.getByText("Game data from")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Check for updates" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Create problem report" })).toHaveCount(0);
   });
 
-  test("in the desktop app, it shows the version, a ready update and makes a problem report @positive", async ({ authedPage: page }) => {
+  test("in the desktop app, About shows the version and still no update button @positive", async ({ authedPage: page }) => {
+    await page.addInitScript(() => {
+      (window as any).electronAPI = {
+        getAppInfo: async () => ({ version: "1.0.0", packaged: true }),
+        getUpdateStatus: async () => ({ state: "up-to-date", current: "1.0.0", required: false }),
+      };
+    });
+    await open(page, "/settings");
+    await expect(page.getByText("RoninArc 1.0.0", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Check for updates" })).toHaveCount(0);
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  });
+
+  test("a newer version blocks the app with a pop-up that can't be closed, then restarts into it @positive", async ({ authedPage: page }) => {
+    await page.addInitScript(() => {
+      const w = window as any;
+      w.__calls = [];
+      w.__status = { state: "downloading", current: "1.0.0", version: "1.0.1", percent: 40, required: true };
+      w.electronAPI = {
+        getAppInfo: async () => ({ version: "1.0.0", packaged: true }),
+        getUpdateStatus: async () => w.__status,
+        checkForUpdates: async () => w.__status,
+        installUpdate: async () => (w.__calls.push("install"), true),
+      };
+    });
+    await open(page, "/settings");
+    const gate = page.getByRole("alertdialog", { name: "Update required" });
+    await expect(gate).toContainText("RoninArc 1.0.1 is available");
+    await expect(gate).toContainText("40%");
+    await expect(gate.getByRole("button")).toHaveCount(0);
+    // It can't be dismissed: Escape and clicking outside do nothing, and the page behind is covered.
+    await page.keyboard.press("Escape");
+    await page.mouse.click(5, 5);
+    await expect(gate).toBeVisible();
+    await page.evaluate(() => ((window as any).__status = { state: "ready", current: "1.0.0", version: "1.0.1", required: true }));
+    await expect(gate).toContainText("is ready");
+    await gate.getByRole("button", { name: "Restart and update" }).click();
+    await expect.poll(() => page.evaluate(() => (window as any).__calls)).toEqual(["install"]);
+  });
+
+  test("a failed update download keeps the pop-up and offers Try again; offline with no update shows nothing @negative", async ({ authedPage: page }) => {
     await page.addInitScript(() => {
       const w = window as any;
       w.__calls = [];
       w.electronAPI = {
         getAppInfo: async () => ({ version: "1.0.0", packaged: true }),
-        getUpdateStatus: async () => ({ state: "ready", current: "1.0.0", version: "1.0.1" }),
-        checkForUpdates: async () => ({ state: "ready", current: "1.0.0", version: "1.0.1" }),
-        installUpdate: async () => (w.__calls.push("install"), true),
-        createProblemReport: async () => (w.__calls.push("report"), { ok: true, path: "C:\\Users\\x\\Desktop\\RoninArc-report.zip" }),
+        getUpdateStatus: async () => ({ state: "error", current: "1.0.0", version: "1.0.1", required: true, message: "net::ERR_INTERNET_DISCONNECTED" }),
+        checkForUpdates: async () => (w.__calls.push("retry"), { state: "downloading", current: "1.0.0", version: "1.0.1", required: true }),
+      };
+    });
+    await open(page, "/settings");
+    const gate = page.getByRole("alertdialog", { name: "Update required" });
+    await expect(gate).toContainText("couldn't be downloaded");
+    await gate.getByRole("button", { name: "Try again" }).click();
+    await expect.poll(() => page.evaluate(() => (window as any).__calls)).toEqual(["retry"]);
+  });
+
+  test("a failed update check with no known newer version never blocks the app @negative", async ({ authedPage: page }) => {
+    await page.addInitScript(() => {
+      (window as any).electronAPI = {
+        getAppInfo: async () => ({ version: "1.0.0", packaged: true }),
+        getUpdateStatus: async () => ({ state: "error", current: "1.0.0", required: false, message: "offline" }),
       };
     });
     await open(page, "/settings");
     await expect(page.getByText("RoninArc 1.0.0", { exact: true })).toBeVisible();
-    await expect(page.getByText("RoninArc 1.0.1 is ready. It installs when you restart.")).toBeVisible();
-    await page.getByRole("button", { name: "Create problem report" }).click();
-    await expectToast(page, "Problem report saved to your Desktop");
-    await page.getByRole("button", { name: "Restart to update" }).click();
-    await expect.poll(() => page.evaluate(() => (window as any).__calls)).toEqual(["report", "install"]);
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
   });
 
   test("both providers show as disconnected for a new user @positive", async ({ authedPage: page }) => {

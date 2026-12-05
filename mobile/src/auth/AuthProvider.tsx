@@ -9,8 +9,6 @@ interface AuthState {
   signIn: (email: string, password: string, onWaking?: () => void) => Promise<void>;
   /** `name` is only shown in the app; you sign in with the email. */
   signUp: (name: string, email: string, password: string, onWaking?: () => void) => Promise<void>;
-  /** The 6-digit code (or scanned QR) from RoninArc on the PC: signs in to that account, no password. */
-  signInWithCode: (code: string, onWaking?: () => void) => Promise<void>;
   signOut: () => Promise<void>;
 }
 
@@ -22,8 +20,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [user, setUser] = useState<Session["user"] | null>(null);
 
-  const start = useCallback(async (payload: AuthPayload, via: "code" | "password" = "password") => {
-    const s: Session = { accessToken: payload.accessToken, refreshToken: payload.refreshToken, user: { name: payload.userdata.name, email: payload.userdata.email ?? null, via } };
+  const start = useCallback(async (payload: AuthPayload) => {
+    const s: Session = { accessToken: payload.accessToken, refreshToken: payload.refreshToken, user: { name: payload.userdata.name, email: payload.userdata.email ?? null } };
     setSession(s);
     await saveSession(s);
     setUser(s.user);
@@ -57,13 +55,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signUp: async (name, email, password, onWaking) => {
         await wakeCloud(onWaking);
         await start(await api<AuthPayload>("/auth/register", { method: "POST", body: { displayName: name.trim(), email: email.trim(), password }, auth: false, timeoutMs: 45_000, retry: 1 }));
-      },
-      signInWithCode: async (code, onWaking) => {
-        await wakeCloud(onWaking);
-        const payload = await api<AuthPayload>("/sync/link-code/claim", { method: "POST", body: { code }, auth: false, timeoutMs: 45_000 });
-        // Maybe another account was signed in (an empty one): nothing of it may show under the new one.
-        queryClient.clear();
-        await start(payload, "code");
       },
       signOut: async () => {
         const s = await loadSession();

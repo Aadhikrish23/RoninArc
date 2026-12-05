@@ -130,7 +130,10 @@ test.describe("Recommended for you strip (library home)", () => {
       body.Data.discover = [];
       await route.fulfill({ response: res, json: body });
     });
+    // Wait for the (emptied) recommendations to arrive; asserting "no strip" earlier passes trivially.
+    const answered = page.waitForResponse((r) => r.url().includes("/recommendations?"));
     await open(page, "/");
+    await answered;
     // A small library doesn't repeat Celeste under Recently added; it's under Completed games.
     await expect(page.getByRole("heading", { name: "Completed games" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Recommended for you" })).toHaveCount(0);

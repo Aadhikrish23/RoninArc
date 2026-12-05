@@ -41,7 +41,6 @@ function Routes() {
         {/* The code from a PC, signed out (first open). A signed-out phone lands on the allowed screen
             with the shortest name (expo-router sorts by name length), so this one must stay longer
             than "sign-in". */}
-        <Stack.Screen name="link-with-pc" options={{ headerShown: false }} />
       </Stack.Protected>
     </Stack>
   );

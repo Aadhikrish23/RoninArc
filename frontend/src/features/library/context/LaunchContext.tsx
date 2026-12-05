@@ -16,10 +16,22 @@ import type { Game } from "../types/library";
 /** Published by the AI assistant when the backend hands back a `launch_game` client action. */
 export const AI_LAUNCH_EVENT = "ai.launchGame";
 
+/** Shown in the dialog when a saved launch path no longer starts the game. */
+const PATH_CHANGED =
+  "RoninArc couldn't start this game from the saved location. The path may have changed. Check it and update it.";
+
+/** The desktop app reported that the game didn't start. */
+class LaunchFailed extends Error {}
+
 interface LaunchContextValue {
-  /** Opens the launch dialog for a game (no-op outside the desktop app). */
-  openLaunchModal: (game: Game) => void;
-  /** Launches a library game by id: straight away when its executable is known, otherwise via the dialog. */
+  /**
+   * The Launch button: starts the game straight away when its saved path works. The dialog only
+   * appears when there is no path yet, or the saved one no longer starts the game.
+   */
+  launchGame: (game: Game) => Promise<void>;
+  /** Opens the launch dialog to change a game's path (no-op outside the desktop app). */
+  openLaunchModal: (game: Game, notice?: string) => void;
+  /** Launches a library game by id (the assistant): same rules as the Launch button. */
   launchById: (gameId: string) => Promise<void>;
   runningGames: Set<string>;
 }
@@ -38,6 +50,7 @@ export function LaunchProvider({ children }: { children: ReactNode }) {
 
   const [game, setGame] = useState<Game | null>(null);
   const [launchPath, setLaunchPath] = useState("");
+  const [notice, setNotice] = useState("");
   const [runningGames, setRunningGames] = useState<Set<string>>(new Set());
   const runningRef = useRef(runningGames);
   runningRef.current = runningGames;
@@ -70,12 +83,14 @@ export function LaunchProvider({ children }: { children: ReactNode }) {
   const closeLaunchModal = () => {
     setGame(null);
     setLaunchPath("");
+    setNotice("");
   };
 
-  const openLaunchModal = useCallback((selectedGame: Game) => {
+  const openLaunchModal = useCallback((selectedGame: Game, message = "") => {
     if (!canLaunchGames()) return;
     setGame(selectedGame);
     setLaunchPath(resolveLaunch(selectedGame).path);
+    setNotice(message);
   }, []);
 
   /** Starts the session, asks Electron to run the executable, and undoes the session if that fails. */
@@ -84,7 +99,8 @@ export function LaunchProvider({ children }: { children: ReactNode }) {
       await startSession(target._id);
       setRunning(target._id, true);
       try {
-        await window.electronAPI?.launchGame(target._id, path);
+        // false = the app couldn't start it (file gone, blocked): no "Launching" toast, no play session.
+        if ((await window.electronAPI?.launchGame(target._id, path)) === false) throw new LaunchFailed();
       } catch (err) {
         await endSession(target._id).catch(() => {});
         setRunning(target._id, false);
@@ -97,27 +113,52 @@ export function LaunchProvider({ children }: { children: ReactNode }) {
     [startSession, endSession, toast],
   );
 
-  const launchById = useCallback(
-    async (gameId: string) => {
+  const launchGame = useCallback(
+    async (shown: Game) => {
       if (!canLaunchGames()) return;
-      if (runningRef.current.has(gameId)) {
+      // The page's copy of the game can be stale (a path saved in the dialog isn't in it): ask the server.
+      const target = await libraryApi.getGameById(shown._id).catch(() => shown);
+      if (runningRef.current.has(target._id)) {
         toast({ title: "That game is already running", status: "info" });
         return;
       }
+      const resolved = resolveLaunch(target);
+      // First time: nothing saved yet, so ask once. The chosen path is saved for good.
+      if (!resolved.path) {
+        openLaunchModal(target);
+        return;
+      }
+      // A saved path whose file is gone (moved, uninstalled): say so instead of failing silently.
+      const exists = window.electronAPI?.pathExists ? await window.electronAPI.pathExists(resolved.path).catch(() => true) : true;
+      if (!exists) {
+        openLaunchModal(target, PATH_CHANGED);
+        return;
+      }
       try {
-        const target = await libraryApi.getGameById(gameId);
-        const resolved = resolveLaunch(target);
-        if (resolved.path) {
-          await startLaunch(target, resolved.path);
+        await startLaunch(target, resolved.path);
+      } catch (err) {
+        if (err instanceof LaunchFailed) {
+          openLaunchModal(target, PATH_CHANGED);
         } else {
-          openLaunchModal(target);
+          console.error(err);
+          toast({ title: "Failed to launch game", status: "error" });
         }
+      }
+    },
+    [openLaunchModal, startLaunch, toast],
+  );
+
+  const launchById = useCallback(
+    async (gameId: string) => {
+      if (!canLaunchGames()) return;
+      try {
+        await launchGame({ _id: gameId } as Game);
       } catch (err) {
         console.error(err);
         toast({ title: "Failed to launch game", status: "error" });
       }
     },
-    [openLaunchModal, startLaunch, toast],
+    [launchGame, toast],
   );
 
   useEffect(
@@ -135,6 +176,7 @@ export function LaunchProvider({ children }: { children: ReactNode }) {
     if (!selected) return;
     await libraryApi.updateGame(game._id, { exePath: selected });
     setLaunchPath(selected);
+    setNotice("");
     setGame({ ...game, exePath: selected });
     toast({ title: "Launch path updated", status: "success" });
   };
@@ -149,6 +191,10 @@ export function LaunchProvider({ children }: { children: ReactNode }) {
       await startLaunch(game, launchPath);
       closeLaunchModal();
     } catch (err) {
+      if (err instanceof LaunchFailed) {
+        setNotice(PATH_CHANGED);
+        return;
+      }
       console.error(err);
       toast({ title: "Failed to launch game", status: "error" });
     }
@@ -160,11 +206,12 @@ export function LaunchProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <LaunchContext.Provider value={{ openLaunchModal, launchById, runningGames }}>
+    <LaunchContext.Provider value={{ launchGame, openLaunchModal, launchById, runningGames }}>
       {children}
       <LaunchModal
         game={game}
         launchPath={launchPath}
+        notice={notice}
         onClose={closeLaunchModal}
         onEditPath={handlePickExePath}
         onLaunch={handleLaunchGame}

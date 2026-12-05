@@ -125,6 +125,8 @@ export function captureException(error: unknown, context?: Record<string, unknow
   const err = error instanceof Error ? error : new Error(typeof error === "string" ? error : JSON.stringify(error));
   log("error", err.message, { stack: err.stack, context: { name: err.name, ...context } });
   sentry?.captureException(err, { extra: context });
+  // In the desktop app the window can't reach Sentry itself; the main process sends it (scrubbed).
+  void window.electronAPI?.reportError?.({ message: err.message, stack: err.stack, context: safeContext(context) })?.catch?.(() => undefined);
 }
 
 /** Browser Sentry, only loaded (and only bundled into a chunk) when a DSN is set. */

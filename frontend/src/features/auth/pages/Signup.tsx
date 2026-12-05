@@ -17,10 +17,11 @@ import {
   useToast,
 } from "@chakra-ui/react";
 import { useRef, useState } from "react";
-import { setSyncPreference, syncPreference, syncWithOtherDevices } from "../../settings/syncOtherDevices";
 import { Link as RouterLink, useNavigate } from "react-router-dom";
 import authApi from "../api/authApi";
 // import { deleteCurrentUser } from "../utils/auth";
+import RuleList from "../components/RuleList";
+import { isValidEmail, matchRule, passwordRules, MIN_PASSWORD_LENGTH } from "../utils/passwordRules";
 import DynamicBackground from "../../../shared/components/DynamicBackground";
 import { useAuth } from "../context/AuthContext";
 import { getErrorMessage } from "../../../shared/utils/error";
@@ -34,8 +35,6 @@ function Signup() {
   const [saveme, setSaveme] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(false);
 
-  const [emailErrorShown, setEmailErrorShown] = useState(false);
-  const [syncDevices, setSyncDevices] = useState<boolean>(syncPreference);
 
   const navigate = useNavigate();
   const toast = useToast();
@@ -48,11 +47,6 @@ function Signup() {
   function handleSaveme() {
     setSaveme(!saveme);
   }
-  const isValidEmail = (mail: string) => {
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    return emailRegex.test(mail);
-  };
-
   // Enter and a click in the same moment both see loading=false; a ref stops the second request
   // (it came back "already exists" for the account the first one had just made).
   const submitting = useRef(false);
@@ -73,6 +67,9 @@ function Signup() {
       if (!isValidEmail(mail)) {
         throw new Error("Enter a valid email address. You sign in with it.");
       }
+      if (pass.length < MIN_PASSWORD_LENGTH) {
+        throw new Error("Use a password of at least 8 characters.");
+      }
       if (pass !== confirm) {
         throw new Error("Password and Confirm password must be the same");
       }
@@ -82,9 +79,6 @@ function Signup() {
       // Clear old user data
       // deleteCurrentUser();
       login(datas.userdata, datas.accessToken, datas.refreshToken, saveme);
-      setSyncPreference(syncDevices);
-      // In the background: the account exists here whatever happens with the cloud.
-      if (syncDevices) void syncWithOtherDevices({ password: pass, rememberMe: saveme, email: mail, login, toast });
 
 
       toast({
@@ -121,7 +115,7 @@ function Signup() {
             width={["90%", "460px", "500px"]}
             bg="gray.800"
             borderRadius="xl"
-            boxShadow="8px 8px 15px #ff004d"
+            boxShadow="0 12px 40px rgba(159, 122, 234, 0.28)" borderWidth="1px" borderColor="whiteAlpha.100"
             p={[6, 7]}
           >
             {/* Brand / Title */}
@@ -178,28 +172,9 @@ function Signup() {
                   }}
                   type="email"
                   value={email}
-                  onChange={(e) => {
-                    setEmail(e.target.value);
-                    setEmailErrorShown(false); // reset error when typing
-                  }}
-                  onBlur={() => {
-                    if (
-                      email.trim() &&
-                      !isValidEmail(email.trim()) &&
-                      !emailErrorShown
-                    ) {
-                      toast({
-                        title: "Invalid Email",
-                        description: "Please enter a valid email address",
-                        status: "error",
-                        duration: 3000,
-                        isClosable: true,
-                      });
-                      setEmailErrorShown(true);
-                      setEmail("");
-                    }
-                  }}
+                  onChange={(e) => setEmail(e.target.value)}
                 />
+                <RuleList label="Email" started={email.length > 0} rules={[{ id: "email", label: "A valid email address (you sign in with it)", met: isValidEmail(email) }]} />
               </FormControl>
 
               <FormControl>
@@ -234,6 +209,7 @@ function Signup() {
                     </Button>
                   </InputRightElement>
                 </InputGroup>
+                <RuleList label="Password rules" started={password.length > 0} rules={passwordRules(password)} />
               </FormControl>
 
               <FormControl>
@@ -257,6 +233,7 @@ function Signup() {
                   />
                   <InputRightElement />
                 </InputGroup>
+                <RuleList label="Confirm password" started={confirmpassword.length > 0} rules={[matchRule(password, confirmpassword)]} />
               </FormControl>
 
               {/* Remember me */}
@@ -270,11 +247,6 @@ function Signup() {
                   Remember me
                 </Checkbox>
               </Flex>
-              <Checkbox colorScheme="purple" color="gray.200" isChecked={syncDevices} onChange={(e) => setSyncDevices(e.target.checked)}>
-                <Text as="span" fontSize="sm">
-                  Sync with my other devices
-                </Text>
-              </Checkbox>
 
               {/* Signup button */}
               <Button

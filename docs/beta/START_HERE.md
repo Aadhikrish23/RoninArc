@@ -15,7 +15,7 @@ RoninArc runs on Windows only for now.
 ## First launch
 
 1. Open RoninArc from the Start menu or desktop shortcut. The first start takes a few seconds longer while it sets itself up.
-2. Create an account with a name, your **email** and a password. You sign in with the email (use a real one: it's also how a forgotten password is reset). **"Sync with my other devices"** is ticked by default: it also puts your library in RoninArc Cloud, so your phone can use it. Untick it to keep everything only on this PC.
+2. Create an account with a name, your **email** and a password (this needs internet). You sign in with the email (use a real one: it's also how a forgotten password is reset). Your library is kept in RoninArc Cloud automatically, so the same email and password work on another PC and on your phone.
 3. Your library starts empty. Search for a game at the top and add it, or connect Steam/Epic in **Settings** to import what you own (optional).
 
 ## Things to try
@@ -57,10 +57,7 @@ The AI has a daily limit per PC. If you hit it, it tells you, and it resets at 5
 There's an Android app too: **`RoninArc.apk`** from the same download page.
 
 1. On the phone, install the APK (allow installing from your browser when Android asks).
-2. On the PC, click **Show the code** on the dashboard's "Get your library on your phone" banner, or open **Settings → RoninArc Cloud → Connect your phone**. It shows a QR code and a 6-digit code (valid for 10 minutes). If the PC wasn't syncing yet, this turns sync on first.
-3. On the phone, tap **Scan code from your PC** and point the camera at the QR code, or tap **Enter code** and type the 6 digits. You're signed in with no password, and your library comes down.
-
-You can also sign in on the phone with your **email** and password.
+2. Open the app and **sign in with the same email and password** you use on the PC. Your library comes down by itself.
 
 If the phone says **"Waking up the server…"**, give it up to a minute. The cloud server sleeps when nobody's used it for a while, and the first request wakes it up.
 
@@ -74,7 +71,7 @@ Your game exe paths and Steam/Epic sign-ins never leave the PC. If you turn sync
 
 Tell me what you did, what happened, and what you expected. A screenshot helps a lot.
 
-For anything that went wrong, open **Settings → About and support → Create problem report**. It saves a zip to your Desktop with RoninArc's recent logs, including the assistant's recent request logs; send me that file. Passwords, tokens and keys are removed from it automatically. It does include your recent AI messages and game names, so skim it first if you'd like.
+Crashes are reported automatically (no passwords, emails or game data), so there is nothing to send. For anything else that went wrong, tell me what you were doing; RoninArc's logs are in `%APPDATA%\desktop\logs`.
 
 If RoninArc won't start at all, send me `startup.log` from **`%APPDATA%\desktop`** instead: paste that into the File Explorer address bar.
 
@@ -83,5 +80,5 @@ Everything is useful: bugs, things that felt slow, ugly or confusing, features y
 ## Known rough edges
 
 - The Windows "protected your PC" warning on install (see above).
-- **Updates are automatic.** RoninArc checks for a new version shortly after it starts and every few hours, downloads it in the background, then asks whether to restart now or update the next time you close it. Your library is kept. You can also check yourself in **Settings → About and support**.
+- **Updates are automatic and required.** RoninArc checks for a new version when it starts and every few hours, downloads it in the background and shows a pop-up that stays until you restart into it. Your library is kept.
 - Playtime is only tracked for games you launch through RoninArc.

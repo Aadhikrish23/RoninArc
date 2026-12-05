@@ -45,17 +45,6 @@ export default function SignIn() {
         </View>
       }
     >
-      <Button title="Scan code from your PC" icon="maximize" variant="outline" onPress={() => router.push("/link-with-pc")} accessibilityLabel="Scan the code shown by RoninArc on your PC" />
-      <T size="xs" style={{ color: "#A0AEC0", textAlign: "center", marginTop: -space.xs }}>
-        On your PC: Settings → RoninArc Cloud → Connect your phone. No password needed.
-      </T>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
-        <View style={{ flex: 1, height: 1, backgroundColor: "#4A5568" }} />
-        <T size="xs" style={{ color: "#A0AEC0" }}>
-          or sign in
-        </T>
-        <View style={{ flex: 1, height: 1, backgroundColor: "#4A5568" }} />
-      </View>
       <Field label="Email" placeholder="you@example.com" value={email} onChangeText={setEmail} autoCapitalize="none" autoCorrect={false} autoComplete="email" textContentType="emailAddress" keyboardType="email-address" returnKeyType="next" onSubmitEditing={() => passwordRef.current?.focus()} />
       <Field ref={passwordRef} label="Password" placeholder="Enter your password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="current-password" textContentType="password" returnKeyType="go" onSubmitEditing={submit} />
       <Pressable accessibilityRole="link" accessibilityLabel="Forgot password?" onPress={() => router.push("/forgot-password")} hitSlop={8} style={{ alignSelf: "flex-end", marginTop: -space.sm }}>

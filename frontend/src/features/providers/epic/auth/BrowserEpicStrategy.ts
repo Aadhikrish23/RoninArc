@@ -150,7 +150,7 @@ export class BrowserEpicStrategy implements EpicAuthStrategy {
 
       const card = document.createElement("div");
       card.style.cssText = `
-        background:linear-gradient(135deg,#1a1a2e 0%,#16213e 60%,#0f3460 100%);
+        background:#1a1a2e;
         border:1px solid rgba(255,255,255,0.12);
         border-radius:20px;
         padding:40px 36px;
@@ -206,7 +206,7 @@ export class BrowserEpicStrategy implements EpicAuthStrategy {
 
         <div style="display:flex;gap:12px;margin-top:20px">
           <button id="__epic-code-submit__"
-            style="flex:1;background:linear-gradient(135deg,#6366f1,#4f46e5);color:#fff">
+            style="flex:1;background:#4f46e5;color:#fff">
             Connect Account
           </button>
           <button id="__epic-code-cancel__"

@@ -58,7 +58,7 @@ export default function SignUp() {
       ) : null}
       <Button title={waking ? "Waking up RoninArc" : "Create account"} onPress={submit} loading={busy} variant="brand" />
       <T size="xs" style={{ color: "#A0AEC0", textAlign: "center" }}>
-        Already use RoninArc on your PC? Go back and tap Scan code from your PC instead: your library comes along.
+        Use the same email and password on your PC and phone: your library follows you.
       </T>
     </AuthShell>
   );
