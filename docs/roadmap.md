@@ -105,6 +105,7 @@ Current release: **2.0.0**, on [GitHub releases](https://github.com/Aadhikrish23
 - **Dashboard playtime** can be browsed week by week; clicking a day lists what was played and for how long.
 - **Fixed:** the top-bar search results scroll instead of being cut off at the bottom of the window.
 - **Fixed:** something deleted during a sync (such as an undone "Not interested") no longer comes back.
+- After 2.0.0 (not yet in a release): `electron-updater` 6.8.11 and updated phone tooling libraries clear the dependency audit. The new updater was tried against a local feed (found, downloaded) and GitHub (up to date); restart-and-install was not.
 
 ### Done in 1.0.9 (2026-12-06)
 
@@ -133,7 +134,6 @@ From a design review of the app and the website:
 ## Next
 
 - **A standing AI regression set:** grow the 24-message evaluation, and run it whenever a model or the planner prompt changes.
-- **Updater library:** upgrade `electron-updater` past 6.6.2 after testing an update end to end (clears the last two audit findings).
 - **Phone account switching:** revoke a phone's old refresh token when it switches account with a code.
 - **APK signing:** sign the APK with a release keystore before sharing it widely.
 
