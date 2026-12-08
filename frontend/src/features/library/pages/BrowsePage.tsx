@@ -1,3 +1,4 @@
+import { GameGridSkeleton } from "../../../shared/components/Skeletons";
 import {
   Box,
   Heading,
@@ -9,7 +10,6 @@ import {
   SimpleGrid,
   VStack,
   HStack,
-  Spinner,
   Text,
   useColorModeValue,
   Button,
@@ -281,16 +281,7 @@ export default function BrowsePage() {
         </Flex>
 
         {loading ? (
-          <Flex
-            minH="50vh"
-            justify="center"
-            align="center"
-            direction="column"
-            gap={4}
-          >
-            <Spinner size="xl" thickness="4px" speed="0.6s" />
-            <Text color="gray.500">Loading library...</Text>
-          </Flex>
+          <GameGridSkeleton />
         ) : error ? (
           <LoadError title="Couldn't load your games" message={error} onRetry={fetchLibrary} />
         ) : sortedGames.length === 0 ? (

@@ -10,24 +10,21 @@ function useScheme() {
   return useContext(SchemeOverride) ?? system;
 }
 
-/**
- * The desktop app's palette (Chakra's gray and purple scales), so the phone looks like the same
- * product: purple as the one accent, status colours as on the desktop library cards.
- */
+/** The desktop app's palette: warm charcoal, and the logo's red as the one accent. */
 const palette = {
   light: {
-    bg: "#F7FAFC", // gray.50
+    bg: "#F6F5F2",
     card: "#FFFFFF",
-    cardAlt: "#EDF2F7", // gray.100
-    border: "#E2E8F0", // gray.200
-    text: "#1A202C", // gray.800
-    muted: "#4A5568", // gray.600
-    faint: "#718096", // gray.500
-    accent: "#6B46C1", // purple.600
-    accentSoft: "#E9D8FD", // purple.100
+    cardAlt: "#EBE9E4",
+    border: "#D9D6CF",
+    text: "#262628",
+    muted: "#4F4D49",
+    faint: "#6E6B65",
+    accent: "#C82A26",
+    accentSoft: "#FAD0CF",
     onAccent: "#FFFFFF",
-    // Chakra's solid purple button and the active nav pill: purple.500 in light mode.
-    accentFill: "#805AD5",
+    // The solid button and the active nav pill.
+    accentFill: "#C82A26",
     onAccentFill: "#FFFFFF",
     dangerSoft: "#FFF5F5", // red.50, the desktop's Danger zone panel
     progress: "#38A169", // green.500, the desktop's backlog bar
@@ -36,19 +33,18 @@ const palette = {
     warning: "#B7791F",
   },
   dark: {
-    bg: "#171923", // gray.900
-    card: "#1A202C", // gray.800
-    cardAlt: "#2D3748", // gray.700
-    border: "#2D3748",
-    text: "#F7FAFC",
-    muted: "#A0AEC0", // gray.400
-    faint: "#718096",
-    accent: "#9F7AEA", // purple.400
-    accentSoft: "#322659", // purple.900
+    bg: "#1B1B1C",
+    card: "#262628",
+    cardAlt: "#3A3A3C",
+    border: "#3A3A3C",
+    text: "#F6F5F2",
+    muted: "#BCB8AF",
+    faint: "#928E86",
+    accent: "#EE504B",
+    accentSoft: "#4F1211",
     onAccent: "#FFFFFF",
-    // Dark mode Chakra: purple.200 buttons with dark text.
-    accentFill: "#D6BCFA",
-    onAccentFill: "#1A202C",
+    accentFill: "#E5322D",
+    onAccentFill: "#FFFFFF",
     dangerSoft: "#2D1B1F",
     progress: "#68D391",
     danger: "#FC8181",
@@ -82,7 +78,7 @@ export type ProgressStatus = "plan" | "playing" | "paused" | "completed" | "drop
 // `ring` is the desktop card badge's border: the status colour at Chakra's .300 step.
 export const STATUS: Record<ProgressStatus, { label: string; light: string; dark: string; ring: string }> = {
   plan: { label: "Plan to Play", light: "#B7791F", dark: "#F6E05E", ring: "#F6E05E" },
-  playing: { label: "Playing", light: "#6B46C1", dark: "#B794F4", ring: "#B794F4" },
+  playing: { label: "Playing", light: "#C82A26", dark: "#F1706C", ring: "#F1706C" },
   paused: { label: "Paused", light: "#C05621", dark: "#F6AD55", ring: "#F6AD55" },
   completed: { label: "Completed", light: "#2F855A", dark: "#68D391", ring: "#68D391" },
   dropped: { label: "Dropped", light: "#C53030", dark: "#FC8181", ring: "#FC8181" },

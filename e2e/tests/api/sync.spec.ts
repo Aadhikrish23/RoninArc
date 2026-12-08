@@ -172,6 +172,8 @@ test.describe("Sync with RoninArc Cloud", () => {
 
   test("changing the password on the phone: the PC signs in with the new one and keeps syncing @positive", async ({ api, user, request }) => {
     await link(api, user);
+    // The cloud cuts tokens off to the second: this PC's must be from an earlier one.
+    await new Promise((r) => setTimeout(r, 1100));
     const phone = await cloudSignIn(request, user.email);
     expect((await phone.patch("/auth/change-password", { currentPassword: user.password, newPassword: "N3wPassw0rd!" })).status()).toBe(200);
 

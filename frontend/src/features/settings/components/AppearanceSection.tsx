@@ -32,7 +32,6 @@ export default function AppearanceSection() {
       <SettingsPanel>
         <SettingsRow
           label="Theme"
-          detail="Applies to every screen in this app."
           actions={
             <ButtonGroup size="sm" variant="outline" isAttached role="group" aria-label="Theme">
               {option("light", "Light", <FiSun />)}

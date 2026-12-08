@@ -21,9 +21,11 @@ interface Props {
   onViewAll: () => void;
   /** One-click add from the suggestions, without opening the game or the full results. */
   onAdd?: (game: GameSearchResult) => Promise<void> | void;
+  /** Set where the list floats over the page, so it scrolls instead of running off the window. */
+  maxH?: string;
 }
 
-export default function GameSearchDropdown({ ownedResults, discoverResults, onViewAll, onAdd }: Props) {
+export default function GameSearchDropdown({ ownedResults, discoverResults, onViewAll, onAdd, maxH }: Props) {
   const [adding, setAdding] = useState<number | null>(null);
   const bg = useColorModeValue("white", "gray.800");
   const border = useColorModeValue("gray.200", "gray.700");
@@ -39,7 +41,12 @@ export default function GameSearchDropdown({ ownedResults, discoverResults, onVi
       borderColor={border}
       borderRadius="lg"
       bg={bg}
-      overflow="hidden"
+      overflowX="hidden"
+      overflowY="auto"
+      overscrollBehavior="contain"
+      maxH={maxH}
+      role="group"
+      aria-label="Search suggestions"
       shadow="lg"
     >
       <VStack spacing={0} align="stretch">

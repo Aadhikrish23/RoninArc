@@ -1,0 +1,60 @@
+.auth{--night:#1a1512;--red:#e5322d;--text:#f3ebdf;--muted:#b5a898;--field:#241d19;--line:#6d5f54;
+  --pad:clamp(40px,7.5vw,150px);--formw:clamp(340px,26vw,400px);--slide:.85s cubic-bezier(.7,0,.2,1);
+  position:relative;min-height:100dvh;display:flex;overflow:hidden;background:var(--night);color:var(--text)}
+.auth-stage{position:absolute;inset:0;overflow:hidden}
+.auth-stage canvas{position:absolute;top:0;height:100%;display:block;max-width:none;transition:translate var(--slide),opacity var(--slide)}
+/* the pictures travel right-to-left when the form travels left-to-right */
+.auth.signup .art-in{opacity:0;translate:-30vw 0}
+.auth.login .art-up{opacity:0;translate:30vw 0}
+.auth main{position:relative;display:flex;flex-direction:column;width:var(--formw);margin-left:var(--pad);
+  padding:clamp(20px,3.6vh,40px) 0 clamp(20px,5vh,56px)}
+.auth.signup main{margin-left:calc(100% - var(--pad) - var(--formw))}
+.auth-brand{display:flex;align-items:center;gap:10px;font-weight:800;font-stretch:112%;font-size:18px}
+.auth-brand img{width:34px;height:34px;border-radius:50%}
+.auth-sheet{margin-block:auto;padding-top:18px}
+.auth h1{font-size:clamp(30px,2.5vw,40px);line-height:1.05;font-weight:850;font-stretch:112%;letter-spacing:-.02em;color:var(--text);text-wrap:balance}
+.auth-form{margin-top:clamp(16px,3.2vh,28px);display:flex;flex-direction:column;gap:clamp(10px,1.8vh,16px)}
+.auth-pair{display:flex;flex-direction:column;gap:inherit}
+.auth label.chakra-form__label{font-size:13px;font-weight:650;margin-bottom:6px;color:var(--text)}
+.auth label.chakra-form__label span{font-weight:400;color:var(--muted)}
+.auth input.chakra-input{height:clamp(40px,5.6vh,48px);padding-inline:14px;font-size:15px;color:var(--text);background:var(--field);
+  border:1px solid transparent;border-bottom:2px solid var(--line);border-radius:4px 4px 0 0;box-shadow:none}
+.auth input.chakra-input::placeholder{color:#94867a}
+.auth input.chakra-input:hover{border-bottom-color:#9a897b}
+.auth input.chakra-input:focus{border-bottom-color:var(--red);background:#2c231e}
+.auth input.chakra-input:focus-visible{outline:2px solid var(--text);outline-offset:2px}
+.auth input.has-eye{padding-right:62px}
+.auth button.auth-eye{position:absolute;right:4px;top:50%;translate:0 -50%;z-index:2;height:32px;min-width:50px;border-radius:4px;
+  color:var(--muted);font-size:12.5px;font-weight:600;cursor:pointer}
+.auth button.auth-eye:hover{color:var(--text)}
+.auth-row{display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:14px}
+.auth .chakra-checkbox__label{font-size:14px}
+.auth .auth-link{color:var(--text);cursor:pointer;text-decoration:underline;text-decoration-color:var(--red);
+  text-decoration-thickness:2px;text-underline-offset:4px}
+.auth .auth-link:hover{color:#ff938c}
+.auth button.auth-go{width:100%;height:clamp(44px,6vh,52px);border-radius:4px;background:#d92b26;color:#fff;font-size:16px;font-weight:800;font-stretch:112%}
+.auth button.auth-go:hover{background:#c4231f}
+.auth-swap{margin-top:clamp(14px,2.4vh,22px);font-size:14px;color:var(--muted)}
+.auth-swap a{margin-left:4px}
+.auth :focus-visible{outline:2px solid var(--text);outline-offset:3px}
+
+/* short desktop windows: password and confirm sit side by side on sign up */
+@media (min-width:900px) and (max-height:720px){
+  .auth-brand img{width:30px;height:30px}
+  .auth-sheet{padding-top:10px}
+  .auth h1{font-size:28px}
+  .auth.signup .auth-pair{flex-direction:row;align-items:flex-start;gap:10px}
+  .auth.signup .auth-pair>*{flex:1;min-width:0}
+  .auth.signup .auth-pair input.chakra-input{font-size:14px}
+  .auth.signup .auth-pair input::placeholder{color:transparent}
+}
+/* narrow: the picture becomes a band on top, the form runs under it */
+@media (max-width:899px){
+  .auth{display:block}
+  .auth-stage{height:300px;bottom:auto}
+  .auth.signup .art-in,.auth.login .art-up{translate:0 0}
+  .auth main,.auth.signup main{width:100%;max-width:460px;margin:0 auto;padding:16px 24px 32px}
+  .auth-sheet{margin:0;padding-top:262px}
+  .auth input.chakra-input{font-size:16px}
+}
+@media (prefers-reduced-motion:reduce){.auth-stage canvas{transition:none}}

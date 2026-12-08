@@ -43,6 +43,10 @@ export function resolveLaunch(game: Game): LaunchResolution {
   return { path: "", type: "none" };
 }
 
+/** On this PC: a store says it's installed, or you pointed us at its file. */
+export const isInstalled = (game: Game): boolean =>
+  Boolean(game.exePath) || Object.values(game.providers || {}).some((p) => p.installed === true);
+
 export const getLaunchPath = (game: Game): string => {
   return resolveLaunch(game).path;
 };

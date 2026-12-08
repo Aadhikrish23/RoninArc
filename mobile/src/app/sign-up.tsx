@@ -36,11 +36,11 @@ export default function SignUp() {
       title="Welcome, Ronin"
       footer={
         <View style={{ flexDirection: "row", justifyContent: "center", alignItems: "center", gap: space.xs }}>
-          <T size="sm" style={{ color: "#A0AEC0" }}>
+          <T size="sm" style={{ color: "#BCB8AF" }}>
             Already have an account?
           </T>
           <Pressable accessibilityRole="link" accessibilityLabel="Log in" onPress={() => (router.canGoBack() ? router.back() : router.replace("/sign-in"))} hitSlop={8}>
-            <T size="sm" weight="600" style={{ color: "#B794F4" }}>
+            <T size="sm" weight="600" style={{ color: "#F1706C" }}>
               Log in
             </T>
           </Pressable>
@@ -48,7 +48,7 @@ export default function SignUp() {
       }
     >
       <Field label="Name" placeholder="What should RoninArc call you?" value={name} onChangeText={setName} autoComplete="nickname" />
-      <Field label="Email" placeholder="you@example.com" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" autoComplete="email" hint="You sign in with it, and it's how you reset a forgotten password." />
+      <Field label="Email" placeholder="you@example.com" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" autoComplete="email" />
       <Field label="Password" placeholder="Enter your password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="new-password" hint="At least 8 characters." />
       {waking ? <WakingNote /> : null}
       {error ? (
@@ -57,9 +57,6 @@ export default function SignUp() {
         </T>
       ) : null}
       <Button title={waking ? "Waking up RoninArc" : "Create account"} onPress={submit} loading={busy} variant="brand" />
-      <T size="xs" style={{ color: "#A0AEC0", textAlign: "center" }}>
-        Use the same email and password on your PC and phone: your library follows you.
-      </T>
     </AuthShell>
   );
 }

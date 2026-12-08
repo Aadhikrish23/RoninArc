@@ -61,7 +61,7 @@ function CollectionCard({ collection, covers }: { collection: Collection; covers
 }
 
 /** Like the desktop's recommendation cards: cover, title, genre tags, why, and the two actions. */
-function RecommendationCard({ rec, topPick }: { rec: Recommendation; topPick: boolean }) {
+function RecommendationCard({ rec }: { rec: Recommendation }) {
   const c = useColors();
   const add = useAddGame();
   const dismiss = useDismissRecommendation();
@@ -72,13 +72,6 @@ function RecommendationCard({ rec, topPick }: { rec: Recommendation; topPick: bo
       <Pressable accessibilityRole="button" accessibilityLabel={rec.title} onPress={open}>
         <View>
           <Cover uri={rec.imageURL} title={rec.title} width={260} height={128} rounded={0} />
-          {topPick ? (
-            <View style={{ position: "absolute", top: space.sm, right: space.sm, borderRadius: radius.pill, backgroundColor: c.accent, paddingHorizontal: 8, paddingVertical: 3 }}>
-              <T size="xs" weight="700" style={{ color: c.onAccent }}>
-                Top pick
-              </T>
-            </View>
-          ) : null}
         </View>
         <View style={{ padding: space.md, paddingBottom: 0, gap: space.sm }}>
           <T weight="700" numberOfLines={1}>
@@ -135,9 +128,6 @@ function OnYourPc() {
           Your games live on your PC
         </T>
       </View>
-      <T size="sm" tone="muted">
-        {"Sign in to RoninArc on your PC with this same email. It syncs by itself, so your library shows up here shortly. Pull down to refresh."}
-      </T>
       <Button title="Add a game here" icon="plus" variant="outline" onPress={() => router.push("/add")} />
     </View>
   );
@@ -193,9 +183,6 @@ export default function Library() {
           <T size="xxl" weight="700" accessibilityRole="header" style={{ letterSpacing: -0.4 }}>
             My Library
           </T>
-          <T size="sm" tone="muted">
-            Track your gaming progress and backlog.
-          </T>
         </View>
           <Pressable
             accessibilityRole="button"
@@ -238,14 +225,11 @@ export default function Library() {
           {picks.length > 0 && (
             <View>
               <SectionTitle title="Recommended for you" />
-              <T size="sm" tone="muted" style={{ marginTop: -space.sm, marginBottom: space.md }}>
-                New games picked from what you rate, finish and play.
-              </T>
               <FlatList
                 horizontal
                 data={picks}
                 keyExtractor={(r, i) => `${r.igdbId ?? r.gameId ?? i}`}
-                renderItem={({ item, index }) => <RecommendationCard rec={item} topPick={index === 0 && item.source === "igdb"} />}
+                renderItem={({ item }) => <RecommendationCard rec={item} />}
                 ItemSeparatorComponent={() => <View style={{ width: space.md }} />}
                 showsHorizontalScrollIndicator={false}
                 contentContainerStyle={{ paddingBottom: space.xs, paddingHorizontal: 1 }}

@@ -3,6 +3,7 @@ import { Pressable, RefreshControl, View } from "react-native";
 import { router } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import { useDashboard, useInvalidateLibrary, formatMinutes } from "@/data/hooks";
+import { PlaytimeWeek } from "@/ui/PlaytimeWeek";
 import { Button, Cover, ErrorNote, Loading, PageHeader, Panel, Screen, T } from "@/ui/components";
 import { radius, space, STATUS, STATUS_ORDER, useColors, useStatusColor, type ProgressStatus } from "@/ui/theme";
 
@@ -61,7 +62,7 @@ export default function Dashboard() {
 
   return (
     <Screen refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={c.accent} />}>
-      <PageHeader title="Dashboard" subtitle="What you're playing, how much, and what's waiting." />
+      <PageHeader title="Dashboard" />
 
       {continuePlaying.length > 0 && (
         <Panel
@@ -98,7 +99,8 @@ export default function Dashboard() {
         {playtime.totalMinutes > 0 ? (
           <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
             {[
-              ["Last 7 days", playtime.last7DaysMinutes],
+              // The week below shows the last 7 days; an older server sends no days to show.
+              ...(playtime.history ? [] : [["Last 7 days", playtime.last7DaysMinutes]]),
               ["Last 30 days", playtime.last30DaysMinutes],
               ["All time", playtime.totalMinutes],
             ].map(([label, min]) => (
@@ -124,6 +126,8 @@ export default function Dashboard() {
         )}
       </Panel>
 
+      {playtime.history && playtime.totalMinutes > 0 && <PlaytimeWeek playtime={playtime} onOpen={openGame} />}
+
       <Panel icon="bookmark" title="Backlog progress">
         <View style={{ flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", gap: space.sm }}>
           <T>
@@ -137,7 +141,7 @@ export default function Dashboard() {
           </T>
         </View>
         <T size="xs" tone="muted" style={{ marginTop: -space.sm }}>
-          {`${by.completed} of ${finishedOf} finished. Dropped games don't count.`}
+          {`${by.completed} of ${finishedOf} finished`}
         </T>
         <View style={{ height: 8, borderRadius: radius.pill, backgroundColor: c.cardAlt, overflow: "hidden" }} accessibilityLabel={`${pct} percent finished`}>
           <View style={{ width: `${pct}%`, height: "100%", backgroundColor: c.progress, borderRadius: radius.pill }} />

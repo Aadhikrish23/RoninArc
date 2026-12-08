@@ -1,3 +1,4 @@
+import { NoteListSkeleton } from "../../../shared/components/Skeletons";
 import {
   Box,
   Button,
@@ -76,9 +77,7 @@ export default function NotesSection({
       </VStack>
 
       {loading ? (
-        <Text color="gray.500" fontSize="sm">
-          Loading notes...
-        </Text>
+        <NoteListSkeleton />
       ) : notes.length === 0 ? (
         <Text color="gray.500" fontSize="sm">
           No notes yet.

@@ -15,7 +15,6 @@ import {
   Skeleton,
   Stack,
   Text,
-  Tooltip,
   useColorModeValue,
   VStack,
 } from "@chakra-ui/react";
@@ -33,6 +32,7 @@ import type { DashboardGameSummary, DashboardOverview } from "../types/dashboard
 import { eventBus } from "../../../shared/events/EventBus";
 import { canLaunchGames } from "../../../shared/utils/runtime";
 import { PLACEHOLDER_IMAGE, coverImage } from "../../../shared/utils/placeholderImage";
+import PlaytimeWeek from "../components/PlaytimeWeek";
 
 const detailsPath = (g: DashboardGameSummary) => `/library/game/${g.igdbId ? String(g.igdbId) : g._id}`;
 
@@ -104,7 +104,6 @@ function DashboardPage() {
   const bg = useColorModeValue("gray.50", "gray.900");
   const mutedText = useColorModeValue("gray.600", "gray.400");
   const rowHover = useColorModeValue("gray.50", "whiteAlpha.100");
-  const barBg = useColorModeValue("gray.100", "gray.700");
 
   const [data, setData] = useState<DashboardOverview | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -128,9 +127,8 @@ function DashboardPage() {
   useEffect(() => eventBus.subscribe("library.updated", () => loadData()), [loadData]);
 
   const desktop = canLaunchGames();
-  const maxDaily = data ? Math.max(...data.playtime.daily.map((d) => d.minutes), 1) : 1;
   // Progress is finished games against everything you've committed to, never the whole (mostly unsorted) library.
-  const committed = data ? data.backlog.byStatus.completed + data.backlog.size : 0;
+  const committed = data ? data.backlog.byStatus.completed + data.backlog.byStatus.plan + data.backlog.byStatus.playing + data.backlog.byStatus.paused : 0;
   const completedShare = data && committed > 0 ? Math.round((data.backlog.byStatus.completed / committed) * 100) : 0;
 
   return (
@@ -138,11 +136,7 @@ function DashboardPage() {
       <Box maxW="1400px" mx="auto" px={6} py={8}>
         <Box mb={6}>
           <Heading size="lg">Dashboard</Heading>
-          <Text fontSize="sm" color={mutedText} mt={1}>
-            What you're playing, how much, and what's waiting.
-          </Text>
         </Box>
-
 
         {error && (
           <Alert status="error" borderRadius="lg" mb={6}>
@@ -176,7 +170,7 @@ function DashboardPage() {
             >
               {data.continuePlaying.length === 0 ? (
                 <Text fontSize="sm" color={mutedText}>
-                  Nothing in progress. Set a game to Playing from your library and it will show up here.
+                  Nothing in progress.
                 </Text>
               ) : (
                 <SimpleGrid columns={{ base: 1, md: 2, xl: 3 }} spacing={3}>
@@ -218,9 +212,8 @@ function DashboardPage() {
                     No playtime yet
                   </Text>
                 ) : (
-                <SimpleGrid columns={3} spacing={3} mb={5}>
+                <SimpleGrid columns={2} spacing={3} mb={5}>
                   {[
-                    { label: "Last 7 days", value: formatMinutes(data.playtime.last7DaysMinutes) },
                     { label: "Last 30 days", value: formatMinutes(data.playtime.last30DaysMinutes) },
                     { label: "All time", value: formatMinutes(data.playtime.totalMinutes) },
                   ].map((s) => (
@@ -236,60 +229,36 @@ function DashboardPage() {
                 </SimpleGrid>
                 )}
 
-                {data.playtime.totalMinutes > 0 && (
-                <Box mb={5} aria-label="Playtime per day, last 7 days" role="img">
-                  <HStack align="flex-end" spacing={2} h="80px">
-                    {data.playtime.daily.map((d) => (
-                      <Tooltip key={d.date} label={`${new Date(`${d.date}T00:00:00`).toLocaleDateString(undefined, { weekday: "long" })}: ${formatMinutes(d.minutes)}`}>
-                        <Box flex="1" h="100%" display="flex" alignItems="flex-end" bg={barBg} borderRadius="sm">
-                          <Box w="100%" h={`${Math.max((d.minutes / maxDaily) * 100, d.minutes > 0 ? 6 : 0)}%`} bg="purple.400" borderRadius="sm" />
-                        </Box>
-                      </Tooltip>
-                    ))}
-                  </HStack>
-                  <HStack spacing={2} mt={1}>
-                    {data.playtime.daily.map((d) => (
-                      <Text key={d.date} flex="1" textAlign="center" fontSize="xs" color={mutedText}>
-                        {new Date(`${d.date}T00:00:00`).toLocaleDateString(undefined, { weekday: "short" })}
-                      </Text>
-                    ))}
-                  </HStack>
-                </Box>
-                )}
-
-                {data.playtime.mostPlayed.length > 0 && (
-                  <Text fontSize="sm" fontWeight="semibold" color={mutedText} mb={2}>
-                    Most played
-                  </Text>
-                )}
-                {data.playtime.mostPlayed.length === 0 ? (
+                {data.playtime.totalMinutes === 0 ? (
                   <Text fontSize="sm" color={mutedText}>
                     {desktop
                       ? "No play sessions yet. Launch a game from RoninArc and your hours will be tracked here."
                       : "Playtime is tracked when you launch games from the RoninArc desktop app."}
                   </Text>
                 ) : (
-                  <VStack align="stretch" spacing={1}>
-                    {data.playtime.mostPlayed.map(({ game, minutesPlayed }) => (
-                      <HStack key={game._id} spacing={3} p={1.5} borderRadius="md" cursor="pointer" _hover={{ bg: rowHover }} onClick={() => navigate(detailsPath(game))} tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter") navigate(detailsPath(game)); }} _focusVisible={{ outline: "2px solid", outlineColor: "purple.400", outlineOffset: "2px" }}>
+                  <PlaytimeWeek
+                    playtime={data.playtime}
+                    formatMinutes={formatMinutes}
+                    renderRow={(game, minutes) => (
+                      <HStack spacing={3} p={1.5} borderRadius="md" cursor="pointer" _hover={{ bg: rowHover }} onClick={() => navigate(detailsPath(game))} tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter") navigate(detailsPath(game)); }} _focusVisible={{ outline: "2px solid", outlineColor: "purple.400", outlineOffset: "2px" }}>
                         <Cover game={game} w="32px" h="40px" />
                         <Text flex="1" fontSize="sm" noOfLines={1}>
                           {game.title}
                         </Text>
                         <Text fontSize="sm" fontWeight="semibold">
-                          {formatMinutes(minutesPlayed)}
+                          {formatMinutes(minutes)}
                         </Text>
                       </HStack>
-                    ))}
-                  </VStack>
+                    )}
+                  />
                 )}
               </Panel>
 
               {/* Backlog progress */}
               <Panel title="Backlog progress" icon={FiBookmark}>
-                {data.backlog.size === 0 && data.backlog.byStatus.completed === 0 && data.backlog.byStatus.dropped === 0 ? (
+                {committed === 0 && data.backlog.byStatus.dropped === 0 ? (
                   <Text fontSize="sm" color={mutedText}>
-                    Nothing in your backlog yet. Mark games as Plan to Play and they'll show up here.
+                    Nothing in your backlog yet.
                   </Text>
                 ) : (
                 <>
@@ -305,11 +274,11 @@ function DashboardPage() {
                   </Text>
                 </Flex>
                 <Text fontSize="xs" color={mutedText} mb={2}>
-                  {data.backlog.byStatus.completed} of {committed} finished. Dropped games don't count.
+                  {data.backlog.byStatus.completed} of {committed} finished
                 </Text>
                 <Progress value={completedShare} colorScheme="green" size="sm" borderRadius="full" mb={4} aria-label="Finished out of planned, playing, paused and completed games" />
 
-                <SimpleGrid columns={{ base: 2, sm: 3 }} spacingX={8} spacingY={2} mb={data.backlog.unsortedCount > 0 ? 2 : 5}>
+                <SimpleGrid columns={{ base: 2, sm: 3 }} spacingX={8} spacingY={2} mb={5}>
                   {STATUS_ROWS.map((s) => (
                     <HStack key={s.key} spacing={2}>
                       <Box w="8px" h="8px" borderRadius="full" bg={`${s.color}.400`} flexShrink={0} />
@@ -322,12 +291,6 @@ function DashboardPage() {
                     </HStack>
                   ))}
                 </SimpleGrid>
-                {data.backlog.unsortedCount > 0 && (
-                  <Text fontSize="xs" color={mutedText} mb={5}>
-                    {data.backlog.unsortedCount} {data.backlog.unsortedCount === 1 ? "game" : "games"} in your library {data.backlog.unsortedCount === 1 ? "has" : "have"} no status yet and
-                    {data.backlog.unsortedCount === 1 ? " isn't" : " aren't"} counted. Set Plan to Play on the ones you mean to play.
-                  </Text>
-                )}
 
                 <Flex justify="space-between" align="center" mb={2}>
                   <Text fontSize="sm" fontWeight="semibold" color={mutedText}>
@@ -342,7 +305,7 @@ function DashboardPage() {
                 {data.backlog.untouched.length === 0 ? (
                   <Text fontSize="sm" color={mutedText}>
                     {data.backlog.byStatus.plan === 0
-                      ? "Nothing planned yet. Mark games as Plan to Play to build your backlog."
+                      ? "Nothing planned yet."
                       : "You've started every game you planned. Nice."}
                   </Text>
                 ) : (

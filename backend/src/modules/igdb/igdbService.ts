@@ -24,7 +24,10 @@ const REAL_GAMES = "version_parent = null & game_type = (0,8,9,10,11) & themes !
 
 const TAG_FIELDS = "keywords.slug,themes.slug,game_modes.slug,genres.slug,summary,storyline";
 const CARD_FIELDS = `name,first_release_date,total_rating,total_rating_count,aggregated_rating,aggregated_rating_count,cover.image_id,artworks.image_id,screenshots.image_id,${TAG_FIELDS}`;
-const DETAIL_FIELDS = `${CARD_FIELDS},videos.video_id,websites.url,websites.type,involved_companies.developer,involved_companies.publisher,involved_companies.company.name,platforms.name`;
+/** What links one game to another: its series and who made it. */
+const SERIES_FIELDS = "franchise.name,franchises.name,collections.name";
+const LINK_FIELDS = `${SERIES_FIELDS},involved_companies.developer,involved_companies.company.name`;
+const DETAIL_FIELDS = `${CARD_FIELDS},${SERIES_FIELDS},videos.video_id,websites.url,websites.type,involved_companies.developer,involved_companies.publisher,involved_companies.company.name,platforms.name`;
 
 const OFFICIAL_WEBSITE = 1;
 
@@ -106,7 +109,16 @@ const releaseDate = (g: any) => (g.first_release_date ? new Date(g.first_release
 /** Ratings run 0-100 on IGDB; the app shows them out of 5. */
 const communityRating = (g: any) => (g.total_rating ? Math.round((g.total_rating / 20) * 100) / 100 : 0);
 
+const seriesNames = (g: any): string[] => {
+  const names = [...new Set([g.franchise, ...(g.franchises ?? []), ...(g.collections ?? [])].map((s: any) => s?.name).filter(Boolean) as string[])];
+  // A crossover fighter belongs to a dozen franchises and would link to everything.
+  return names.length > 4 ? [] : names;
+};
+const developerNames = (g: any): string[] => (g.involved_companies ?? []).filter((c: any) => c.developer && c.company?.name).map((c: any) => c.company.name as string);
+
 function toCard(g: any, hours?: number) {
+  const series = seriesNames(g);
+  const developers = developerNames(g);
   return {
     id: g.id as number,
     name: g.name as string,
@@ -119,6 +131,9 @@ function toCard(g: any, hours?: number) {
     ratingsCount: (g.total_rating_count ?? 0) as number,
     criticScore: criticScore(g),
     avgHours: playtimeFor(g.name, hours),
+    // Only there when the query asked for them.
+    ...(series.length > 0 && { series }),
+    ...(developers.length > 0 && { developers }),
   };
 }
 
@@ -164,7 +179,18 @@ async function discover(genres: string[], size = 40, styles: string[] = []): Pro
   const byGenre = genres.map(genreFilter).filter((f): f is string => !!f);
   const filters = byStyle.length > 0 ? byStyle : byGenre;
   const where = filters.length > 0 ? ` & (${filters.join(" | ")})` : "";
-  return toCards(await igdb("games", `fields ${CARD_FIELDS}; where ${REAL_GAMES}${where} & total_rating_count != null; sort total_rating_count desc; limit ${size};`));
+  return toCards(await igdb("games", `fields ${CARD_FIELDS},${LINK_FIELDS}; where ${REAL_GAMES}${where} & total_rating_count != null; sort total_rating_count desc; limit ${size};`));
+}
+
+/** The best-known games in any of these series, or made by any of these studios. */
+async function linked(series: string[], studios: string[], size = 60): Promise<GameCard[]> {
+  const list = (names: string[]) => names.map(clean).filter(Boolean).map((n) => `"${n}"`).join(",");
+  const filters = [
+    ...(list(series) ? [`collections.name = (${list(series)})`, `franchises.name = (${list(series)})`, `franchise.name = (${list(series)})`] : []),
+    ...(list(studios) ? [`involved_companies.company.name = (${list(studios)})`] : []),
+  ];
+  if (filters.length === 0) return [];
+  return toCards(await igdb("games", `fields ${CARD_FIELDS},${LINK_FIELDS}; where ${REAL_GAMES} & platforms = (6) & (${filters.join(" | ")}) & total_rating_count != null; sort total_rating_count desc; limit ${size};`));
 }
 
 /** IGDB's own "games like this one". */
@@ -190,6 +216,7 @@ function toDetails(g: any, hours?: number) {
     playtime: playtimeFor(g.name, hours),
     platforms: (g.platforms ?? []).map((p: any) => p.name as string) as string[],
     developers: names("developer") as string[],
+    series: seriesNames(g),
     publishers: names("publisher") as string[],
   };
 }
@@ -306,6 +333,7 @@ export default {
   searchGames,
   searchBestMatch,
   discover,
+  linked,
   similarGames,
   getGameDetails,
   getGameFacts,

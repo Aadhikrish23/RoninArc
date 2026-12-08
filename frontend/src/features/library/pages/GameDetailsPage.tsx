@@ -1,9 +1,9 @@
 /* eslint-disable react-hooks/set-state-in-effect, react-hooks/exhaustive-deps */
+import { GameDetailsSkeleton } from "../../../shared/components/Skeletons";
 import {
   Box,
   Flex,
   Heading,
-  Spinner,
   Tag,
   Text,
   useColorModeValue,
@@ -17,6 +17,7 @@ import Crumbs from "../../../shared/components/Crumbs";
 import { useNavigate } from "react-router-dom";
 
 import { useLocation, useParams } from "react-router-dom";
+import { keyframes } from "@emotion/react";
 
 import { useGameDetails } from "../hooks/useGameDetails";
 
@@ -47,6 +48,8 @@ import {
   AlertDialogContent,
   AlertDialogOverlay,
 } from "@chakra-ui/react";
+
+const fromCard = keyframes`from { opacity: 0; transform: scale(.94); }`;
 
 export default function GameDetailsPage() {
   const { igdbId } = useParams();
@@ -217,14 +220,7 @@ export default function GameDetailsPage() {
     };
   }, [fetchReviewAndStats]);
 
-  if (loading) {
-    return (
-      <Flex minH="70vh" direction="column" justify="center" align="center" gap={4} color={aboutText}>
-        <Spinner size="xl" label="Loading game" />
-        <Text>Loading game...</Text>
-      </Flex>
-    );
-  }
+  if (loading) return <GameDetailsSkeleton />;
 
   if (error || !game) {
     return (
@@ -235,7 +231,14 @@ export default function GameDetailsPage() {
   }
 
   return (
-    <Box maxW="1400px" mx="auto" px={6} py={8}>
+    <Box
+      maxW="1400px"
+      mx="auto"
+      px={6}
+      py={8}
+      // Opened from the card on Home: grow out of it.
+      animation={(location.state as { fromCard?: boolean } | null)?.fromCard ? `${fromCard} .55s cubic-bezier(.2,.8,.2,1) backwards` : undefined}
+    >
       <Crumbs items={[{ label: "Library", to: "/library" }, { label: "All games", to: "/library/browse" }, { label: game?.name ?? libraryGame?.title ?? "Game" }]} />
       <Flex justify="space-between" mb={6}>
         <Button

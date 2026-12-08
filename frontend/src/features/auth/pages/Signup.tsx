@@ -1,28 +1,11 @@
-import { ViewOffIcon, ViewIcon } from "@chakra-ui/icons";
-import {
-  Text,
-  Link,
-  Flex,
-  Box,
-  Stack,
-  Heading,
-  Divider,
-  FormControl,
-  FormLabel,
-  Input,
-  InputGroup,
-  InputRightElement,
-  Button,
-  Checkbox,
-  useToast,
-} from "@chakra-ui/react";
+import { Button, Checkbox, FormControl, FormLabel, Input, InputGroup, Link, useToast } from "@chakra-ui/react";
 import { useRef, useState } from "react";
 import { Link as RouterLink, useNavigate } from "react-router-dom";
 import authApi from "../api/authApi";
 // import { deleteCurrentUser } from "../utils/auth";
-import RuleList from "../components/RuleList";
+import PasswordHint from "../components/PasswordHint";
+import EmailHint from "../components/EmailHint";
 import { isValidEmail, matchRule, passwordRules, MIN_PASSWORD_LENGTH } from "../utils/passwordRules";
-import DynamicBackground from "../../../shared/components/DynamicBackground";
 import { useAuth } from "../context/AuthContext";
 import { getErrorMessage } from "../../../shared/utils/error";
 
@@ -30,11 +13,13 @@ function Signup() {
   const [show, setShow] = useState<boolean>(false);
   const [displayName, setDisplayName] = useState<string>("");
   const [email, setEmail] = useState<string>("");
+  const [emailLeft, setEmailLeft] = useState(false);
   const [password, setPassword] = useState<string>("");
   const [confirmpassword, setConfirmPassword] = useState<string>("");
   const [saveme, setSaveme] = useState<boolean>(false);
+  const [passwordLeft, setPasswordLeft] = useState(false);
+  const [confirmLeft, setConfirmLeft] = useState(false);
   const [loading, setLoading] = useState<boolean>(false);
-
 
   const navigate = useNavigate();
   const toast = useToast();
@@ -80,7 +65,6 @@ function Signup() {
       // deleteCurrentUser();
       login(datas.userdata, datas.accessToken, datas.refreshToken, saveme);
 
-
       toast({
         title: "Signup successful",
         description: "Your RoninArc account has been created.",
@@ -105,179 +89,98 @@ function Signup() {
     }
   };
 
+  // A hint appearing as a field loses focus would push these away from under the pointer.
+  const keepFocus = (e: React.MouseEvent) => e.preventDefault();
+
   return (
-    <div>
-      <DynamicBackground>
-        <Flex minH="100vh" align="center" justify="center" px={4} py={8}>
-          <Box
-            w="full"
-            maxW="md"
-            width={["90%", "460px", "500px"]}
-            bg="gray.800"
-            borderRadius="xl"
-            boxShadow="0 12px 40px rgba(229, 50, 45, 0.28)" borderWidth="1px" borderColor="whiteAlpha.100"
-            p={[6, 7]}
-          >
-            {/* Brand / Title */}
-            <Stack spacing={1} mb={6} textAlign="center" direction="column">
-              <Heading size="lg" color="white">
-                Welcome, Ronin
-              </Heading>
+    <>
+      <h1>Start your journey</h1>
 
+      {/* Enter in any field submits. */}
+      <div className="auth-form" onKeyDown={(e) => { if (e.key === "Enter" && !loading && (e.target as HTMLElement).tagName !== "BUTTON") handlesubmit(); }}>
+        <FormControl>
+          <FormLabel>Name</FormLabel>
+          <Input
+            placeholder="What should RoninArc call you?"
+            autoComplete="nickname"
+            value={displayName}
+            onChange={(e) => setDisplayName(e.target.value)}
+          />
+        </FormControl>
 
-            </Stack>
+        <FormControl>
+          <FormLabel>
+            Email <span>(you sign in with it)</span>
+          </FormLabel>
+          <Input
+            type="email"
+            placeholder="you@example.com"
+            autoComplete="email"
+            value={email}
+            onBlur={() => setEmailLeft(true)}
+            onChange={(e) => setEmail(e.target.value)}
+          />
+          <EmailHint email={email} left={emailLeft} />
+        </FormControl>
 
-            <Divider mb={6} borderColor="gray.700" />
-
-            {/* Form fields */}
-            {/* Enter in any field submits. */}
-            <Stack spacing={4} onKeyDown={(e) => { if (e.key === "Enter" && !loading && (e.target as HTMLElement).tagName !== "BUTTON") handlesubmit(); }}>
-              <FormControl>
-                <FormLabel color="gray.200">Name</FormLabel>
-                <Input
-                  placeholder="What should RoninArc call you?"
-                  autoComplete="nickname"
-                  bg="gray.900"
-                  color="#fff"
-                  borderColor="gray.700"
-                  _hover={{ borderColor: "gray.500" }}
-                  _focus={{
-                    borderColor: "purple.400",
-                    boxShadow: "0 0 0 1px #e5322d",
-                  }}
-                  value={displayName}
-                  onChange={(e) => {
-                    setDisplayName(e.target.value);
-                  }}
-                />
-              </FormControl>
-
-              <FormControl>
-                <FormLabel color="gray.200">
-                  Email{" "}
-                  <Text as="span" fontSize="xs" color="gray.400" fontWeight="normal">
-                    (you sign in with it)
-                  </Text>
-                </FormLabel>
-                <Input
-                  placeholder="you@example.com"
-                  autoComplete="email"
-                  bg="gray.900"
-                  color="#fff"
-                  borderColor="gray.700"
-                  _hover={{ borderColor: "gray.500" }}
-                  _focus={{
-                    borderColor: "purple.400",
-                    boxShadow: "0 0 0 1px #e5322d",
-                  }}
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                />
-                <RuleList label="Email" started={email.length > 0} rules={[{ id: "email", label: "A valid email address (you sign in with it)", met: isValidEmail(email) }]} />
-              </FormControl>
-
-              <FormControl>
-                <FormLabel color="gray.200">Password</FormLabel>
-                <InputGroup>
-                  <Input
-                    type={show ? "text" : "password"}
-                    placeholder="Enter your password"
-                    bg="gray.900"
-                    color="#fff"
-                    borderColor="gray.700"
-                    _hover={{ borderColor: "gray.500" }}
-                    _focus={{
-                      borderColor: "purple.400",
-                      boxShadow: "0 0 0 1px #e5322d",
-                    }}
-                    value={password}
-                    onChange={(e) => {
-                      setPassword(e.target.value);
-                    }}
-                  />
-                  <InputRightElement>
-                    <Button
-                      h="1.75rem"
-                      size="sm"
-                      onClick={handleClick}
-                      bg="#00000000"
-                      color="#fff"
-                      _hover={{ bg: "#00000000" }}
-                    >
-                      {show ? <ViewOffIcon /> : <ViewIcon />}
-                    </Button>
-                  </InputRightElement>
-                </InputGroup>
-                <RuleList label="Password rules" started={password.length > 0} rules={passwordRules(password)} />
-              </FormControl>
-
-              <FormControl>
-                <FormLabel color="gray.200">Confirm password</FormLabel>
-                <InputGroup>
-                  <Input
-                    type={show ? "text" : "password"}
-                    placeholder="Confirm your password"
-                    bg="gray.900"
-                    color="#fff"
-                    borderColor="gray.700"
-                    _hover={{ borderColor: "gray.500" }}
-                    _focus={{
-                      borderColor: "purple.400",
-                      boxShadow: "0 0 0 1px #e5322d",
-                    }}
-                    value={confirmpassword}
-                    onChange={(e) => {
-                      setConfirmPassword(e.target.value);
-                    }}
-                  />
-                  <InputRightElement />
-                </InputGroup>
-                <RuleList label="Confirm password" started={confirmpassword.length > 0} rules={[matchRule(password, confirmpassword)]} />
-              </FormControl>
-
-              {/* Remember me */}
-              <Flex justify="space-between" align="center" fontSize="sm">
-                <Checkbox
-                  colorScheme="purple"
-                  color="gray.200"
-                  checked={saveme}
-                  onChange={handleSaveme}
-                >
-                  Remember me
-                </Checkbox>
-              </Flex>
-
-              {/* Signup button */}
+        <div className="auth-pair">
+          <FormControl>
+            <FormLabel>Password</FormLabel>
+            <InputGroup>
+              <Input
+                className="has-eye"
+                type={show ? "text" : "password"}
+                placeholder="Enter your password"
+                autoComplete="new-password"
+                value={password}
+                onBlur={() => setPasswordLeft(true)}
+                onChange={(e) => setPassword(e.target.value)}
+              />
               <Button
-                mt={2}
-                w="full"
-                colorScheme="purple"
-                size="md"
-                onClick={handlesubmit}
-                isLoading={loading}
-                loadingText="Creating account..."
-              >
-                Sign up
-              </Button>
-            </Stack>
+                  variant="unstyled"
+                  className="auth-eye"
+                  aria-label={show ? "Hide password" : "Show password"}
+                  aria-pressed={show}
+                  onClick={handleClick}
+                >
+                  {show ? "Hide" : "Show"}
+                </Button>
+            </InputGroup>
+            <PasswordHint label="Password rules" value={password} left={passwordLeft} rules={passwordRules(password)} />
+          </FormControl>
 
-            {/* Footer: Login link */}
-            <Text mt={6} fontSize="sm" color="gray.400" textAlign="center">
-              Already have an account?{" "}
-              <Link
-                as={RouterLink}
-                to="/login"
-                color="purple.300"
-                _hover={{ color: "purple.200" }}
-              >
-                Log in
-              </Link>
-            </Text>
-          </Box>
-        </Flex>
-      </DynamicBackground>
-    </div>
+          <FormControl>
+            <FormLabel>Confirm password</FormLabel>
+            <Input
+              type={show ? "text" : "password"}
+              placeholder="Confirm your password"
+              autoComplete="new-password"
+              value={confirmpassword}
+              onBlur={() => setConfirmLeft(true)}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+            />
+            <PasswordHint label="Confirm password" value={confirmpassword} left={confirmLeft} rules={[{ ...matchRule(password, confirmpassword), label: "Passwords do not match" }]} />
+          </FormControl>
+        </div>
+
+        <div className="auth-row" onMouseDown={keepFocus}>
+          <Checkbox colorScheme="purple" checked={saveme} onChange={handleSaveme}>
+            Remember me
+          </Checkbox>
+        </div>
+
+        <Button variant="unstyled" className="auth-go" onMouseDown={keepFocus} onClick={handlesubmit} isLoading={loading} loadingText="Creating account...">
+          Create account
+        </Button>
+      </div>
+
+      <p className="auth-swap" onMouseDown={keepFocus}>
+        Already have an account?{" "}
+        <Link as={RouterLink} to="/login" className="auth-link">
+          Log in
+        </Link>
+      </p>
+    </>
   );
 }
 

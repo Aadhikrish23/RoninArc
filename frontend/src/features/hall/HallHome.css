@@ -1,0 +1,76 @@
+.hh{--ink:#fff;--mute:#b6b6bd;--line:rgba(255,255,255,.4);--scrim:14,14,16;position:relative;isolation:isolate;overflow:hidden;
+  height:calc(100dvh - 65px);min-height:520px;background:#0e0e10;color:var(--ink)}
+.hh.light{--ink:#17171a;--mute:#4a4a52;--line:rgba(0,0,0,.4);--scrim:233,229,220;background:#e9e5dc}
+.hh-banner{position:absolute;inset:0;background:center 25%/cover no-repeat;opacity:0;transition:opacity .9s ease;filter:brightness(1.35) saturate(1.1)}
+.hh-banner.on{opacity:1}
+.hh.light .hh-banner{filter:none}
+.hh-scrim{position:absolute;inset:0;background:
+  linear-gradient(180deg,rgba(var(--scrim),.95) 0%,rgba(var(--scrim),0) 14%),
+  linear-gradient(90deg,rgba(var(--scrim),.85) 0%,rgba(var(--scrim),.4) 28%,rgba(var(--scrim),0) 55%),
+  linear-gradient(0deg,rgba(var(--scrim),.9) 0%,rgba(var(--scrim),.35) 30%,rgba(var(--scrim),0) 60%)}
+
+/* podium: the player's grey, with a silver strip open on the right */
+.hh-podium,.hh-ring{position:absolute;border-radius:50%;pointer-events:none;transition:all .65s ease}
+.hh-podium{background:radial-gradient(ellipse 70% 90% at 50% 30%,#55575d 0%,#303136 45%,#151518 100%);
+  box-shadow:inset 0 0 0 2px #8e9096,inset 0 3px 2px rgba(255,255,255,.25),0 4px 0 #3a3b40,0 10px 0 #17171a,0 24px 40px rgba(0,0,0,.6)}
+.hh-ring{border:4px solid #c9ccd2;border-right-color:transparent;box-shadow:0 0 6px rgba(255,255,255,.18),inset 0 1px 1px rgba(255,255,255,.7)}
+.hh.busy .hh-podium,.hh.busy .hh-ring{opacity:0}
+
+.hh-case{position:absolute;border:0;padding:0;border-radius:4px;background:center/cover;cursor:pointer;color:#fff;text-align:left;overflow:hidden;
+  outline:3px solid var(--edge);outline-offset:-3px;box-shadow:-9px 0 0 -1px #17171a,0 22px 40px rgba(0,0,0,.65);
+  transition:left .65s ease,top .65s ease,width .65s ease,height .65s ease,transform .65s ease,filter .2s,opacity .35s}
+.hh-case span{position:absolute;left:0;right:0;bottom:0;padding:8px 10px;background:rgba(10,10,12,.8);font-weight:700;font-size:14px;line-height:1.2}
+.hh-case:hover{filter:brightness(1.15)}
+.hh-case:focus-visible{filter:brightness(1.15);outline:2px solid #ff5c55;outline-offset:3px}
+.hh.busy .hh-case{pointer-events:none;filter:brightness(.45);opacity:0;transition-delay:0s,0s,0s,0s,0s,0s,.45s}
+
+.hh-fx{position:absolute;z-index:45;perspective:1400px}
+.hh-tilt{position:absolute;inset:0;transform-style:preserve-3d;transform:rotateY(var(--ry,0deg)) rotateX(var(--rx,0deg));transition:transform .12s linear}
+.hh-flip{position:absolute;inset:0;width:100%;transform-style:preserve-3d;transition:transform .9s cubic-bezier(.3,.7,.2,1);cursor:pointer;border:0;padding:0;background:none;color:#fff;font:inherit;text-align:left}
+.hh-flip.back{transform:rotateY(180deg)}
+.hh-face{position:absolute;inset:0;display:block;border-radius:10px;overflow:hidden;backface-visibility:hidden;background:var(--edge);box-shadow:0 30px 55px rgba(0,0,0,.65)}
+.hh-inner{position:absolute;inset:7px;display:block;border-radius:5px;overflow:hidden;background:#151518 center/cover}
+.hh-foil{position:absolute;inset:0;mix-blend-mode:overlay;opacity:var(--shine,0);transition:opacity .3s;
+  background:linear-gradient(115deg,transparent 30%,rgba(255,90,80,.9) 42%,rgba(255,225,130,.9) 50%,rgba(130,225,255,.9) 58%,transparent 70%);background-size:260% 260%;background-position:var(--gx,50%) var(--gy,50%)}
+.hh-plate{position:absolute;left:0;right:0;bottom:0;display:flex;background:rgba(10,10,12,.86);border-top:3px solid var(--edge)}
+.hh-plate>span{flex:1;min-width:0;padding:11px 2px;text-align:center;font-size:clamp(8px,.7vw,10px);letter-spacing:.04em;text-transform:uppercase;color:#a8a8ae}
+.hh-plate b{display:block;font-size:18px;letter-spacing:0;text-transform:none;color:#fff}
+.hh-badge{position:absolute;top:10px;left:10px;padding:4px 10px;border-radius:3px;background:var(--edge);color:#111;font-size:11px;font-weight:800;letter-spacing:.12em;text-transform:uppercase}
+.hh-rear{transform:rotateY(180deg)}
+.hh-rear .hh-inner{padding:22px;display:flex;flex-direction:column;gap:14px;font-size:13px;line-height:1.45;color:#c9c9cf}
+.hh-rear .hh-name{color:#fff;font-size:19px;font-weight:700;line-height:1.15}
+.hh-rear small{display:block;font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:#85858d;margin-bottom:3px}
+.hh-note{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.hh-two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.hh-meter{display:block;margin-top:6px;height:6px;background:#2b2b30}
+.hh-meter i{display:block;height:100%;background:var(--edge)}
+
+.hh-gl{position:absolute;inset:0;width:100%;height:100%;z-index:50;pointer-events:none}
+.hh-info{position:absolute;left:48px;bottom:56px;max-width:min(480px,28vw);z-index:60}
+
+/* "Game details": only the turning card is left, then its writing fades as it fills the screen */
+.hh.opening{pointer-events:none}
+.hh.opening .hh-case,.hh.opening .hh-podium,.hh.opening .hh-ring,.hh.opening .hh-gl,.hh.opening .hh-info{opacity:0;transition:opacity .35s ease}
+.hh.opening .hh-fx{z-index:70;animation:none}
+.hh.opening .hh-rear .hh-inner>*{opacity:0;transition:opacity .3s ease .45s}
+
+/* narrow windows (browser only, the desktop app is at least 1024 wide): card and buttons, no player */
+.hh.compact .hh-case,.hh.compact .hh-podium,.hh.compact .hh-ring,.hh.compact .hh-gl{display:none}
+.hh.compact .hh-info{left:20px;bottom:88px;max-width:92vw}
+
+@media (prefers-reduced-motion:no-preference){
+  .hh-fx{animation:hh-bob 3.2s ease-in-out infinite}
+  .hh-case{animation:hh-bob 3.6s ease-in-out infinite}
+  .hh-case:nth-of-type(2n){animation-delay:-1.2s}
+  .hh-case:nth-of-type(3n){animation-delay:-2.3s}
+}
+@media (prefers-reduced-motion:reduce){.hh *{transition:none!important}}
+@keyframes hh-bob{50%{translate:0 -9px}}
+
+/* while the library is on its way: the shape of the cards and the title */
+.hh-skel{position:absolute;inset:0;z-index:60}
+.hh-skel-row{position:absolute;left:0;right:0;top:12%;display:flex;justify-content:center;align-items:center;gap:20px}
+.hh-skel-case{flex:none;aspect-ratio:3/4;width:min(210px,15vw);border-radius:10px}
+.hh-skel-case.main{width:min(300px,22vw)}
+.hh-skel-info{position:absolute;left:48px;bottom:56px;width:min(360px,28vw)}
+@media (max-width:900px){.hh-skel-case.side{display:none}.hh-skel-case.main{width:56vw}.hh-skel-info{left:20px;bottom:88px;width:70vw}}

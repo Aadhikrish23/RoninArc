@@ -76,7 +76,7 @@ export default function Settings() {
 
   return (
     <Screen>
-      <PageHeader title="Settings" subtitle="Your account, this phone's link to your PC, and this copy of RoninArc." />
+      <PageHeader title="Settings" />
 
       <SettingsSection title="Account">
         <SettingsPanel>
@@ -89,12 +89,11 @@ export default function Settings() {
         </SettingsPanel>
       </SettingsSection>
 
-      <SettingsSection title="RoninArc Cloud" description="This phone and RoninArc on your PC share one library. Each keeps working offline and catches up when it's online.">
+      <SettingsSection title="RoninArc Cloud">
         <SettingsPanel>
           <SettingsRow
             label={`Syncing as ${user?.email ?? name}`}
             status={<StatusDot tone="ok">On</StatusDot>}
-            detail="Sign in with this email on your PC and your library is there."
           />
         </SettingsPanel>
       </SettingsSection>

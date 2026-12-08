@@ -153,9 +153,8 @@ test.describe("AI chat API (/ai/chat)", () => {
       const { status, body } = await chat(api, "What should I play next?");
       expect(status).toBe(200);
       expect(body.success, body.message).toBe(true);
-      expect(body.message).toContain("From your backlog, I'd play next:\n- **Celeste**");
-      expect(body.message).toContain("Similar to Hollow Knight, which you rated 9/10");
-      expect(body.message).toContain("New to discover:");
+      expect(body.message).toContain("From your library, I'd play next:\n- **Celeste**");
+      expect(body.message).toContain("same series as Hollow Knight");
     });
 
     test("'recommend something like <game>' focuses on that game's genres @positive", async ({ api }) => {
@@ -379,7 +378,7 @@ test.describe("AI chat API: everyday requests", () => {
 
     const backlog = await chat(api, "what's in my backlog?");
     expect(backlog.body.success).toBe(true);
-    expect(backlog.body.message).toBe("You have 2 games in your backlog:\n\n**Playing** (1)\n- Fallout Shelter\n\n**Planned** (1)\n- Celeste");
+    expect(backlog.body.message).toBe("You have 1 game in your backlog:\n\n**Planned** (1)\n- Celeste");
 
     const counts = await chat(api, "how many games do i have and how many have i finished?");
     expect(counts.body.message).toContain("You have 3 games: 1 playing, 1 plan to play, 1 completed.");

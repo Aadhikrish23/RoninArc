@@ -1,3 +1,4 @@
+import { GameGridSkeleton } from "../../../shared/components/Skeletons";
 import { canLaunchGames } from "../../../shared/utils/runtime";
 import {
   Box,
@@ -5,8 +6,6 @@ import {
   Heading,
   Flex,
   Button,
-  Spinner,
-  Text,
   VStack,
   HStack,
 } from "@chakra-ui/react";
@@ -64,7 +63,6 @@ function LibraryPage() {
   const bg = useColorModeValue("gray.50", "gray.900");
 
   const toast = useToast();
-
 
 
   const { refreshInstallations } = useProvider("steam");
@@ -265,10 +263,7 @@ function LibraryPage() {
             </Flex>
 
             {loading ? (
-              <Box w="100%" py={20} textAlign="center" color="gray.500">
-                <Spinner size="xl" thickness="4px" speed="0.6s" />
-                <Text mt={4}>Loading your library...</Text>
-              </Box>
+              <GameGridSkeleton />
             ) : error ? (
               <LoadError title="Couldn't load your library" message={error} onRetry={fetchLibrary} />
             ) : games.length === 0 ? (
@@ -282,9 +277,6 @@ function LibraryPage() {
               >
                 <VStack spacing={4}>
                   <Heading size="md">Your library is empty</Heading>
-                  <Text color="gray.500" maxW="520px">
-                    Search for a game in the top bar and click Add, or connect Steam or Epic Games to import everything you own.
-                  </Text>
                   <Button
                     colorScheme="purple"
                     onClick={() => navigate("/settings")}

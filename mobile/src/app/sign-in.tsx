@@ -34,11 +34,11 @@ export default function SignIn() {
       title="Welcome back, Ronin"
       footer={
         <View style={{ flexDirection: "row", justifyContent: "center", alignItems: "center", gap: space.xs }}>
-          <T size="sm" style={{ color: "#A0AEC0" }}>
+          <T size="sm" style={{ color: "#BCB8AF" }}>
             {"Don't have an account?"}
           </T>
           <Pressable accessibilityRole="link" accessibilityLabel="Sign up" onPress={() => router.push("/sign-up")} hitSlop={8}>
-            <T size="sm" weight="600" style={{ color: "#B794F4" }}>
+            <T size="sm" weight="600" style={{ color: "#F1706C" }}>
               Sign up
             </T>
           </Pressable>
@@ -48,7 +48,7 @@ export default function SignIn() {
       <Field label="Email" placeholder="you@example.com" value={email} onChangeText={setEmail} autoCapitalize="none" autoCorrect={false} autoComplete="email" textContentType="emailAddress" keyboardType="email-address" returnKeyType="next" onSubmitEditing={() => passwordRef.current?.focus()} />
       <Field ref={passwordRef} label="Password" placeholder="Enter your password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="current-password" textContentType="password" returnKeyType="go" onSubmitEditing={submit} />
       <Pressable accessibilityRole="link" accessibilityLabel="Forgot password?" onPress={() => router.push("/forgot-password")} hitSlop={8} style={{ alignSelf: "flex-end", marginTop: -space.sm }}>
-        <T size="sm" style={{ color: "#B794F4" }}>
+        <T size="sm" style={{ color: "#F1706C" }}>
           Forgot password?
         </T>
       </Pressable>

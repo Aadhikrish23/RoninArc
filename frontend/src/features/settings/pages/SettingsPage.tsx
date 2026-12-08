@@ -2,7 +2,6 @@ import {
   Box,
   Grid,
   Heading,
-  Text,
   useColorModeValue,
   useDisclosure,
 } from "@chakra-ui/react";
@@ -27,7 +26,6 @@ import SteamProviderCard from "../../providers/steam/components/SteamProviderCar
 
 export default function SettingsPage() {
   const bg = useColorModeValue("gray.50", "gray.900");
-  const mutedText = useColorModeValue("gray.600", "gray.400");
   const navigate = useNavigate();
   const { logout, user } = useAuth();
 
@@ -50,9 +48,6 @@ export default function SettingsPage() {
       <Box maxW="1080px" mx="auto" px={6} pt={8} pb={24}>
         <Box mb={7}>
           <Heading size="lg">Settings</Heading>
-          <Text mt={1.5} fontSize="sm" color={mutedText}>
-            Your account, where your games come from, and this copy of RoninArc.
-          </Text>
         </Box>
 
         {/* Cards in two columns; game sources spans both. About is the footer. */}
@@ -61,7 +56,7 @@ export default function SettingsPage() {
           <AppearanceSection />
 
           <Box gridColumn={{ lg: "1 / -1" }}>
-            <ProviderSection title="Game sources" description="Import the games you own. Resync to pick up new purchases.">
+            <ProviderSection title="Game sources">
               <SteamProviderCard />
               <EpicProviderCard />
             </ProviderSection>

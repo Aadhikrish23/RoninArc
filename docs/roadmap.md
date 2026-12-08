@@ -1,6 +1,6 @@
 # RoninArc roadmap
 
-Current release: **1.0.9**, on [GitHub releases](https://github.com/Aadhikrish23/RoninArc/releases).
+Current release: **2.0.0**, on [GitHub releases](https://github.com/Aadhikrish23/RoninArc/releases).
 
 ## Done
 
@@ -91,6 +91,20 @@ Current release: **1.0.9**, on [GitHub releases](https://github.com/Aadhikrish23
 - **The AI fallback chain had been dead since 2026-11-18**, when NVIDIA retired both fallback models. The client now logs every model failure in production too, drops a retired model (HTTP 404/410) until restart, and still reports a clear error if none are left.
 - "Read me my notes" is always a library lookup, whichever step the model plans.
 - **`backend/scripts/ai-model-eval.cjs`** replays a real prompt from an app log with 24 varied messages and scores each model, so model changes are judged before they ship (the test suite uses a stand-in model and cannot).
+
+### Done in 2.0.0 (2026-12-08)
+
+- Home shows only games installed on this PC, laid out to suit how many there are.
+- "Backlog" means Plan to Play, Paused, or Playing untouched for 30 days; never games with no status.
+- Suggestions only for games linked to what you play (series, studio, style), each with the reason; the mood search box is gone.
+- **Home page UI redesigned:** your games are collector cards (rank by time played, flip for details) over a podium, with a disc player below. It replaces the turntable.
+- **Resume** opens the card as a game case, loads the disc into the player and then starts the game; closing the game puts it back; while it runs the button says **Playing**. A click skips the animation.
+- **Game details** turns the card over and grows it into the game's page.
+- **Log in and sign up redrawn:** an illustrated ronin beside the form; the two pages swap sides with a slide.
+- **Skeletons** replace the loading spinners and text on every page.
+- **Dashboard playtime** can be browsed week by week; clicking a day lists what was played and for how long.
+- **Fixed:** the top-bar search results scroll instead of being cut off at the bottom of the window.
+- **Fixed:** something deleted during a sync (such as an undone "Not interested") no longer comes back.
 
 ### Done in 1.0.9 (2026-12-06)
 

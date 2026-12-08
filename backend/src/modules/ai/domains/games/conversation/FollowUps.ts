@@ -33,7 +33,7 @@ export function resolveOrdinals(message: string, last?: Exchange): string {
   return title ? message.replace(match[0], title) : message;
 }
 
-const WAS_RECOMMENDATION = /New to discover:|From your backlog, I'd play next|I don't have any recommendations matching/;
+const WAS_RECOMMENDATION = /New to discover:|From your library, I'd play next|I don't have any recommendations matching/;
 const REFINEMENT =
   /\b(shorter|short|longer|long|hours?|hrs?|h\b|rogue-?(like|lite)s?|metroidvania|souls-?like|co-?op|cozy|cosy|chill|story|open[- ]world|horror|turn[- ]based|jrpg|cheaper|instead|other|different|else|nah|nope|massive|huge|too (long|big|short)|something)\b/i;
 

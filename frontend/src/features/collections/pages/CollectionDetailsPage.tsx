@@ -1,9 +1,9 @@
+import { CollectionSkeleton } from "../../../shared/components/Skeletons";
 import Crumbs from "../../../shared/components/Crumbs";
 import {
   Box,
   Button,
   HStack,
-  Spinner,
   Text,
   Select,
   useToast,
@@ -50,13 +50,7 @@ export default function CollectionDetailsPage() {
   const [filter, setFilter] = useState("all");
   const [editOpen, setEditOpen] = useState(false);
 
-  if (loading) {
-    return (
-      <Box textAlign="center" py={20}>
-        <Spinner size="xl" />
-      </Box>
-    );
-  }
+  if (loading) return <CollectionSkeleton />;
 
   if (error || !collection) {
     return <Text>Collection not found.</Text>;

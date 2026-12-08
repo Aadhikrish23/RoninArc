@@ -54,10 +54,6 @@ export default function FirstLaunchModal() {
             <Text>Connect your game library accounts to get started.</Text>
 
             <Text fontSize="sm" color="gray.500">
-              RoninArc supports automatic library syncing from major gaming platforms.
-            </Text>
-
-            <Text fontSize="sm" color="gray.500">
               Epic Games: available now
             </Text>
 

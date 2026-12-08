@@ -1,4 +1,5 @@
 import { test, expect } from "../../fixtures/test";
+import { ageGame } from "../../helpers/db";
 import { Api, MISSING_ID, json, registerUser } from "../../helpers/api";
 import { CATALOG, byName } from "../../fixtures/catalog.mjs";
 import { API_URL } from "../../env";
@@ -105,8 +106,8 @@ test.describe("Dashboard API (/dashboard/overview)", () => {
     expect(Data.continuePlaying[0].game.imageURL).toBe((hades as any).imageURL);
     expect(Data.playtime.sessionsLast7Days).toBe(1);
 
-    // Backlog = Plan to Play + Playing + Paused. Completed, Dropped and no-status games aren't in it.
-    expect(Data.backlog.size).toBe(3);
+    // Backlog = Plan to Play + Paused + Playing left alone. Hades is being played, so it isn't in it.
+    expect(Data.backlog.size).toBe(2);
     expect(Data.backlog.byStatus).toMatchObject({ playing: 1, completed: 1, dropped: 1, plan: 2, none: 1 });
     expect(Data.backlog.unsortedCount).toBe(1);
     expect(Data.backlog.completedThisYear).toBe(1);
@@ -116,6 +117,13 @@ test.describe("Dashboard API (/dashboard/overview)", () => {
 
     expect(Data.recentActivity.length).toBeLessThanOrEqual(10);
     expect(Data.recentActivity[0]).toMatchObject({ type: "GAME_ADDED", game: { title: "Stardew Valley" } });
+  });
+
+  test("a game left on Playing for over a month is backlog again @positive", async ({ api }) => {
+    const hades = await api.addGame(byName("Hades"), { progressStatus: "playing" });
+    expect((await json(await api.get("/dashboard/overview"))).Data.backlog.size).toBe(0);
+    await ageGame(hades._id, 40);
+    expect((await json(await api.get("/dashboard/overview"))).Data.backlog.size).toBe(1);
   });
 
   test("only shows the caller's own data @negative", async ({ api, request }) => {

@@ -101,15 +101,9 @@ export default function AIChatPanel({ onClose }: AIChatPanelProps): JSX.Element 
         <Box w="full" flex="1">
           {messages.length === 0 ? (
             <Flex direction="column" justify="center" minH="full" py={8}>
-              <Text fontSize="11px" fontWeight={800} letterSpacing="0.16em" textTransform="uppercase" color="ink.mute">
-                Your library, by command
-              </Text>
-              <Heading size="lg" mt={2} mb={3} lineHeight={1.05} letterSpacing="-0.02em">
+              <Heading size="lg" mb={6} lineHeight={1.05} letterSpacing="-0.02em">
                 What's the move?
               </Heading>
-              <Text color="ink.mute" fontSize="sm" mb={6}>
-                Add games, change a status, rate, take a note, build a collection, or ask what to play next.
-              </Text>
               <Box borderTopWidth="1px" borderColor="line">
                 {[...QUESTION_PROMPTS.map((p) => ({ p, send: true })), ...actionPrompts.map((p) => ({ p, send: false }))].map(({ p, send }) => (
                   <Flex

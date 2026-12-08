@@ -27,8 +27,9 @@ interface LaunchContextValue {
   /**
    * The Launch button: starts the game straight away when its saved path works. The dialog only
    * appears when there is no path yet, or the saved one no longer starts the game.
+   * Resolves true when the game is running.
    */
-  launchGame: (game: Game) => Promise<void>;
+  launchGame: (game: Game) => Promise<boolean>;
   /** Opens the launch dialog to change a game's path (no-op outside the desktop app). */
   openLaunchModal: (game: Game, notice?: string) => void;
   /** Launches a library game by id (the assistant): same rules as the Launch button. */
@@ -115,27 +116,28 @@ export function LaunchProvider({ children }: { children: ReactNode }) {
 
   const launchGame = useCallback(
     async (shown: Game) => {
-      if (!canLaunchGames()) return;
+      if (!canLaunchGames()) return false;
       // The page's copy of the game can be stale (a path saved in the dialog isn't in it): ask the server.
       const target = await libraryApi.getGameById(shown._id).catch(() => shown);
       if (runningRef.current.has(target._id)) {
         toast({ title: "That game is already running", status: "info" });
-        return;
+        return true;
       }
       const resolved = resolveLaunch(target);
       // First time: nothing saved yet, so ask once. The chosen path is saved for good.
       if (!resolved.path) {
         openLaunchModal(target);
-        return;
+        return false;
       }
       // A saved path whose file is gone (moved, uninstalled): say so instead of failing silently.
       const exists = window.electronAPI?.pathExists ? await window.electronAPI.pathExists(resolved.path).catch(() => true) : true;
       if (!exists) {
         openLaunchModal(target, PATH_CHANGED);
-        return;
+        return false;
       }
       try {
         await startLaunch(target, resolved.path);
+        return true;
       } catch (err) {
         if (err instanceof LaunchFailed) {
           openLaunchModal(target, PATH_CHANGED);
@@ -143,6 +145,7 @@ export function LaunchProvider({ children }: { children: ReactNode }) {
           console.error(err);
           toast({ title: "Failed to launch game", status: "error" });
         }
+        return false;
       }
     },
     [openLaunchModal, startLaunch, toast],

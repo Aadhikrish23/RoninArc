@@ -18,6 +18,10 @@ export interface LibrarySignalGame {
   imageURL?: string;
   /** Hours to finish, when known. */
   avgHours?: number;
+  series?: string[];
+  developers?: string[];
+  /** "Playing", but left alone for a month. */
+  stale?: boolean;
 }
 
 export interface DiscoverCandidate {
@@ -33,6 +37,8 @@ export interface DiscoverCandidate {
   tags?: string[];
   /** The game database lists this as similar to the game asked about. */
   similar?: boolean;
+  series?: string[];
+  developers?: string[];
 }
 
 /** "short" keeps games under ~20h (or the user's own limit), "long" keeps games over ~25h; unknown lengths stay. */
@@ -46,8 +52,6 @@ export interface GenreAffinity {
 export interface TasteProfile {
   genres: GenreAffinity[];
   signalCount: number;
-  /** Games the user likes, used to explain a pick by its closest match ("Similar to X, which you rated 9/10"). */
-  liked: { title: string; tags: string[]; weight: number; why: string }[];
 }
 
 export interface Recommendation {
@@ -72,7 +76,7 @@ const STATUS_WEIGHT: Record<ProgressStatus, number> = {
   dropped: -0.7,
 };
 
-const BACKLOG_STATUSES: ProgressStatus[] = ["playing", "paused", "plan", "none"];
+const OPEN_STATUSES: ProgressStatus[] = ["playing", "paused", "plan", "none"];
 
 const norm = (s: string) => s.trim().toLowerCase();
 
@@ -96,25 +100,14 @@ function isSignal(game: LibrarySignalGame): boolean {
   );
 }
 
-/** Completes "Similar to X, which …". */
-function anchorReason(game: LibrarySignalGame): string {
-  if (game.rating !== null && game.rating !== undefined) return `you rated ${game.rating}/10`;
-  if (game.progressStatus === "completed") return "you finished";
-  if (game.progressStatus === "playing") return "you're playing";
-  const hours = Math.round((game.playMinutes / 60) * 10) / 10;
-  return `you've played for ${hours}h`;
-}
-
 export function buildTasteProfile(library: LibrarySignalGame[]): TasteProfile {
   const totals = new Map<string, { label: string; sum: number }>();
-  const liked: TasteProfile["liked"] = [];
   let signalCount = 0;
 
   for (const game of library) {
     if (!isSignal(game)) continue;
     signalCount += 1;
     const weight = gameWeight(game);
-    if (weight > 0) liked.push({ title: game.title, tags: game.tags || [], weight, why: anchorReason(game) });
     for (const tag of game.tags || []) {
       const key = norm(tag);
       const entry = totals.get(key) ?? { label: tag, sum: 0 };
@@ -128,8 +121,7 @@ export function buildTasteProfile(library: LibrarySignalGame[]): TasteProfile {
     .map((t) => ({ genre: t.label, affinity: maxAbs > 0 ? Math.round((t.sum / maxAbs) * 100) / 100 : 0 }))
     .sort((a, b) => b.affinity - a.affinity || a.genre.localeCompare(b.genre));
 
-  liked.sort((a, b) => b.weight - a.weight);
-  return { genres, signalCount, liked };
+  return { genres, signalCount };
 }
 
 /** Genres the user clearly likes, strongest first. */
@@ -159,17 +151,11 @@ export function focusGenres(query: string | undefined, library: LibrarySignalGam
   return Array.from(focus.values());
 }
 
-function tasteMatch(genres: string[], profile: TasteProfile): { score: number; top?: string } {
+function tasteMatch(genres: string[], profile: TasteProfile): { score: number } {
   if (profile.signalCount === 0 || genres.length === 0) return { score: 0.5 };
   const byKey = new Map(profile.genres.map((g) => [norm(g.genre), g.affinity]));
-  let sum = 0;
-  let top: { genre: string; affinity: number } | undefined;
-  for (const genre of genres) {
-    const affinity = byKey.get(norm(genre)) ?? 0;
-    sum += affinity;
-    if (affinity > 0 && (!top || affinity > top.affinity)) top = { genre, affinity };
-  }
-  return { score: (sum / genres.length + 1) / 2, top: top?.genre };
+  const sum = genres.reduce((total, genre) => total + (byKey.get(norm(genre)) ?? 0), 0);
+  return { score: (sum / genres.length + 1) / 2 };
 }
 
 function quality(rating?: number, criticScore?: number | null): number {
@@ -178,83 +164,74 @@ function quality(rating?: number, criticScore?: number | null): number {
   return 0.5;
 }
 
-function qualityReason(rating?: number, criticScore?: number | null): string | null {
-  if (criticScore && criticScore >= 85) return `Critically acclaimed (critics ${criticScore}/100)`;
-  if (rating && rating >= 4.2) return `Highly rated by players (${(rating * 2).toFixed(1)}/10)`;
-  return null;
-}
-
 /** Genres nearly every game has; sharing only these says little about how two games play. */
 const BROAD_GENRES = new Set(["action", "adventure", "rpg", "indie", "casual"]);
 
-/** Reasons that describe the game itself (status, length) and are fine on every card. */
-const FACT_REASON = /^(You're in the middle of it|On pause|Shorter|Short:|Long:)/;
-
-/** "Critically acclaimed (critics 93/100)" and "(critics 91/100)" are the same kind of reason. */
-const reasonKind = (reason: string) => reason.replace(/\(.*?\)/g, "").replace(/\d+(\.\d+)?/g, "").replace(/, which .*$/, "").trim();
+/** Play styles specific enough to link two games. */
+const LINK_STYLES: Record<string, string> = {
+  "souls-like": "Souls-like",
+  roguelite: "Roguelite",
+  roguelike: "Roguelike",
+  metroidvania: "Metroidvania",
+  deckbuilding: "Deckbuilder",
+  jrpg: "JRPG",
+  farming: "Farming",
+};
 
 /**
- * Every card saying "Matches your taste for Action" or "Critically acclaimed" reads like a
- * template: each kind of reason appears on at most two cards in a list. A card left with
- * nothing says what the game is instead (genres and year), which is at least specific.
+ * The games the user really plays: the only grounds for suggesting something on its own.
+ * Best-liked first.
  */
-export function diversifyReasons<T extends { reasons: string[]; genres: string[]; released?: string | null; source: string }>(recs: T[]): T[] {
-  const seen = new Map<string, number>();
-  return recs.map((rec) => {
-    const kept = rec.reasons.filter((reason) => {
-      if (FACT_REASON.test(reason)) return true;
-      const kind = reasonKind(reason);
-      const count = seen.get(kind) ?? 0;
-      seen.set(kind, count + 1);
-      return count < 2;
-    });
-    if (kept.length > 0) return { ...rec, reasons: kept };
-    // Every reason was a repeat: keep the card's own first one. A repeated real reason beats
-    // filler ("Released in 2015" read as filler; the genre chips already say what the game is).
-    if (rec.reasons.length > 0) return { ...rec, reasons: [rec.reasons[0]] };
-    return { ...rec, reasons: [rec.source === "library" ? "Waiting in your backlog" : "Popular with players right now"] };
-  });
+export function playedGames(library: LibrarySignalGame[]): LibrarySignalGame[] {
+  return library
+    .filter(
+      (g) =>
+        g.progressStatus !== "dropped" &&
+        !(typeof g.rating === "number" && g.rating <= 5) &&
+        (g.progressStatus === "playing" || g.progressStatus === "completed" || g.playMinutes >= 30 || (g.rating ?? 0) >= 7),
+    )
+    .sort((a, b) => gameWeight(b) - gameWeight(a) || a.title.localeCompare(b.title));
 }
 
-/**
- * Explains a pick by the liked game it has most in common with, so each pick
- * gets its own reason instead of every card citing the same favourite.
- */
-function tasteReason(
-  genres: string[],
-  top: string | undefined,
-  profile: TasteProfile,
-  selfTitle: string,
-  used: Map<string, number> = new Map(),
-): string | null {
-  const own = new Set(genres.map(norm));
-  let best: TasteProfile["liked"][number] | undefined;
-  let bestScore = 0;
-  for (const game of profile.liked) {
-    if (norm(game.title) === norm(selfTitle)) continue;
-    const shared = game.tags.filter((t) => own.has(norm(t))).length;
-    // One broad genre in common ("Action") doesn't make GTA "similar to Hollow Knight".
-    if (shared < 2) continue;
-    // Overlap relative to both games' genres, nudged by how much the user likes it,
-    // and spread out so one favourite doesn't explain every pick.
-    const union = new Set([...own, ...game.tags.map(norm)]).size;
-    // Half the genres in common isn't "similar" (The Witcher 3 "similar to Dead Cells").
-    if (shared / union < 0.6) continue;
-    // Only broad genres in common isn't "similar" either: Sekiro and Breath of the Wild came back
-    // "Similar to The Witcher 3" for sharing Action, Adventure and RPG.
-    if (!game.tags.some((t) => own.has(norm(t)) && !BROAD_GENRES.has(norm(t)))) continue;
-    const score = (shared / union) * (0.6 + Math.min(game.weight, 2) * 0.2) / (1 + (used.get(game.title) ?? 0) * 0.6);
-    if (score > bestScore) {
-      best = game;
-      bestScore = score;
+export interface Link {
+  anchor: string;
+  /** 3 same series, 2 same studio, 1 same play style. */
+  strength: number;
+  reason: string;
+}
+
+function sameTitleSeries(a: string, b: string): boolean {
+  const x = seriesOf(a);
+  const y = seriesOf(b);
+  if (!x || !y) return false;
+  if (x === y) return true;
+  const [short, long] = x.length < y.length ? [x, y] : [y, x];
+  // "God of War Ragnarok" follows "God of War"; one shared word isn't a series.
+  return short.split(" ").length >= 2 && long.startsWith(`${short} `);
+}
+
+/** How a game connects to one the user plays: same series, then same studio, then same style. */
+export function linkFor(
+  game: { title: string; series?: string[]; developers?: string[]; styles?: string[] },
+  played: LibrarySignalGame[],
+): Link | undefined {
+  const shared = (a: string[] = [], b: string[] = []) => a.find((x) => b.some((y) => norm(x) === norm(y)));
+  let best: Link | undefined;
+  for (const anchor of played) {
+    if (norm(anchor.title) === norm(game.title)) continue;
+    const studio = shared(game.developers, anchor.developers);
+    const style = Object.keys(LINK_STYLES).find((s) => game.styles?.includes(s) && anchor.styles?.includes(s));
+    let link: Link | undefined;
+    if (shared(game.series, anchor.series) || sameTitleSeries(game.title, anchor.title)) {
+      link = { anchor: anchor.title, strength: 3, reason: `Same series as ${anchor.title}` };
+    } else if (studio) {
+      link = { anchor: anchor.title, strength: 2, reason: `From ${studio}, like ${anchor.title}` };
+    } else if (style) {
+      link = { anchor: anchor.title, strength: 1, reason: `${LINK_STYLES[style]}, like ${anchor.title}` };
     }
+    if (link && (!best || link.strength > best.strength)) best = link;
   }
-  if (best) {
-    used.set(best.title, (used.get(best.title) ?? 0) + 1);
-    return `Similar to ${best.title}, which ${best.why}`;
-  }
-  // "Matches your taste for Indie" on every other card says nothing: only specific genres count.
-  return top && !BROAD_GENRES.has(norm(top)) ? `Matches your taste for ${top}` : null;
+  return best;
 }
 
 /** "like Hades": rank and explain by the named game. */
@@ -311,20 +288,36 @@ function finalScore(taste: number, qual: number, boost: number, personalized: bo
   return Math.max(0, Math.min(100, Math.round(raw * 100)));
 }
 
+/** "Platformer, as you asked": why a pick answers a request. */
+const askedReason = (genres: string[], focus: string[]) => {
+  const hit = genres.find((g) => focus.some((f) => norm(f) === norm(g)));
+  return hit ? `${hit}, as you asked` : null;
+};
+
 export function rankBacklog(
   library: LibrarySignalGame[],
   profile: TasteProfile,
-  options: { limit: number; focus?: string[]; length?: LengthPreference; like?: LikeGame; session?: boolean },
+  options: {
+    limit: number;
+    focus?: string[];
+    length?: LengthPreference;
+    like?: LikeGame;
+    session?: boolean;
+    /** The user asked for something in particular, so matching that is reason enough. */
+    hinted?: boolean;
+    /** From the whole library, even when `library` is a filtered part of it. */
+    played?: LibrarySignalGame[];
+  },
 ): Recommendation[] {
   const personalized = profile.signalCount > 0;
   const focus = options.focus ?? [];
-  const used = new Map<string, number>();
+  const played = options.played ?? playedGames(library);
 
-  const ranked = library
+  return library
     .filter((g) => !options.like || norm(g.title) !== norm(options.like.title))
     .filter(
       (g) =>
-        BACKLOG_STATUSES.includes(g.progressStatus) &&
+        OPEN_STATUSES.includes(g.progressStatus) &&
         // A rated game is a verdict -- unless you're still playing it.
         (g.progressStatus === "playing" || g.rating === null || g.rating === undefined) &&
         overlapsFocus(g.tags || [], focus) &&
@@ -332,18 +325,31 @@ export function rankBacklog(
     )
     .map((game) => {
       const match = tasteMatch(game.tags || [], profile);
+      const link = linkFor(game, played);
+      const status =
+        game.progressStatus === "playing"
+          ? game.stale
+            ? "You started it and haven't been back for a month"
+            : "You're in the middle of it"
+          : game.progressStatus === "paused"
+            ? "On pause, whenever you want to go back"
+            : game.progressStatus === "plan"
+              ? "You marked it Plan to Play"
+              : null;
       // Paused games get no push: "taking a break" means not right now.
       const boost =
-        (game.progressStatus === "playing" ? (options.session ? 0.6 : 0.15) : game.progressStatus === "plan" ? 0.05 : 0) +
+        (game.progressStatus === "playing" ? (options.session ? 0.8 : game.stale ? 0.15 : 0.5) : game.progressStatus === "plan" ? 0.05 : 0) +
+        (link ? link.strength * 0.1 : 0) +
         likeOverlap(game.tags || [], options.like) * 0.4;
       const reasons = [
-        game.progressStatus === "playing" ? "You're in the middle of it" : null,
-        game.progressStatus === "paused" ? "On pause, whenever you want to go back" : null,
-        likeReason(game.tags || [], options.like) ?? tasteReason(game.tags || [], match.top, profile, game.title, used),
+        status,
+        likeReason(game.tags || [], options.like),
+        link?.reason,
         lengthReason(game.avgHours, game.tags || [], options.length, options.like),
-        qualityReason(game.communityRating, game.criticScore),
+        askedReason(game.tags || [], focus),
       ].filter((r): r is string => !!r);
-      if (reasons.length === 0) reasons.push("Waiting in your backlog");
+      // A game with no status (a free claim, a fresh import) needs a real connection to show up.
+      if (reasons.length === 0 && options.hinted) reasons.push("Fits what you asked for");
 
       return {
         source: "library" as const,
@@ -357,11 +363,11 @@ export function rankBacklog(
         reasons,
       };
     })
+    .filter((rec) => rec.reasons.length > 0)
     .sort((a, b) => b.score - a.score || a.title.localeCompare(b.title))
     // The same game imported twice (two store entries) is still one suggestion.
     .filter((rec, index, all) => all.findIndex((other) => norm(other.title) === norm(rec.title)) === index)
     .slice(0, options.limit);
-  return diversifyReasons(ranked);
 }
 
 /** "Grand Theft Auto V" and "Grand Theft Auto: San Andreas" are both the series "grand theft auto". */
@@ -388,9 +394,11 @@ export function rankDiscover(
     tagLabel?: string;
     /** The style reason for this candidate, if it really has the style (else no style reason). */
     tagLabelFor?: (candidate: DiscoverCandidate) => string | undefined;
+    /** Nothing was asked for: only games connected to one the user plays. */
+    linkedOnly?: boolean;
   },
 ): Recommendation[] {
-  const used = new Map<string, number>();
+  const played = playedGames(library);
   const personalized = profile.signalCount > 0;
   const ownedIds = new Set(library.map((g) => g.igdbId).filter((id): id is number => typeof id === "number"));
   const ownedTitles = new Set(library.map((g) => norm(g.title)));
@@ -421,29 +429,50 @@ export function rankDiscover(
   const ranked = pool
     .map((c) => {
       const match = tasteMatch(c.genres, profile);
+      const link = linkFor({ title: c.name, series: c.series, developers: c.developers, styles: c.tags }, played);
       const reasons = [
-        c.similar && options.like ? `Similar to ${options.like.title}` : (likeReason(c.genres, options.like) ?? tasteReason(c.genres, match.top, profile, c.name, used)),
+        c.similar && options.like ? `Similar to ${options.like.title}` : likeReason(c.genres, options.like),
+        link?.reason,
         lengthReason(c.avgHours, c.genres, options.length, options.like),
         options.tagLabelFor ? options.tagLabelFor(c) ?? null : options.tagLabel ?? null,
-        qualityReason(c.rating, c.criticScore),
+        askedReason(c.genres, focus),
       ].filter((r): r is string => !!r);
-      if (reasons.length === 0) reasons.push(personalized ? "Something new to try" : "Popular with players right now");
+      if (reasons.length === 0 && !options.linkedOnly) reasons.push("Fits what you asked for");
+      const boost = likeOverlap(c.genres, options.like) * 0.4 + (c.similar ? 0.25 : 0) + (link ? link.strength * 0.2 : 0);
 
       return {
-        source: "igdb" as const,
-        igdbId: c.id,
-        title: c.name,
-        imageURL: c.imageURL,
-        genres: c.genres,
-        released: c.released,
-        score: finalScore(match.score, quality(c.rating, c.criticScore), likeOverlap(c.genres, options.like) * 0.4 + (c.similar ? 0.25 : 0), personalized),
-        reasons,
+        link,
+        rec: {
+          source: "igdb" as const,
+          igdbId: c.id,
+          title: c.name,
+          imageURL: c.imageURL,
+          genres: c.genres,
+          released: c.released,
+          score: finalScore(match.score, quality(c.rating, c.criticScore), boost, personalized),
+          reasons,
+        },
       };
     })
-    .sort((a, b) => b.score - a.score || a.title.localeCompare(b.title))
-    .filter(onePerSeries())
-    .slice(0, options.limit);
-  return diversifyReasons(ranked);
+    .filter((p) => !options.linkedOnly || !!p.link)
+    .sort(
+      (a, b) =>
+        (options.linkedOnly ? b.link!.strength - a.link!.strength : 0) || b.rec.score - a.rec.score || a.rec.title.localeCompare(b.rec.title),
+    );
+
+  const unique = onePerSeries();
+  const perAnchor = new Map<string, number>();
+  const picks = ranked.filter((p) => unique(p.rec));
+  if (!options.linkedOnly) return picks.map((p) => p.rec).slice(0, options.limit);
+  // One favourite shouldn't lead with a long run of its own links, but they still fill empty places.
+  const first: typeof picks = [];
+  const later: typeof picks = [];
+  for (const pick of picks) {
+    const used = perAnchor.get(pick.link!.anchor) ?? 0;
+    perAnchor.set(pick.link!.anchor, used + 1);
+    (used < 3 ? first : later).push(pick);
+  }
+  return [...first, ...later].map((p) => p.rec).slice(0, options.limit);
 }
 
 /** One pick per series: "Darksiders" and "Darksiders Warmastered Edition" aren't two suggestions. */

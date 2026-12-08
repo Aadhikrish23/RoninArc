@@ -30,7 +30,7 @@ export function AssistantButton({ bottom }: { bottom: number }) {
         borderRadius: 28,
         alignItems: "center",
         justifyContent: "center",
-        backgroundColor: pressed ? "#6B46C1" : "#805AD5",
+        backgroundColor: pressed ? "#C82A26" : "#E5322D",
         transform: [{ scale: pressed ? 0.95 : 1 }],
         // Chakra's "xl" shadow on the desktop button.
         boxShadow: "0 10px 15px -3px rgba(0,0,0,0.25), 0 4px 6px -2px rgba(0,0,0,0.12)",

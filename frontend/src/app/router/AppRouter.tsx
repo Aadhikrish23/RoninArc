@@ -1,3 +1,5 @@
+import AuthShell from "../../features/auth/components/AuthShell";
+import { PageSkeleton } from "../../shared/components/Skeletons";
 import { Navigate, Route, Routes } from "react-router-dom";
 import type { JSX } from "react";
 
@@ -23,9 +25,7 @@ import RecommendationsPage from "../../features/recommendations/pages/Recommenda
 function RequireAuth({ children }: { children: JSX.Element }) {
   const { isAuthenticated, isLoading } = useAuth();
 
-  if (isLoading) {
-    return null;
-  }
+  if (isLoading) return <PageSkeleton />;
 
   if (!isAuthenticated) {
     return <Navigate to="/login" replace />;
@@ -37,9 +37,10 @@ function RequireAuth({ children }: { children: JSX.Element }) {
 export default function AppRouter() {
   return (
     <Routes>
-      <Route path="/login" element={<Login />} />
-
-      <Route path="/signup" element={<Signup />} />
+      <Route element={<AuthShell />}>
+        <Route path="/login" element={<Login />} />
+        <Route path="/signup" element={<Signup />} />
+      </Route>
 
       <Route
         element={

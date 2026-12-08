@@ -3,6 +3,7 @@ import { Types } from "mongoose";
 import LibraryGame from "../library/LibraryGame";
 import PlaySession from "../playSession/PlaySessionModel";
 import Activity from "../activity/ActivityModel";
+import { isBacklog, lastTouched } from "../library/backlog";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const STATUSES = ["none", "plan", "playing", "paused", "completed", "dropped"] as const;
@@ -26,15 +27,17 @@ export interface DashboardOverview {
     /** Oldest first, always 7 entries ending today (local server date). */
     daily: { date: string; minutes: number }[];
     mostPlayed: { game: GameSummary; minutesPlayed: number }[];
+    /** Every day something was played, oldest first, longest played first within a day. */
+    history: { date: string; games: { game: GameSummary; minutes: number }[] }[];
     minutesByGame: Record<string, number>;
   };
   /**
-   * The backlog is what you've committed to play: Plan to Play, Playing and
-   * Paused. Imported games nobody has given a status are not backlog, so they
-   * are only counted (`unsortedCount`), never mixed into the progress maths.
+   * The backlog is what's waiting for you: Plan to Play, Paused, and Playing
+   * games untouched for a month. Games with no status are never backlog; they
+   * are only counted (`unsortedCount`).
    */
   backlog: {
-    /** Plan to Play + Playing + Paused. */
+    /** Plan to Play + Paused + Playing but untouched for 30 days. */
     size: number;
     byStatus: Record<(typeof STATUSES)[number], number>;
     completedThisYear: number;
@@ -136,7 +139,25 @@ const getOverview = async (userId: string, now = new Date()): Promise<DashboardO
     .slice(0, 5)
     .map(([id, v]) => ({ game: summarize(gamesById.get(id)), minutesPlayed: v.minutes }));
 
+  // What was played on which day.
+  const byDay = new Map<string, Map<string, number>>();
+  for (const s of sessions) {
+    const id = String(s.gameId);
+    if (!s.durationMinutes || !gamesById.has(id)) continue;
+    const date = dayKey(s.startedAt);
+    const day = byDay.get(date) ?? new Map<string, number>();
+    day.set(id, (day.get(id) ?? 0) + s.durationMinutes);
+    byDay.set(date, day);
+  }
+  const history = [...byDay.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([date, day]) => ({
+      date,
+      games: [...day.entries()].sort((a, b) => b[1] - a[1]).map(([id, minutes]) => ({ game: summarize(gamesById.get(id)), minutes })),
+    }));
+
   // Backlog.
+  const touched = await lastTouched(userId);
   const byStatus = Object.fromEntries(STATUSES.map((s) => [s, 0])) as DashboardOverview["backlog"]["byStatus"];
   for (const g of games) {
     const status = (STATUSES as readonly string[]).includes(g.progressStatus) ? g.progressStatus : "none";
@@ -169,11 +190,11 @@ const getOverview = async (userId: string, now = new Date()): Promise<DashboardO
   return {
     continuePlaying,
     playtime: {
-      last7DaysMinutes, last30DaysMinutes, totalMinutes, sessionsLast7Days, daily, mostPlayed,
+      last7DaysMinutes, last30DaysMinutes, totalMinutes, sessionsLast7Days, daily, mostPlayed, history,
       minutesByGame: Object.fromEntries([...perGame.entries()].filter(([id, v]) => v.minutes > 0 && gamesById.has(id)).map(([id, v]) => [id, v.minutes])),
     },
     backlog: {
-      size: byStatus.plan + byStatus.playing + byStatus.paused,
+      size: games.filter((g) => isBacklog(g, touched, now)).length,
       byStatus,
       completedThisYear: completedIds.size,
       unsortedCount: byStatus.none,

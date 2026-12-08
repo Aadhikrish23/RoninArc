@@ -107,6 +107,7 @@ export default function GameSearch({
         {dropdownOpen && !error && searchText.trim() && searchedText === searchText.trim() && (ownedResults.length > 0 || discoverResults.length > 0) && (
           <Box position={compact ? "absolute" : "static"} top="100%" left={0} right={0} zIndex={30}>
           <GameSearchDropdown
+            maxH={compact ? "calc(100dvh - 90px)" : undefined}
             ownedResults={ownedResults}
             discoverResults={rankedDiscoverResults}
             onAdd={onAddGame}

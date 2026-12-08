@@ -11,19 +11,12 @@ const titles = (list: any[]) => list.map((r) => r.title);
 
 test.describe("Recommendations API (/recommendations)", () => {
   test.describe("taste profile & backlog", () => {
-    test("a brand-new user gets popular picks and is told it's not personalised yet @positive", async ({ api }) => {
+    test("a brand-new user is suggested nothing, and told it's not personalised yet @positive", async ({ api }) => {
       const { status, body } = await get(api);
       expect(status).toBe(200);
       expect(body.Data.profile).toEqual({ personalized: false, signalCount: 0, topGenres: [] });
       expect(body.Data.backlog).toEqual([]);
-      expect(body.Data.discover.length).toBeGreaterThan(0);
-      expect(body.Data.discover.length).toBeLessThanOrEqual(6);
-      for (const r of body.Data.discover) {
-        expect(r).toMatchObject({ source: "igdb", igdbId: expect.any(Number), title: expect.any(String) });
-        expect(r.score).toBeGreaterThanOrEqual(0);
-        expect(r.score).toBeLessThanOrEqual(100);
-        expect(r.reasons.length).toBeGreaterThan(0);
-      }
+      expect(body.Data.discover).toEqual([]);
     });
 
     test("ranks the backlog by what the user loves, explaining why @positive", async ({ api }) => {
@@ -39,7 +32,7 @@ test.describe("Recommendations API (/recommendations)", () => {
 
       expect(titles(backlog)).toEqual(["Celeste", "Elden Ring"]);
       expect(backlog[0]).toMatchObject({ source: "library", status: "plan", gameId: expect.any(String) });
-      expect(backlog[0].reasons[0]).toBe("Similar to Hollow Knight, which you rated 9/10");
+      expect(backlog[0].reasons).toEqual(["You marked it Plan to Play", "Same series as Hollow Knight"]);
       expect(backlog[0].score).toBeGreaterThan(backlog[1].score);
     });
 
@@ -90,17 +83,13 @@ test.describe("Recommendations API (/recommendations)", () => {
   });
 
   test.describe("discover", () => {
-    test("suggests unowned games in the user's favourite genres @positive", async ({ api }) => {
+    test("suggests only unowned games linked to what the user plays @positive", async ({ api }) => {
       const hk = await api.addGame(byName("Hollow Knight"), { progressStatus: "completed" });
       await api.put(`/review/${hk._id}`, { rating: 10 });
 
       const { body } = await get(api, { type: "discover" });
-      const discover = body.Data.discover;
-      expect(titles(discover)).not.toContain("Hollow Knight");
-      expect(titles(discover)[0]).toBe("Celeste");
-      expect(titles(discover)).toContain("Stardew Valley");
-      expect(discover[0]).toMatchObject({ source: "igdb", igdbId: byName("Celeste").id });
-      expect(discover.every((r: any) => r.genres.some((g: string) => ["Platformer", "Indie"].includes(g)))).toBe(true);
+      expect(titles(body.Data.discover)).toEqual(["Celeste"]);
+      expect(body.Data.discover[0]).toMatchObject({ source: "igdb", igdbId: byName("Celeste").id, reasons: ["Same series as Hollow Knight"] });
     });
 
     test("a game the user already owns is never suggested, even by title @negative", async ({ api }) => {
@@ -110,11 +99,10 @@ test.describe("Recommendations API (/recommendations)", () => {
     });
 
     test("when the game database is unreachable, backlog picks still work offline @negative", async ({ api }) => {
-      await api.addGame(byName("Hades"), { igdbId: 5001, title: "Gwent Night", tags: [IGDB_FAILURE_GENRE], progressStatus: "completed" });
       await api.addGame(byName("Celeste"));
 
-      const { status, body } = await get(api);
-      expect(status).toBe(200);
+      const { status, body } = await get(api, { q: "a platformer or card game" });
+      expect(status, IGDB_FAILURE_GENRE).toBe(200);
       expect(body.Data.discover).toEqual([]);
       expect(body.Data.discoverError).toContain("Couldn't reach the game database");
       expect(titles(body.Data.backlog)).toEqual(["Celeste"]);
@@ -196,7 +184,7 @@ test.describe("Recommendations API (/recommendations)", () => {
     });
 
     test("limit caps each list @positive", async ({ api }) => {
-      const { body } = await get(api, { type: "discover", limit: 2 });
+      const { body } = await get(api, { type: "discover", limit: 2, q: "an action game" });
       expect(body.Data.discover).toHaveLength(2);
     });
 
@@ -222,6 +210,7 @@ test.describe("Recommendations API (/recommendations)", () => {
   test.describe("not interested", () => {
     test("a dismissed game stops being suggested, and can be restored @positive", async ({ api }) => {
       const celeste = byName("Celeste");
+      await api.addGame(byName("Hollow Knight"), { progressStatus: "completed" });
       expect(titles((await get(api, { type: "discover", limit: 20 })).body.Data.discover)).toContain("Celeste");
 
       const dismiss = await api.post("/recommendations/dismiss", { igdbId: celeste.id, title: "Celeste" });
@@ -249,6 +238,7 @@ test.describe("Recommendations API (/recommendations)", () => {
     test("dismissals are per user @negative", async ({ api, request }) => {
       await api.post("/recommendations/dismiss", { igdbId: byName("Celeste").id });
       const other = new Api(request, API_URL, (await registerUser(request, API_URL)).accessToken);
+      await other.addGame(byName("Hollow Knight"), { progressStatus: "completed" });
       expect(titles((await get(other, { type: "discover", limit: 20 })).body.Data.discover)).toContain("Celeste");
     });
 

@@ -225,7 +225,7 @@ export const librarySchemas: Record<string, Schema> = {
         type: "object",
         additionalProperties: false,
         description: "From recorded play sessions (desktop launches). Open sessions count as 0 minutes until they end.",
-        required: ["last7DaysMinutes", "last30DaysMinutes", "totalMinutes", "sessionsLast7Days", "daily", "mostPlayed", "minutesByGame"],
+        required: ["last7DaysMinutes", "last30DaysMinutes", "totalMinutes", "sessionsLast7Days", "daily", "mostPlayed", "history", "minutesByGame"],
         properties: {
           last7DaysMinutes: { type: "integer", minimum: 0 },
           last30DaysMinutes: { type: "integer", minimum: 0 },
@@ -241,6 +241,28 @@ export const librarySchemas: Record<string, Schema> = {
               additionalProperties: false,
               required: ["date", "minutes"],
               properties: { date: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$", example: "2026-10-09" }, minutes: { type: "integer", minimum: 0 } },
+            },
+          },
+          history: {
+            type: "array",
+            description: "Every day something was played, oldest first; within a day, longest played first.",
+            items: {
+              type: "object",
+              additionalProperties: false,
+              required: ["date", "games"],
+              properties: {
+                date: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$", example: "2026-10-09" },
+                games: {
+                  type: "array",
+                  minItems: 1,
+                  items: {
+                    type: "object",
+                    additionalProperties: false,
+                    required: ["game", "minutes"],
+                    properties: { game: ref("DashboardGameSummary"), minutes: { type: "integer", minimum: 1 } },
+                  },
+                },
+              },
             },
           },
           minutesByGame: { type: "object", description: "Minutes played per game id (only games with at least one minute).", additionalProperties: { type: "integer", minimum: 0 } },

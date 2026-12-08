@@ -6,28 +6,31 @@ import type { Recommendation, RecommendationResult } from "../types/recommendati
 import { useLibrary } from "../../library/hooks/useLibrary";
 import { getErrorMessage } from "../../../shared/utils/error";
 
-export function useRecommendations(options: { limit: number; q?: string }) {
+export function useRecommendations(options: { limit: number }) {
   const toast = useToast();
   const { addGame, updateStatus } = useLibrary();
   const [data, setData] = useState<RecommendationResult | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const requestRef = useRef(0);
+  // Dismissed here: a reload that was already on its way mustn't bring them back.
+  const hidden = useRef(new Set<number>());
 
   const refresh = useCallback(async () => {
     const requestId = ++requestRef.current;
     setLoading(true);
     setError(null);
     try {
-      const result = await recommendationApi.getRecommendations({ limit: options.limit, q: options.q || undefined });
-      // Ignore responses that arrive after a newer request (e.g. fast typing).
-      if (requestId === requestRef.current) setData(result);
+      const result = await recommendationApi.getRecommendations({ limit: options.limit });
+      // Ignore responses that arrive after a newer request.
+      if (requestId !== requestRef.current) return;
+      setData({ ...result, discover: result.discover.filter((r) => !r.igdbId || !hidden.current.has(r.igdbId)) });
     } catch (err) {
       if (requestId === requestRef.current) setError(getErrorMessage(err));
     } finally {
       if (requestId === requestRef.current) setLoading(false);
     }
-  }, [options.limit, options.q]);
+  }, [options.limit]);
 
   useEffect(() => {
     refresh();
@@ -46,9 +49,12 @@ export function useRecommendations(options: { limit: number; q?: string }) {
 
   const dismiss = async (rec: Recommendation) => {
     if (!rec.igdbId) return;
+    hidden.current.add(rec.igdbId);
     removeLocally(rec);
     try {
       await recommendationApi.dismiss(rec.igdbId, rec.title);
+      // The next best game takes its place.
+      void refresh();
       toast({
         duration: 6000,
         render: ({ onClose }) => (
@@ -70,6 +76,7 @@ export function useRecommendations(options: { limit: number; q?: string }) {
         ),
       });
     } catch (err) {
+      hidden.current.delete(rec.igdbId);
       toast({ title: "Couldn't hide that game", description: getErrorMessage(err), status: "error" });
       refresh();
     }
@@ -78,6 +85,7 @@ export function useRecommendations(options: { limit: number; q?: string }) {
   const undoDismiss = async (rec: Recommendation) => {
     if (!rec.igdbId) return;
     await recommendationApi.undoDismiss(rec.igdbId);
+    hidden.current.delete(rec.igdbId);
     refresh();
   };
 

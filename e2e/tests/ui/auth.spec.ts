@@ -93,7 +93,7 @@ test.describe("Login page", () => {
   test("the Sign up link opens the signup page @positive", async ({ page }) => {
     await open(page, "/login");
     await page.getByRole("link", { name: "Sign up" }).click();
-    await expect(page.getByRole("heading", { name: /Welcome, Ronin/ })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Start your journey/ })).toBeVisible();
   });
 });
 
@@ -103,7 +103,7 @@ test.describe("Signup page", () => {
     if (f.email !== undefined) await page.getByRole("textbox", { name: "Email" }).fill(f.email);
     if (f.password !== undefined) await page.getByRole("textbox", { name: "Password", exact: true }).fill(f.password);
     if (f.confirm !== undefined) await page.getByRole("textbox", { name: "Confirm password" }).fill(f.confirm);
-    await page.getByRole("button", { name: "Sign up" }).click();
+    await page.getByRole("button", { name: "Create account" }).click();
   };
 
   test("creates an account, signs in and shows the onboarding wizard @positive", async ({ page }) => {
@@ -133,62 +133,66 @@ test.describe("Signup page", () => {
     await expect(page).toHaveURL(/#\/signup$/);
   });
 
-  test("an invalid email is flagged live in red, kept (not cleared) and not sent @negative", async ({ page }) => {
+  test("an invalid email is flagged in red only after leaving the field, kept (not cleared) and not sent @negative", async ({ page }) => {
     let called = false;
     page.on("request", (r) => r.url().endsWith("/auth/register") && (called = true));
     await open(page, "/signup");
     const email = page.getByRole("textbox", { name: "Email" });
     const rule = page.getByRole("list", { name: "Email" }).getByRole("listitem");
-    await expect(rule).toHaveAttribute("data-met", "idle");
+    await expect(rule).toHaveCount(0);
     await email.fill("not-an-email");
-    await expect(rule).toHaveAttribute("data-met", "false");
+    await expect(rule).toHaveCount(0);
     await email.blur();
+    await expect(rule).toHaveAttribute("data-met", "false");
     await expect(email).toHaveValue("not-an-email");
     await email.fill("me@example.com");
-    await expect(rule).toHaveAttribute("data-met", "true");
+    await expect(rule).toHaveCount(0);
     await email.fill("not-an-email");
 
     await page.getByRole("textbox", { name: "Name" }).fill(uniqueName("ui"));
     await page.getByRole("textbox", { name: "Password", exact: true }).fill(DEFAULT_PASSWORD);
     await page.getByRole("textbox", { name: "Confirm password" }).fill(DEFAULT_PASSWORD);
-    await page.getByRole("button", { name: "Sign up" }).click();
+    await page.getByRole("button", { name: "Create account" }).click();
     await expectToast(page, "Signup failed", "Enter a valid email address. You sign in with it.");
     expect(called).toBe(false);
   });
 
-  test("password rules go red while typing and green once met, as does the match line @positive", async ({ page }) => {
+  test("password problems show only after leaving the field, and go once fixed @negative", async ({ page }) => {
     await open(page, "/signup");
-    const rules = page.getByRole("list", { name: "Password rules" });
-    const length = rules.getByRole("listitem").filter({ hasText: "At least 8 characters" });
+    const rules = page.getByRole("list", { name: "Password rules" }).getByRole("listitem");
+    const match = page.getByRole("list", { name: "Confirm password" }).getByRole("listitem");
     const password = page.getByRole("textbox", { name: "Password", exact: true });
     const confirm = page.getByRole("textbox", { name: "Confirm password" });
-    const match = page.getByRole("list", { name: "Confirm password" }).getByRole("listitem");
 
-    await expect(length).toHaveAttribute("data-met", "idle");
+    await expect(rules).toHaveCount(0);
+    await expect(match).toHaveCount(0);
     await password.fill("1234");
-    await expect(length).toHaveAttribute("data-met", "false");
-    await expect(length).toContainText("(not met yet)");
+    await expect(rules).toHaveCount(0);
+    await password.blur();
+    await expect(rules).toHaveText([/At least 8 characters/]);
     await password.fill("12345678");
-    await expect(length).toHaveAttribute("data-met", "true");
-    await expect(length).toContainText("(met)");
+    await expect(rules).toHaveCount(0);
 
     await confirm.fill("1234");
-    await expect(match).toHaveAttribute("data-met", "false");
+    await expect(match).toHaveCount(0);
+    await confirm.blur();
+    await expect(match).toHaveText(/Passwords do not match/);
     await confirm.fill("12345678");
-    await expect(match).toHaveAttribute("data-met", "true");
+    await expect(match).toHaveCount(0);
 
     await password.fill("        ");
-    await expect(rules.getByRole("listitem").filter({ hasText: "Not just spaces" })).toHaveAttribute("data-met", "false");
+    await expect(rules).toHaveText([/Not just spaces/]);
   });
 
-  test("login shows whether the email looks valid while typing, and a wrong password is still the server's message @negative", async ({ page }) => {
+  test("login says an email looks wrong only after leaving the field, and a wrong password is still the server's message @negative", async ({ page }) => {
     await open(page, "/login");
     const email = page.getByRole("textbox", { name: "Email" });
     const rule = page.getByRole("list", { name: "Email" }).getByRole("listitem");
     await email.fill("nope");
+    await email.blur();
     await expect(rule).toHaveAttribute("data-met", "false");
     await email.fill("someone@example.com");
-    await expect(rule).toHaveAttribute("data-met", "true");
+    await expect(rule).toHaveCount(0);
   });
 
   test("missing fields are rejected @negative", async ({ page }) => {

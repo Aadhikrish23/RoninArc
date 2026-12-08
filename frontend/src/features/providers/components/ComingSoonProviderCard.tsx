@@ -19,7 +19,7 @@ export default function ComingSoonProviderCard({ providerId }: Props) {
         icon={<IconComponent size={22} />}
         connected={false}
         loading={false}
-        description={`Integration with ${config.name} is coming soon. You'll be able to automatically sync your library and playtime tracking.`}
+        description="Coming soon."
       >
         <VStack align="stretch" spacing={3} w="100%">
           <Button isDisabled variant="outline" size="sm" w="100%">

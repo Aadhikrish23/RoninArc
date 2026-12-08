@@ -28,7 +28,7 @@ export class RecommendGamesTool extends BaseTool<RecommendGamesInput, any> {
 
   readonly name = "recommend_games";
 
-  readonly description = "Suggests what to play next from the user's backlog and new games to discover.";
+  readonly description = "Suggests what to play next from the user's library and new games linked to what they play.";
 
   async execute(input: RecommendGamesInput, context: AIToolContext): Promise<AIToolResult<any>> {
     const query = (input.query || "").trim() || undefined;
@@ -44,10 +44,10 @@ export class RecommendGamesTool extends BaseTool<RecommendGamesInput, any> {
       // "already have going" only fits when every pick shown is in progress.
       const allInProgress = backlog.slice(0, PICKS).every((r) => r.status === "playing");
       const heading = !session
-        ? "From your backlog, I'd play next:"
+        ? "From your library, I'd play next:"
         : allInProgress
           ? "For a session tonight, I'd jump back into something you already have going:"
-          : "For a session tonight, I'd pick from your backlog:";
+          : "For a session tonight, I'd pick from your library:";
       parts.push(`${heading}\n${backlog.slice(0, PICKS).map(describe).join("\n")}`);
     }
     // "what should I play tonight?" with a backlog to pick from: games they don't own are noise.
@@ -61,7 +61,7 @@ export class RecommendGamesTool extends BaseTool<RecommendGamesInput, any> {
       const offline = result.discoverError ? " I also couldn't reach the game database to find new titles." : "";
       return this.success(
         result,
-        `I don't have any recommendations${scope} yet -- add a few games to your backlog, or rate the ones you've played so I can learn your taste.${offline}`,
+        `I don't have any recommendations${scope} yet -- play, finish or rate a game, or mark some as Plan to Play.${offline}`,
       );
     }
 

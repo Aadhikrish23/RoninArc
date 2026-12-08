@@ -1,6 +1,6 @@
 # RoninArc product document
 
-Version 1.0.9 (December 2026). Status: early beta, shared with invited testers.
+Version 2.0.0 (December 2026). Status: early beta, shared with invited testers.
 
 ## What it is
 

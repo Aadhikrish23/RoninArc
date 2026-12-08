@@ -1,47 +1,43 @@
 import { test, expect } from "@playwright/test";
-import { buildTasteProfile, diversifyReasons, rankDiscover } from "../../../backend/src/modules/recommendation/recommendationEngine";
+import { buildTasteProfile, linkFor, playedGames, rankBacklog, rankDiscover } from "../../../backend/src/modules/recommendation/recommendationEngine";
 
-// Playtesters (rounds 16-20): every card said "Matches your taste for Action" or "Critically
-// acclaimed", and Sekiro was "Similar to The Witcher 3" for sharing Action, Adventure and RPG.
+const game = (title: string, extra: Record<string, unknown> = {}) =>
+  ({ _id: title, title, tags: ["Action", "RPG"], styles: [], series: [], developers: [], progressStatus: "none", rating: null, playMinutes: 0, ...extra }) as any;
+
+const darkSouls = game("Dark Souls", { progressStatus: "playing", developers: ["FromSoftware"], styles: ["souls-like"] });
+const godOfWar = game("God of War", { progressStatus: "playing", developers: ["Santa Monica Studio"] });
+
+// A suggestion has to connect to a game the user plays, and say how.
 test.describe("Recommendation reasons", () => {
-  const rec = (reasons: string[], extra: Partial<{ genres: string[]; released: string; source: string }> = {}) => ({
-    reasons,
-    genres: extra.genres ?? ["Platformer", "Indie"],
-    released: extra.released ?? "2018-01-25",
-    source: extra.source ?? "igdb",
+  const played = playedGames([darkSouls, godOfWar]);
+
+  test("same series, then same studio, then same style @positive", () => {
+    expect(linkFor({ title: "God of War Ragnar\u00f6k" }, played)?.reason).toBe("Same series as God of War");
+    expect(linkFor({ title: "Sekiro", developers: ["FromSoftware"] }, played)?.reason).toBe("From FromSoftware, like Dark Souls");
+    expect(linkFor({ title: "Lies of P", styles: ["souls-like"] }, played)?.reason).toBe("Souls-like, like Dark Souls");
   });
 
-  test("a repeated reason gives way when a card has another one @positive", () => {
-    const out = diversifyReasons([
-      rec(["Critically acclaimed (critics 94/100)"]),
-      rec(["Critically acclaimed (critics 92/100)"]),
-      rec(["Critically acclaimed (critics 91/100)", "Shorter: about 8h on average"]),
-      rec(["Critically acclaimed (critics 90/100)"]),
-    ]);
-    expect(out.map((r) => r.reasons)).toEqual([
-      ["Critically acclaimed (critics 94/100)"],
-      ["Critically acclaimed (critics 92/100)"],
-      ["Shorter: about 8h on average"],
-      // Nothing else to say: it keeps its own reason rather than filler.
-      ["Critically acclaimed (critics 90/100)"],
-    ]);
+  test("sharing genres or one word of a title is not a link @negative", () => {
+    expect(linkFor({ title: "The Witcher 3" }, played)).toBeUndefined();
+    expect(linkFor({ title: "God Eater" }, played)).toBeUndefined();
   });
 
-  test("status and length reasons are never trimmed @negative", () => {
-    const out = diversifyReasons([1, 2, 3].map(() => rec(["You're in the middle of it"], { source: "library" })));
-    expect(out.every((r) => r.reasons[0] === "You're in the middle of it")).toBe(true);
+  test("a free claim with no status is never suggested unless it links @negative", () => {
+    const library = [darkSouls, game("Free Claim"), game("Sekiro", { developers: ["FromSoftware"] })];
+    const picks = rankBacklog(library, buildTasteProfile(library), { limit: 6 });
+    expect(picks.map((r) => r.title)).toEqual(["Dark Souls", "Sekiro"]);
   });
 
-  test("sharing only broad genres is not 'similar' @negative", () => {
-    const profile = buildTasteProfile([
-      { _id: "1", title: "The Witcher 3: Wild Hunt", tags: ["Action", "Adventure", "RPG"], progressStatus: "completed", rating: 10 } as any,
-    ]);
-    const [pick] = rankDiscover(
-      [{ id: 7, name: "Sekiro: Shadows Die Twice", genres: ["Action", "Adventure", "RPG"], rating: 4.4, criticScore: 88 } as any],
-      [],
-      profile,
-      { limit: 3, dismissed: new Set() },
+  test("a well-reviewed game with no link is not a discovery @negative", () => {
+    const picks = rankDiscover(
+      [
+        { id: 7, name: "The Witcher 3: Wild Hunt", genres: ["Action", "RPG"], rating: 4.8, criticScore: 95 },
+        { id: 8, name: "Sekiro", genres: ["Action"], developers: ["FromSoftware"] },
+      ],
+      [darkSouls],
+      buildTasteProfile([darkSouls]),
+      { limit: 6, dismissed: new Set(), linkedOnly: true },
     );
-    expect(pick.reasons.join(" | ")).not.toContain("Similar to The Witcher 3");
+    expect(picks.map((r) => [r.title, r.reasons])).toEqual([["Sekiro", ["From FromSoftware, like Dark Souls"]]]);
   });
 });

@@ -5572,6 +5572,15 @@ export interface components {
                     minutes: number;
                 }[];
                 /** @description All-time, games with at least one minute played. */
+                /** Absent from a server older than 1.0.10. */
+                history?: {
+                    /** @example 2026-10-09 */
+                    date: string;
+                    games: {
+                        game: components["schemas"]["DashboardGameSummary"];
+                        minutes: number;
+                    }[];
+                }[];
                 mostPlayed: {
                     game: components["schemas"]["DashboardGameSummary"];
                     minutesPlayed: number;

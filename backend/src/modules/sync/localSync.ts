@@ -109,6 +109,9 @@ async function applyRemote(coll: SyncedCollection, wire: any) {
   const raw = coll.model.collection;
   const local: any = await raw.findOne({ _id: remote._id });
   if (local && isDirty(local) && new Date(local.updatedAt) > effective) return;
+  // Deleted here and the cloud hasn't heard yet (it happened after this round's push): the copy
+  // coming down is the old one. The delete goes up next round.
+  if (!local && (await Tombstone.exists({ coll: coll.name, docId: remote._id, pushed: false, deletedAt: { $gte: effective } }))) return;
 
   const next: any = { ...remote, updatedAt: effective, _syncedUpdatedAt: effective };
   for (const f of coll.localOnly ?? []) if (local && local[f] !== undefined) next[f] = local[f];
@@ -155,7 +158,7 @@ async function applyProfile(user: any) {
   }
 }
 
-async function applyPull(data: any) {
+export async function applyPull(data: any) {
   for (const coll of SYNCED) for (const doc of data.changes?.[coll.name] ?? []) await applyRemote(coll, doc);
   for (const del of data.deletes ?? []) await applyRemoteDelete(del);
   if (data.user) await applyProfile(data.user);

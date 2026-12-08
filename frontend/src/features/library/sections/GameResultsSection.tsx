@@ -1,10 +1,10 @@
+import { GameGridSkeleton } from "../../../shared/components/Skeletons";
 import { canLaunchGames } from "../../../shared/utils/runtime";
 import {
   Box,
   Button,
   Flex,
   Image,
-  Spinner,
   Text,
   VStack,
   Heading,
@@ -277,13 +277,7 @@ export default function GameResultsSection({
     </Flex>
   );
 
-  if (loading) {
-    return (
-      <Box textAlign="center" py={10}>
-        <Spinner size="xl" />
-      </Box>
-    );
-  }
+  if (loading) return <GameGridSkeleton />;
 
   const noResults = ownedResults.length === 0 && discoverResults.length === 0;
 

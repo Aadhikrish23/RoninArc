@@ -1,5 +1,6 @@
 import { Types } from "mongoose";
 import libraryServices from "../library/libraryServices";
+import { isStale, lastTouched } from "../library/backlog";
 import PlaySession from "../playSession/PlaySessionModel";
 import igdbService from "../igdb/igdbService";
 import RecommendationFeedback, { clearNotInterested, markNotInterested, type GameDbIds } from "./RecommendationFeedback";
@@ -10,7 +11,7 @@ import {
   buildTasteProfile,
   favouriteGenres,
   focusGenres,
-  diversifyReasons,
+  playedGames,
   rankBacklog,
   rankDiscover,
   type LengthPreference,
@@ -99,12 +100,13 @@ function lengthPreference(query?: string): LengthPreference | undefined {
 }
 
 async function loadSignals(userId: string): Promise<LibrarySignalGame[]> {
-  const [library, minutes] = await Promise.all([
+  const [library, minutes, touched] = await Promise.all([
     libraryServices.getUserLibrary(userId),
     PlaySession.aggregate([
       { $match: { userId: new Types.ObjectId(userId) } },
       { $group: { _id: "$gameId", minutes: { $sum: "$durationMinutes" } } },
     ]),
+    lastTouched(userId),
   ]);
   const minutesByGame = new Map(minutes.map((m: any) => [String(m._id), m.minutes || 0]));
 
@@ -114,6 +116,9 @@ async function loadSignals(userId: string): Promise<LibrarySignalGame[]> {
     igdbId: g.igdbId,
     tags: g.tags || [],
     styles: g.styleTags || [],
+    series: g.series || [],
+    developers: g.developers?.length ? g.developers : g.developer ? [g.developer] : [],
+    stale: isStale(g, touched),
     progressStatus: g.progressStatus || "none",
     rating: g.rating ?? null,
     playMinutes: minutesByGame.get(String(g._id)) || 0,
@@ -161,6 +166,19 @@ async function likeGameOutsideLibrary(query?: string): Promise<{ title: string; 
   }
 }
 
+/** Games in the same series, from the same studios or in the same style as the ones played. */
+async function linkedCandidates(played: LibrarySignalGame[]) {
+  const top = played.slice(0, 8);
+  const series = [...new Set(top.flatMap((g) => g.series ?? []))].slice(0, 12);
+  const studios = [...new Set(top.flatMap((g) => g.developers ?? []))].slice(0, 8);
+  const styles = [...new Set(top.flatMap((g) => g.styles.filter((s) => DISTINCTIVE_STYLES.has(s))))].slice(0, 3);
+  const [connected, sameStyle] = await Promise.all([
+    igdbService.linked(series, studios),
+    styles.length > 0 ? igdbService.discover([], 40, styles) : Promise.resolve([]),
+  ]);
+  return [...connected, ...sameStyle];
+}
+
 async function getRecommendations(
   userId: string,
   options: { type: RecommendationType; limit: number; query?: string },
@@ -192,17 +210,9 @@ async function getRecommendations(
     const style = STYLE_TAGS.find(([, slug]) => DISTINCTIVE_STYLES.has(slug) && tags.includes(slug));
     if (style) discoverStyles = { slugs: [style[1]], label: `${style[2]}, like ${likeTitle}` };
   }
-  // No ask at all: discover in the style of the user's favourite (Hollow Knight -> metroidvanias),
-  // not just the most popular games in a broad genre like Action.
-  if (discoverStyles.slugs.length === 0 && focus.length === 0 && !like) {
-    const favourite = library
-      .filter((g) => typeof g.rating === "number" && g.rating >= 8)
-      .sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0))[0];
-    if (favourite) {
-      const style = STYLE_TAGS.find(([, slug]) => DISTINCTIVE_STYLES.has(slug) && favourite.styles.includes(slug));
-      if (style) discoverStyles = { slugs: [style[1]], label: `${style[2]}, like ${favourite.title}` };
-    }
-  }
+  // Nothing in particular asked for: suggest only what connects to the games the user plays.
+  const hinted = focus.length > 0 || !!like || styles.slugs.length > 0 || length !== undefined;
+  const played = playedGames(library);
 
   const result: RecommendationResult = {
     profile: {
@@ -248,7 +258,7 @@ async function getRecommendations(
       backlogPool = tight && pool.length > 0 ? pool : backlogPool.filter((g) => g.progressStatus === "playing" || (g.avgHours ?? 0) <= 25);
     }
     if (styles.slugs.length === 0) {
-      result.backlog = rankBacklog(backlogPool, profile, { limit: options.limit, focus, length: backlogLength, like, session });
+      result.backlog = rankBacklog(backlogPool, profile, { limit: options.limit, focus, length: backlogLength, like, session, hinted, played });
     } else {
       // "cozy co-op": the user's own games' styles say how they play; genres stand in when styles are missing.
       const tagged = backlogPool.map((g) => ({ game: g, tags: g.styles }));
@@ -259,9 +269,9 @@ async function getRecommendations(
       const styleGenres = styles.slugs.flatMap((s) => STYLE_GENRES[s] ?? []);
       result.backlog =
         styled.length > 0
-          ? rankBacklog(styled, profile, { limit: options.limit, focus, length: backlogLength, like, session })
+          ? rankBacklog(styled, profile, { limit: options.limit, focus, length: backlogLength, like, session, hinted, played })
           : styleGenres.length > 0
-            ? rankBacklog(backlogPool, profile, { limit: options.limit, focus: [...focus, ...styleGenres], length: backlogLength, like, session })
+            ? rankBacklog(backlogPool, profile, { limit: options.limit, focus: [...focus, ...styleGenres], length: backlogLength, like, session, hinted, played })
             : [];
     }
   }
@@ -270,9 +280,10 @@ async function getRecommendations(
     const seedGenres = focus.length > 0 ? focus : favouriteGenres(profile, 3);
     try {
       const genres = discoverStyles.slugs.length > 0 ? [] : seedGenres;
+      const search = () => (hinted ? igdbService.discover(genres, 40, discoverStyles.slugs) : linkedCandidates(played));
       const [found, similar, dismissed] = await Promise.all([
         // One retry: the database is sometimes slow or briefly unavailable.
-        igdbService.discover(genres, 40, discoverStyles.slugs).catch(() => igdbService.discover(genres, 40, discoverStyles.slugs)),
+        search().catch(search),
         // "like Hades": the database's own list of games like it comes first.
         like && likeIgdbId ? igdbService.similarGames(likeIgdbId).catch(() => []) : Promise.resolve([]),
         RecommendationFeedback.find({ userId }).select("igdbId title").lean(),
@@ -292,6 +303,7 @@ async function getRecommendations(
         focus: discoverStyles.slugs.length > 0 ? [] : focus,
         length,
         like,
+        linkedOnly: !hinted,
         tagLabel: discoverStyles.label,
         // "Cozy, Co-op" only on games that are: Half-Life 2: Deathmatch isn't cozy.
         tagLabelFor: (c) => {
@@ -307,10 +319,6 @@ async function getRecommendations(
     }
   }
 
-  // One cap across both lists: "Matches your taste for Indie" was on Play Next and twice in Discover.
-  const all = diversifyReasons([...result.backlog, ...result.discover]);
-  result.backlog = all.slice(0, result.backlog.length);
-  result.discover = all.slice(result.backlog.length);
   return result;
 }
 

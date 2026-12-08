@@ -64,6 +64,8 @@ export interface IGameLibrary extends mongoose.Document {
   website?: string;
   playtime?: number;
   developers: string[];
+  /** Franchise and series names, used to link suggestions. */
+  series?: string[];
   publishers: string[];
 
   metadataState: IMetadataState;
@@ -180,6 +182,10 @@ const gameLibraryschema = new mongoose.Schema<IGameLibrary>(
       default: 0,
     },
     developers: {
+      type: [String],
+      default: [],
+    },
+    series: {
       type: [String],
       default: [],
     },

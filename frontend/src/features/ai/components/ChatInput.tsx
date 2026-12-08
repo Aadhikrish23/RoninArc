@@ -64,9 +64,6 @@ export default function ChatInput({ onSendMessage, isDisabled, draft }: ChatInpu
         />
         <IconButton aria-label="Send message" icon={<FiCornerDownLeft />} size="sm" mt="3px" borderRadius="sm" bg="#e5322d" color="white" _hover={{ bg: "#f04540" }} _disabled={{ bg: "line", color: "ink.mute", cursor: "not-allowed" }} onClick={handleSend} isDisabled={!text.trim() || isDisabled} />
       </Flex>
-      <Text mt={2} ml={7} fontSize="11px" color="ink.mute">
-        Enter to send · Shift+Enter for a new line
-      </Text>
     </Box>
   );
 }

@@ -1,5 +1,5 @@
 import { useNavigate } from "react-router-dom";
-import { SimpleGrid, VStack, HStack, IconButton, Box, Button, ButtonGroup, Heading, Text } from "@chakra-ui/react";
+import { SimpleGrid, VStack, HStack, IconButton, Box, Button, ButtonGroup, Heading } from "@chakra-ui/react";
 
 import { useState } from "react";
 
@@ -37,12 +37,9 @@ export default function CollectionGamesSection({
   if (games.length === 0) {
     return (
       <Box borderWidth="1px" borderStyle="dashed" borderRadius="xl" p={10} textAlign="center">
-        <Heading size="sm" mb={2}>
+        <Heading size="sm" mb={5}>
           No games here yet
         </Heading>
-        <Text color="gray.500" mb={5}>
-          Use "Add games" above, open any game and use "Add to collection", or ask the AI assistant: "add Hades to this collection".
-        </Text>
         <Button colorScheme="purple" onClick={() => navigate("/library/browse")}>
           Browse your library
         </Button>

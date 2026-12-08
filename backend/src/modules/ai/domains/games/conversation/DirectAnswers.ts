@@ -1,3 +1,4 @@
+import { isBacklog, lastTouched } from "../../../../library/backlog";
 import { Types } from "mongoose";
 import CollectionModel from "../../../../collection/CollectionModel";
 import Note from "../../../../notes/Notemodel";
@@ -287,10 +288,11 @@ const COUNT_STATUSES: [RegExp, string, string][] = [
 
 async function describeCounts(question: string, ctx: DirectAnswerContext): Promise<string | undefined> {
   if (!/\bhow many\b/i.test(question) || ACTION.test(question)) return undefined;
-  const games = (await LibraryGame.find({ userId: new Types.ObjectId(ctx.userId) }).select("progressStatus").lean()) as any[];
+  const games = (await LibraryGame.find({ userId: new Types.ObjectId(ctx.userId) }).select("progressStatus createdAt").lean()) as any[];
+  const touched = await lastTouched(ctx.userId);
   const count = (status: string) =>
     status === "backlog"
-      ? games.filter((g) => ["plan", "playing", "paused"].includes(g.progressStatus)).length
+      ? games.filter((g) => isBacklog(g, touched)).length
       : games.filter((g) => g.progressStatus === status).length;
   const asked = COUNT_STATUSES.filter(([re]) => re.test(question));
   const plural = (n: number) => `${n} ${n === 1 ? "game" : "games"}`;

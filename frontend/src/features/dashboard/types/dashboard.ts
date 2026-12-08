@@ -37,6 +37,8 @@ export interface DashboardOverview {
     sessionsLast7Days: number;
     daily: { date: string; minutes: number }[];
     mostPlayed: { game: DashboardGameSummary; minutesPlayed: number }[];
+    /** Every day something was played, oldest first. */
+    history: { date: string; games: { game: DashboardGameSummary; minutes: number }[] }[];
     /** Minutes played per game id. */
     minutesByGame: Record<string, number>;
   };

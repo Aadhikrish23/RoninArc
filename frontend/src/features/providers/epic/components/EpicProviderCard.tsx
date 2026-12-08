@@ -21,7 +21,6 @@ export default function EpicProviderCard() {
       lastSync={provider.lastSync}
       importedGames={provider.importedGames}
       loading={loading}
-      description="Imports your Epic library and keeps its details up to date."
     >
       {isConnected ? (
         <>

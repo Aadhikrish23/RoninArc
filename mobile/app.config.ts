@@ -10,18 +10,18 @@ const cloudUrl = (process.env.RONINARC_CLOUD_URL || "http://10.0.2.2:5056").repl
 const config: ExpoConfig = {
   name: "RoninArc",
   slug: "roninarc",
-  version: "1.0.9",
+  version: "2.0.0",
   // Portrait in the config (Expo Go fell over with "default"); tablets unlock rotation at runtime
   // (src/ui/orientation.ts).
   orientation: "portrait",
   icon: "./assets/images/icon.png",
   scheme: "roninarc",
   userInterfaceStyle: "automatic",
-  backgroundColor: "#171923",
+  backgroundColor: "#1B1B1C",
   ios: { bundleIdentifier: "com.roninarc.mobile" },
   android: {
     package: "com.roninarc.mobile",
-    versionCode: 9,
+    versionCode: 11,
     adaptiveIcon: {
       backgroundColor: "#1C1C1C",
       foregroundImage: "./assets/images/android-icon-foreground.png",

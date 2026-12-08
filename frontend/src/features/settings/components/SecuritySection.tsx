@@ -13,7 +13,6 @@ export default function SecuritySection({ onChangePassword, onLogoutAllDevices }
       <SettingsPanel>
         <SettingsRow
           label="Password"
-          detail="Changing it signs you out, so you sign in again with the new one."
           actions={
             <Button size="sm" variant="outline" onClick={onChangePassword}>
               Change password
@@ -22,7 +21,6 @@ export default function SecuritySection({ onChangePassword, onLogoutAllDevices }
         />
         <SettingsRow
           label="Sessions"
-          detail="Signs you out on every device, including this one."
           actions={
             <Button size="sm" variant="outline" onClick={onLogoutAllDevices}>
               Log out of all devices

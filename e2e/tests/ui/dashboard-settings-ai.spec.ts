@@ -19,8 +19,8 @@ test.describe("Dashboard", () => {
     await expect(pickUp.getByRole("article", { name: "Hades" })).toContainText("In progress · no play sessions recorded yet");
 
     const backlog = panel(page, "Backlog progress");
-    // Hades (playing) + Hitman (planned) are the backlog; Celeste is finished.
-    await expect(backlog).toContainText("2 games in your backlog");
+    // Hitman (planned) is the backlog; Hades is being played right now, Celeste is finished.
+    await expect(backlog).toContainText("1 game in your backlog");
     await expect(backlog).toContainText("1 of 3 finished");
     await expect(backlog).toContainText("1 finished this year");
     await expect(backlog).toContainText("Hitman");

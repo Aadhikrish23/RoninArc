@@ -37,7 +37,6 @@ export default function SteamProviderCard() {
       lastSync={provider.lastSync}
       importedGames={provider.importedGames}
       loading={loading}
-      description="Imports your whole Steam library, including games you haven't installed, and shows which ones are on this PC."
     >
       {isConnected ? (
         <>

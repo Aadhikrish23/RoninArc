@@ -136,7 +136,7 @@ export function Button({
   const c = useColors();
   const solid = variant === "solid";
   const color = solid ? c.onAccentFill : variant === "dangerSolid" || variant === "brand" ? "#FFFFFF" : variant === "danger" ? c.danger : variant === "accent" ? c.accent : variant === "ghost" ? c.muted : c.text;
-  const background = solid ? c.accentFill : variant === "brand" ? "#805AD5" : variant === "dangerSolid" ? "#E53E3E" : variant === "outline" ? c.card : "transparent";
+  const background = solid ? c.accentFill : variant === "brand" ? "#E5322D" : variant === "dangerSolid" ? "#E53E3E" : variant === "outline" ? c.card : "transparent";
   const border = variant === "danger" ? c.danger : variant === "accent" ? c.accent : variant === "outline" ? c.border : "transparent";
   const small = size === "sm";
   return (

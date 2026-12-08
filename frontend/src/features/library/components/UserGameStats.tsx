@@ -127,9 +127,6 @@ export default function UserGameStats({
           Not In Library
         </Heading>
 
-        <Text color="gray.500">
-          Add this game to track progress, reviews and collections.
-        </Text>
       </Box>
     );
   }

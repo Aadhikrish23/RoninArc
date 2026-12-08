@@ -35,10 +35,6 @@ function NotFound() {
             Nothing here.
           </Text>
 
-          <Text fontSize="sm" color="gray.500">
-            The path you seek does not exist, Ronin.
-          </Text>
-
           <Button
             as={RouterLink}
             to="/"

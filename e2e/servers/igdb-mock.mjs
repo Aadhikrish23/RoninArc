@@ -21,6 +21,12 @@ function matchesWhere(game, where) {
   const alternatives = [...where.matchAll(/\b(keywords|themes|game_modes|genres)\.slug = \(([^)]*)\)/g)].map((m) => [m[1], quoted(m[2])]);
   if (alternatives.length > 0 && !alternatives.some(([field, wanted]) => slugs(game[field]).some((slug) => wanted.includes(slug)))) return false;
 
+  const links = [...where.matchAll(/\b(?:collections|franchises|franchise|involved_companies\.company)\.name = \(([^)]*)\)/g)].flatMap((m) => quoted(m[1]));
+  if (links.length > 0) {
+    const own = [...(game.collections ?? []).map((c) => c.name), ...(game.involved_companies ?? []).map((c) => c.company.name)];
+    if (!own.some((name) => links.includes(name))) return false;
+  }
+
   const contains = [...where.matchAll(/\bname ~ \*"([^"]*)"\*/g)].map((m) => m[1].toLowerCase());
   if (contains.length > 0 && !contains.some((part) => game.name.toLowerCase().includes(part))) return false;
 

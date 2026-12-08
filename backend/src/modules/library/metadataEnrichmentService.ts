@@ -88,6 +88,7 @@ function fieldsFor(game: any, details: GameDetails) {
     website: details.website,
     playtime: details.playtime ?? 0,
     publishers: details.publishers,
+    series: details.series ?? [],
     "metadataState.status": "complete",
     "metadataState.lastSuccess": new Date(),
     "metadataState.lastAttempt": new Date(),
@@ -135,6 +136,8 @@ const waiting = (userId: string) =>
         { "metadataState.status": "failed", "metadataState.lastAttempt": { $lt: new Date(Date.now() - RETRY_FAILED_AFTER_MS) } },
         // Enriched before tags were stored (or from the old database).
         { "metadataState.status": "complete", igdbId: { $in: [null] } },
+        // Enriched before series were stored.
+        { "metadataState.status": "complete", series: { $exists: false } },
       ],
     })
     .lean();
@@ -172,7 +175,7 @@ class MetadataEnrichmentService {
 
   /** At startup: catches up every library on this PC, one after another. */
   public async enrichAllLibraries() {
-    const users = await gameLibrarymodel.distinct("userId", { $or: [{ igdbId: null }, { "metadataState.status": { $ne: "complete" } }] });
+    const users = await gameLibrarymodel.distinct("userId", { $or: [{ igdbId: null }, { "metadataState.status": { $ne: "complete" } }, { series: { $exists: false } }] });
     for (const userId of users) await this.enrichLibrary(String(userId));
   }
 }

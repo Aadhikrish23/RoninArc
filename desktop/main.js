@@ -239,16 +239,16 @@ function createSplashWindow() {
     frame: false,
     resizable: false,
     title: "Starting RoninArc",
-    backgroundColor: "#1A202C",
+    backgroundColor: "#1B1B1C",
     icon: path.join(__dirname, "build", "icon.ico"),
     webPreferences: { contextIsolation: true, nodeIntegration: false },
   });
   const html = `<!doctype html><html><head><meta charset="utf-8"><title>Starting RoninArc</title><style>
-    html,body{margin:0;height:100%;background:#1A202C;color:#fff;font-family:"Segoe UI",system-ui,sans-serif;-webkit-app-region:drag;user-select:none}
-    body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;border-bottom:4px solid #805AD5;box-sizing:border-box}
+    html,body{margin:0;height:100%;background:#1B1B1C;color:#fff;font-family:"Segoe UI",system-ui,sans-serif;-webkit-app-region:drag;user-select:none}
+    body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;border-bottom:4px solid #E5322D;box-sizing:border-box}
     h1{margin:0;font-size:24px;font-weight:700}
-    p{margin:0;font-size:13px;color:#A0AEC0;text-align:center;padding:0 28px}
-    i{width:26px;height:26px;border-radius:50%;border:3px solid #2D3748;border-top-color:#805AD5;animation:s 1s linear infinite}
+    p{margin:0;font-size:13px;color:#A09D97;text-align:center;padding:0 28px}
+    i{width:26px;height:26px;border-radius:50%;border:3px solid #3A3A3C;border-top-color:#E5322D;animation:s 1s linear infinite}
     @keyframes s{to{transform:rotate(360deg)}}
     @media (prefers-reduced-motion:reduce){i{animation-duration:4s}}
   </style></head><body><h1>RoninArc</h1><i></i><p id="m">Starting RoninArc…</p></body></html>`;
@@ -286,6 +286,8 @@ function createMainWindow() {
     minWidth: 1024,
     minHeight: 600,
     title: "RoninArc",
+    // Title bar in the app's red, not the Windows accent colour.
+    accentColor: "#e5322d",
     menuBarVisible: false,
     autoHideMenuBar: true,
     icon: path.join(__dirname, "build", "icon.ico"),

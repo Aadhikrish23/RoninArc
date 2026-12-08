@@ -11,7 +11,7 @@ import { cardShadow, font, radius, space, useColors } from "@/ui/theme";
 /** The assistant's avatar, as on the desktop: sparkles in a purple circle. */
 function Avatar({ size = 32, failed }: { size?: number; failed?: boolean }) {
   return (
-    <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: failed ? "#C53030" : "#6B46C1", alignItems: "center", justifyContent: "center" }}>
+    <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: failed ? "#C53030" : "#C82A26", alignItems: "center", justifyContent: "center" }}>
       <Ionicons name="sparkles-outline" size={size * 0.5} color="#FFFFFF" />
     </View>
   );
@@ -185,9 +185,9 @@ export default function Assistant() {
                       borderRadius: 16,
                       borderBottomRightRadius: mine ? 4 : 16,
                       borderBottomLeftRadius: mine ? 16 : 4,
-                      backgroundColor: mine ? "#6B46C1" : c.card,
+                      backgroundColor: mine ? "#C82A26" : c.card,
                       borderWidth: 1,
-                      borderColor: mine ? "#805AD5" : item.error ? c.danger : c.border,
+                      borderColor: mine ? "#E5322D" : item.error ? c.danger : c.border,
                       ...cardShadow,
                     }}
                   >

@@ -1,3 +1,4 @@
+import { isStale, lastTouched } from "../../../../../library/backlog";
 import { Types } from "mongoose";
 import { BaseTool } from "../../../../sdk/BaseTool";
 import { AIToolContext } from "../../../../sdk/AIToolContext";
@@ -107,9 +108,11 @@ export class LibraryQuestionTool extends BaseTool<LibraryQuestionInput, any> {
     }
 
     if (has("backlog", "to play", "plan", "queue", "pile", "left to")) {
-      const backlog = [...by("playing"), ...by("paused"), ...by("plan")];
+      const touched = await lastTouched(context.userId);
+      const stale = games.filter((g: any) => isStale(g, touched)).map((g: any) => g.title as string);
+      const backlog = [...stale, ...by("paused"), ...by("plan")];
       if (backlog.length === 0) {
-        return this.success({ backlog }, "Your backlog is empty: nothing is set to Plan to Play, Playing or Paused.");
+        return this.success({ backlog }, "Your backlog is empty: nothing is set to Plan to Play or Paused, and nothing you're playing has been left for a month.");
       }
       // One short list per status: "- Planned: A, B, C, D, E, F" on one line was hard to scan.
       const group = (label: string, titles: string[]) => {
@@ -117,7 +120,7 @@ export class LibraryQuestionTool extends BaseTool<LibraryQuestionInput, any> {
         const shown = titles.slice(0, 8).map((t) => `- ${t}`).join("\n");
         return `**${label}** (${titles.length})\n${shown}${titles.length > 8 ? `\n- and ${titles.length - 8} more` : ""}`;
       };
-      const parts = [group("Playing", by("playing")), group("Paused", by("paused")), group("Planned", by("plan"))].filter(Boolean);
+      const parts = [group("Started, not touched in a month", stale), group("Paused", by("paused")), group("Planned", by("plan"))].filter(Boolean);
       return this.success({ backlog }, `You have ${plural(backlog.length, "game")} in your backlog:\n\n${parts.join("\n\n")}`);
     }
 
