@@ -44,11 +44,12 @@ It brings every game you own into one place, whatever store it came from. You tr
 - **Ratings and reviews:** 1–10 with optional text, one per game.
 - **Notes:** any number per game.
 - **Collections:** create, rename, delete, add and remove games.
-- **Dashboard:** totals by status, ratings, playtime, most played, recent activity, continue playing.
+- **Home:** only the games installed on this PC.
+- **Dashboard:** continue playing, backlog progress, and playtime browsable by week and day.
 - **Recommendations:**
-  - "Play next" from the user's own backlog.
-  - "Discover" picks from IGDB based on taste (genres, style tags, ratings).
-  - Each pick comes with a reason, and any pick can be dismissed.
+  - "Play next" from the backlog (Plan to Play, Paused, or Playing untouched for 30 days; never games with no status).
+  - "Discover" picks from IGDB linked to what you play: the same series, studio or style.
+  - Each pick says why. "Not interested" brings in the next one.
 - **Steam and Epic:**
   - Sign in once to import the whole owned library, and resync whenever.
   - Installed games are found on the PC and can be launched.
@@ -69,7 +70,7 @@ It brings every game you own into one place, whatever store it came from. You tr
   - There is nothing to turn on. The account is linked to RoninArc Cloud from the moment it is made, and the library syncs in the background (changes go up within seconds; offline changes go up when the PC is back online).
   - Sign in with the same email and password on a new PC or on the phone and the library follows.
   - If the password was changed elsewhere (a reset, the phone), the next sign-in on the PC, online, takes the new one.
-- **Updates:** automatic, from GitHub releases, downloading only what changed. The app asks before restarting.
+- **Updates:** automatic, from GitHub releases, downloading only what changed. A found update is required: the app asks you to restart into it.
 - **Support:** crashes are reported automatically through Sentry (scrubbed of passwords, emails and game data); updates are checked at launch and required.
 - **Appearance:** light and dark themes.
 
@@ -79,7 +80,7 @@ It brings every game you own into one place, whatever store it came from. You tr
 - An empty library shows "Your games live on your PC": sign in on the PC with the same email and the library syncs by itself, or add a game here.
 - Library home with collections and recommendations; all games; game page with status, rating, review and notes; collection pages.
 - Add games from IGDB search.
-- Dashboard with stats and activity.
+- Dashboard with backlog progress, activity, and playtime by week and day.
 - The AI assistant.
 - Settings in the same one-column style as the desktop: account, RoninArc Cloud ("Syncing as …"), change password, delete account, app version.
 
@@ -90,7 +91,7 @@ A static site with what RoninArc is, examples of talking to the assistant, and d
 ## Where data lives
 
 - **On the PC:** everything, in an embedded MongoDB in the user's app data folder.
-- **In RoninArc Cloud:** only for accounts that turned on sync, or that were created on the phone. Executable paths and Steam/Epic sign-ins never leave the PC.
+- **In RoninArc Cloud:** a copy of each account's library. Executable paths and Steam/Epic sign-ins never leave the PC.
 - **Sent to services:** game searches go to IGDB, chat messages go to the AI model, and Steam/Epic library requests go to those stores. All of these pass through keygate.
 
 ## Non-goals (for now)
@@ -108,8 +109,8 @@ A static site with what RoninArc is, examples of talking to the assistant, and d
 - The cloud runs on Render's free plan, so the first request after a quiet period can take about a minute (the apps wait and say so).
 - Playtime is only tracked for games launched through RoninArc.
 - The AI has a daily limit per person in the cloud, and per install through keygate.
-- The phone shows a PC's library only once that PC syncs. Sync is on by default at sign-in, but a player who unticks it must turn it on later.
-- The APK is signed with a debug key, which is fine for testers but not for wide release.
+- A PC account made before sign-up created the cloud account, whose email already has a separate cloud account, does not sync until that cloud account is removed.
+- From 2.0.0 the APK is signed with the release key, so testers with an older app must uninstall it first.
 
 ## Success measures for the beta
 
