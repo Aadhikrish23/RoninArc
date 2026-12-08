@@ -1,6 +1,6 @@
 # RoninArc roadmap
 
-Current release: **2.0.0**, on [GitHub releases](https://github.com/Aadhikrish23/RoninArc/releases).
+Current release: **2.0.1**, on [GitHub releases](https://github.com/Aadhikrish23/RoninArc/releases).
 
 ## Done
 
@@ -92,6 +92,11 @@ Current release: **2.0.0**, on [GitHub releases](https://github.com/Aadhikrish23
 - "Read me my notes" is always a library lookup, whichever step the model plans.
 - **`backend/scripts/ai-model-eval.cjs`** replays a real prompt from an app log with 24 varied messages and scores each model, so model changes are judged before they ship (the test suite uses a stand-in model and cannot).
 
+### Done in 2.0.1 (2026-12-08)
+
+- Phone: "Show password" on log in; the RoninArc Cloud card is gone from Settings.
+- Ships `electron-updater` 6.8.11 and the phone tooling updates.
+
 ### Done in 2.0.0 (2026-12-08)
 
 - Home shows only games installed on this PC, laid out to suit how many there are.
@@ -105,7 +110,7 @@ Current release: **2.0.0**, on [GitHub releases](https://github.com/Aadhikrish23
 - **Dashboard playtime** can be browsed week by week; clicking a day lists what was played and for how long.
 - **Fixed:** the top-bar search results scroll instead of being cut off at the bottom of the window.
 - **Fixed:** something deleted during a sync (such as an undone "Not interested") no longer comes back.
-- After 2.0.0 (not yet in a release): `electron-updater` 6.8.11 and updated phone tooling libraries clear the dependency audit. The new updater was tried against a local feed (found, downloaded) and GitHub (up to date); restart-and-install was not.
+- Released in 2.0.1: `electron-updater` 6.8.11 and updated phone tooling libraries clear the dependency audit. The new updater was tried against a local feed (found, downloaded) and GitHub (up to date); restart-and-install was not.
 
 ### Done in 1.0.9 (2026-12-06)
 

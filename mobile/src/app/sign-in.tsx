@@ -46,7 +46,7 @@ export default function SignIn() {
       }
     >
       <Field label="Email" placeholder="you@example.com" value={email} onChangeText={setEmail} autoCapitalize="none" autoCorrect={false} autoComplete="email" textContentType="emailAddress" keyboardType="email-address" returnKeyType="next" onSubmitEditing={() => passwordRef.current?.focus()} />
-      <Field ref={passwordRef} label="Password" placeholder="Enter your password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="current-password" textContentType="password" returnKeyType="go" onSubmitEditing={submit} />
+      <Field ref={passwordRef} label="Password" placeholder="Enter your password" value={password} onChangeText={setPassword} revealable autoComplete="current-password" textContentType="password" returnKeyType="go" onSubmitEditing={submit} />
       <Pressable accessibilityRole="link" accessibilityLabel="Forgot password?" onPress={() => router.push("/forgot-password")} hitSlop={8} style={{ alignSelf: "flex-end", marginTop: -space.sm }}>
         <T size="sm" style={{ color: "#F1706C" }}>
           Forgot password?

@@ -5,7 +5,7 @@ import Constants from "expo-constants";
 import { api, CLOUD_URL } from "@/api/client";
 import { useAuth } from "@/auth/AuthProvider";
 import { Button, Field, PageHeader, Screen, T } from "@/ui/components";
-import { SettingsNote, SettingsPanel, SettingsRow, SettingsSection, StatusDot } from "@/ui/settings";
+import { SettingsNote, SettingsPanel, SettingsRow, SettingsSection } from "@/ui/settings";
 import { space, useColors } from "@/ui/theme";
 
 /** The version of this build (app.config.ts `version`, which each release sets). */
@@ -85,15 +85,6 @@ export default function Settings() {
             label={name}
             detail={user?.email ? `${user.email} · Signed in on this phone` : "Signed in on this phone"}
             actions={<Button title="Log out" size="sm" variant="outline" loading={busy === "out"} onPress={() => (setBusy("out"), signOut().finally(() => setBusy(null)))} />}
-          />
-        </SettingsPanel>
-      </SettingsSection>
-
-      <SettingsSection title="RoninArc Cloud">
-        <SettingsPanel>
-          <SettingsRow
-            label={`Syncing as ${user?.email ?? name}`}
-            status={<StatusDot tone="ok">On</StatusDot>}
           />
         </SettingsPanel>
       </SettingsSection>

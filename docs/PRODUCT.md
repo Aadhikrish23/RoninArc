@@ -1,6 +1,6 @@
 # RoninArc product document
 
-Version 2.0.0 (December 2026). Status: early beta, shared with invited testers.
+Version 2.0.1 (December 2026). Status: early beta, shared with invited testers.
 
 ## What it is
 
@@ -82,7 +82,7 @@ It brings every game you own into one place, whatever store it came from. You tr
 - Add games from IGDB search.
 - Dashboard with backlog progress, activity, and playtime by week and day.
 - The AI assistant.
-- Settings in the same one-column style as the desktop: account, RoninArc Cloud ("Syncing as …"), change password, delete account, app version.
+- Settings in the same one-column style as the desktop: account, change password, delete account, app version.
 
 ### Landing page
 

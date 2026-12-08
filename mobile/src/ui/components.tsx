@@ -171,9 +171,11 @@ export function Button({
 }
 
 // hideLabel: a search box like the desktop's "Search library…", named for screen readers only.
-export const Field = forwardRef<ComponentRef<typeof TextInput>, TextInputProps & { label: string; hint?: string; hideLabel?: boolean }>(function Field({ label, hint, hideLabel, style, onFocus, onBlur, ...rest }, ref) {
+// revealable: a password box with an eye button that shows what was typed.
+export const Field = forwardRef<ComponentRef<typeof TextInput>, TextInputProps & { label: string; hint?: string; hideLabel?: boolean; revealable?: boolean }>(function Field({ label, hint, hideLabel, revealable, style, onFocus, onBlur, ...rest }, ref) {
   const c = useColors();
   const [focused, setFocused] = useState(false);
+  const [shown, setShown] = useState(false);
   return (
     <View style={{ gap: space.xs }}>
       {hideLabel ? null : (
@@ -181,16 +183,24 @@ export const Field = forwardRef<ComponentRef<typeof TextInput>, TextInputProps &
           {label}
         </T>
       )}
-      <TextInput
-        ref={ref}
-        placeholderTextColor={c.faint}
-        accessibilityLabel={label}
-        onFocus={(e) => (setFocused(true), onFocus?.(e))}
-        onBlur={(e) => (setFocused(false), onBlur?.(e))}
-        {...rest}
-        // Chakra's input: 6px corners, gray border, purple when focused.
-        style={[{ minHeight: 44, borderRadius: radius.sm, borderWidth: 1, borderColor: focused ? c.accentFill : c.border, backgroundColor: c.card, color: c.text, paddingHorizontal: space.md, fontSize: font.md }, Platform.OS === "web" ? ({ outlineStyle: "none" } as object) : null, style]}
-      />
+      <View>
+        <TextInput
+          ref={ref}
+          placeholderTextColor={c.faint}
+          accessibilityLabel={label}
+          onFocus={(e) => (setFocused(true), onFocus?.(e))}
+          onBlur={(e) => (setFocused(false), onBlur?.(e))}
+          {...rest}
+          {...(revealable ? { secureTextEntry: !shown, autoCapitalize: "none" as const, autoCorrect: false } : null)}
+          // Chakra's input: 6px corners, gray border, purple when focused.
+          style={[{ minHeight: 44, borderRadius: radius.sm, borderWidth: 1, borderColor: focused ? c.accentFill : c.border, backgroundColor: c.card, color: c.text, paddingHorizontal: space.md, fontSize: font.md }, revealable ? { paddingRight: 48 } : null, Platform.OS === "web" ? ({ outlineStyle: "none" } as object) : null, style]}
+        />
+        {revealable ? (
+          <Pressable accessibilityRole="button" accessibilityLabel={shown ? "Hide password" : "Show password"} onPress={() => setShown((v) => !v)} style={{ position: "absolute", right: 0, top: 0, bottom: 0, width: 48, alignItems: "center", justifyContent: "center" }}>
+            <Feather name={shown ? "eye-off" : "eye"} size={18} color={c.muted} />
+          </Pressable>
+        ) : null}
+      </View>
       {hint ? (
         <T size="xs" tone="faint">
           {hint}
