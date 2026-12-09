@@ -1,5 +1,5 @@
 // desktop/main.js
-const { app, BrowserWindow, ipcMain, dialog, shell } = require("electron");
+const { app, BrowserWindow, ipcMain, dialog, shell, session } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
 const { spawn, exec } = require("node:child_process");
@@ -589,6 +589,29 @@ handleTrusted("epic:scan", async () => {
 });
 handleTrusted("steam:scan", async () => {
   return scanSteamGames();
+});
+// Steam's Web API leaves out free games, demos and playtests that were never bought. The store
+// lists every app the signed-in account owns, so read that with the cookies the Steam sign-in
+// window left behind. Returns [] when the store session isn't signed in (the backend then keeps
+// the last list it was given).
+handleTrusted("steam:owned-apps", async () => {
+  try {
+    const response = await session.defaultSession.fetch("https://store.steampowered.com/dynamicstore/userdata/", {
+      credentials: "include",
+      headers: { Accept: "application/json" },
+    });
+    if (!response.ok) {
+      debugLog("steam:owned-apps: store answered", response.status);
+      return [];
+    }
+    const data = await response.json();
+    const ids = Array.isArray(data?.rgOwnedApps) ? data.rgOwnedApps.filter((n) => Number.isInteger(n) && n > 0) : [];
+    debugLog(`steam:owned-apps: the store lists ${ids.length} owned apps`);
+    return ids;
+  } catch (error) {
+    debugLog("steam:owned-apps: failed:", error?.message ?? error);
+    return [];
+  }
 });
 
 // ── Epic OAuth: BrowserWindow-based code extraction ──────────────────────

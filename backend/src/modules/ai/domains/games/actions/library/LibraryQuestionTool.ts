@@ -36,6 +36,22 @@ function listTitles(titles: string[]): string {
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
+/** Where a game came from: the store it was imported from, or added by hand. */
+const SOURCES = [
+  { key: "steam", label: "Steam", ask: /\bsteam\b/ },
+  { key: "epic", label: "Epic", ask: /\bepic\b/ },
+  { key: "manual", label: "added by you", ask: /\b(added (it |them |these |those )?(by|myself)|added by me|added manually|manually added|manual(ly)?)\b/ },
+] as const;
+
+const sourceOf = (game: any): "steam" | "epic" | "manual" => {
+  const stores = Object.keys(game.providers ?? {});
+  if (stores.includes("steam")) return "steam";
+  if (stores.includes("epic")) return "epic";
+  return "manual";
+};
+
+const SOURCE_LIST_LIMIT = 60;
+
 /**
  * Answers questions about the user's own library from the database:
  * backlog, counts, what's being played, finished, recently added, top rated.
@@ -50,10 +66,26 @@ export class LibraryQuestionTool extends BaseTool<LibraryQuestionInput, any> {
   async execute(input: LibraryQuestionInput, context: AIToolContext): Promise<AIToolResult<any>> {
     const q = (input.question || "").toLowerCase();
     const uid = new Types.ObjectId(context.userId);
-    const games = await LibraryGame.find({ userId: uid }).sort({ createdAt: -1 }).select("title progressStatus createdAt").lean();
+    const games = await LibraryGame.find({ userId: uid }).sort({ createdAt: -1 }).select("title progressStatus createdAt providers").lean();
 
     if (games.length === 0) {
       return this.success({ total: 0 }, "Your library is empty so far. Tell me a game to add, like \"add Hades\".");
+    }
+
+    // "list the games I own on Steam", "which games did I add myself": a list by source,
+    // before anything tries to read the sentence as the name of a game.
+    const wantedSources = SOURCES.filter((s) => s.ask.test(q));
+    if (wantedSources.length > 0) {
+      const lines = wantedSources.map((s) => {
+        const titles = games.filter((g: any) => sourceOf(g) === s.key).map((g: any) => g.title as string).sort((a, b) => a.localeCompare(b));
+        if (titles.length === 0) {
+          return s.key === "manual" ? "You haven't added any games yourself yet." : `You have no games from ${s.label} yet. Connect it in Settings to import your library.`;
+        }
+        const shown = titles.slice(0, SOURCE_LIST_LIMIT).map((t) => `- ${t}`).join("\n");
+        const more = titles.length > SOURCE_LIST_LIMIT ? `\n- and ${titles.length - SOURCE_LIST_LIMIT} more` : "";
+        return `${plural(titles.length, "game")} ${s.key === "manual" ? s.label : `from ${s.label}`}:\n${shown}${more}`;
+      });
+      return this.success({ sources: wantedSources.map((s) => s.key) }, lines.join("\n\n"));
     }
 
     // A question about one game ("what did I rate witcher 3?", "is celeste finished?"):

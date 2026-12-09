@@ -25,6 +25,20 @@ test.describe("Browse all games page", () => {
     await expect(page.getByText("1 of 3 games", { exact: true })).toBeVisible();
   });
 
+  test("the source filter has All sources, From Steam, From Epic and Added by me, and filters by them @positive", async ({ authedPage: page, api }) => {
+    await api.post("/provider/installations/refresh", { installations: { steam: [{ appId: 413150, name: "Stardew Valley", installPath: "C:/Steam/common/Stardew Valley" }] } });
+    await open(page, "/library/browse");
+    const source = page.getByRole("combobox", { name: "Ownership" });
+    await expect(source.locator("option")).toHaveText(["All sources", "From Steam", "From Epic", "Added by me"]);
+
+    await source.selectOption({ label: "From Steam" });
+    await expect.poll(() => titles(page)).toEqual(["Stardew Valley"]);
+    await source.selectOption({ label: "From Epic" });
+    await expect.poll(() => titles(page)).toEqual([]);
+    await source.selectOption({ label: "Added by me" });
+    await expect.poll(() => titles(page)).toEqual(["Celeste", "Elden Ring", "Hades"]);
+  });
+
   test("sorts Z-A @positive", async ({ authedPage: page }) => {
     await open(page, "/library/browse");
     await page.getByRole("combobox").nth(3).selectOption({ label: "Title (Z-A)" });

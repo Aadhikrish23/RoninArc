@@ -1,4 +1,4 @@
-import { Box, Button, Flex, Heading, HStack, Text, useColorMode, Skeleton } from "@chakra-ui/react";
+import { Box, Button, Flex, Heading, HStack, Text, Skeleton } from "@chakra-ui/react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 import { useNavigate } from "react-router-dom";
@@ -89,8 +89,6 @@ export default function HallHome() {
   const { refreshInstallations } = useProvider("steam");
   const [scanning, setScanning] = useState(false);
   const navigate = useNavigate();
-  const { colorMode } = useColorMode();
-  const dark = colorMode === "dark";
 
   const stage = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -353,7 +351,7 @@ export default function HallHome() {
   const playingNow = phase === "playing" || (phase === "idle" && Boolean(hero && runningGames.has(hero._id)));
 
   return (
-    <div ref={stage} className={`hh ${dark ? "" : "light"} ${phase !== "idle" ? "busy" : ""} ${spot.compact ? "compact" : ""} ${opening ? "opening" : ""}`} onPointerMove={onPointerMove}>
+    <div ref={stage} className={`hh ${phase !== "idle" ? "busy" : ""} ${spot.compact ? "compact" : ""} ${opening ? "opening" : ""}`} onPointerMove={onPointerMove}>
       {layers.urls.map((url, i) => (
         <div key={i} className={`hh-banner ${i === layers.front && hero ? "on" : ""}`} style={url ? { backgroundImage: cssUrl(url) } : undefined} />
       ))}
@@ -501,7 +499,7 @@ export default function HallHome() {
                 {playingNow ? "Playing" : "Resume"}
               </Button>
             )}
-            <Button variant="outline" borderColor="var(--line)" color="var(--ink)" _hover={{ bg: dark ? "whiteAlpha.200" : "blackAlpha.100" }} onClick={() => void openDetails(hero)}>
+            <Button variant="outline" borderColor="var(--line)" color="var(--ink)" _hover={{ bg: "whiteAlpha.200" }} onClick={() => void openDetails(hero)}>
               Game details
             </Button>
           </HStack>

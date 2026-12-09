@@ -38,9 +38,35 @@ async function applyOwnedLibrary(userId: string, owned: SteamOwnedGame[]) {
   return owned.length;
 }
 
-async function syncOwnedLibrary(userId: string, steamId64: string) {
+/** The ids the desktop app read from the signed-in Steam store: whole numbers only, a sane number of them. */
+function cleanAppIds(value: unknown): number[] {
+  if (!Array.isArray(value)) return [];
+  const ids = value.filter((v): v is number => Number.isInteger(v) && v > 0 && v < 2_000_000_000);
+  return [...new Set(ids)].slice(0, 5000);
+}
+
+/**
+ * Everything the account owns. GetOwnedGames leaves out free games, demos and playtests that were
+ * never bought; the desktop app reads those ids from the signed-in store session and sends them
+ * along (`extraAppIds`). When it sends none (signed out of the store, or a browser), the last list
+ * it did send is reused, so a resync never drops those games.
+ */
+async function collectOwned(owned: SteamOwnedGame[], sent: unknown, stored: number[] | undefined) {
+  const fresh = cleanAppIds(sent);
+  const wanted = fresh.length > 0 ? fresh : cleanAppIds(stored);
+  const have = new Set(owned.map((g) => g.appid));
+  const missing = wanted.filter((id) => !have.has(id));
+  const extra = missing.length > 0 ? await steamWebApiService.getStoreGames(missing) : [];
+  const games: SteamOwnedGame[] = [...owned, ...extra.map((g) => ({ appid: g.appid, name: g.name, playtime_forever: 0 }))];
+  // Remember what resolved, but only when the desktop really sent a list this time.
+  return { games, extraAppIds: fresh.length > 0 ? extra.map((g) => g.appid) : undefined, extraCount: extra.length };
+}
+
+async function syncOwnedLibrary(userId: string, steamId64: string, sent: unknown, stored: number[] | undefined) {
   const owned = await steamWebApiService.getOwnedGames(steamId64);
-  return applyOwnedLibrary(userId, owned);
+  const all = await collectOwned(owned, sent, stored);
+  await applyOwnedLibrary(userId, all.games);
+  return all;
 }
 
 class SteamProvider implements GameProvider {
@@ -64,7 +90,7 @@ class SteamProvider implements GameProvider {
   }
 
   async connect(userId: string, body: any) {
-    const { openIdParams, localGames = [] } = body;
+    const { openIdParams, localGames = [], extraAppIds } = body;
     if (!openIdParams) {
       throw new AppError("Missing Steam sign-in response. Please try connecting again.", 400);
     }
@@ -78,7 +104,8 @@ class SteamProvider implements GameProvider {
     // profile must fail the whole connect, not leave the account marked
     // connected with an empty library (getStatus has no other way to tell
     // "connected with 0 games" apart from "connected but sync failed").
-    const owned = await steamWebApiService.getOwnedGames(steamId64);
+    const ownedByApi = await steamWebApiService.getOwnedGames(steamId64);
+    const all = await collectOwned(ownedByApi, extraAppIds, undefined);
     const summary = await steamWebApiService.getPlayerSummary(steamId64).catch(() => null);
     const displayName = summary?.personaname || "Steam User";
 
@@ -89,11 +116,12 @@ class SteamProvider implements GameProvider {
           displayName,
           connectedAt: new Date(),
           lastSyncAt: new Date(),
+          ...(all.extraAppIds ? { extraAppIds: all.extraAppIds } : {}),
         },
       },
     });
 
-    await applyOwnedLibrary(userId, owned);
+    await applyOwnedLibrary(userId, all.games);
 
     if (localGames.length > 0) {
       await syncService.syncInstallationsOnly(userId, "steam", formatLocalGames(localGames));
@@ -119,7 +147,7 @@ class SteamProvider implements GameProvider {
   }
 
   async resync(userId: string, body: any) {
-    const { localGames = [] } = body;
+    const { localGames = [], extraAppIds } = body;
 
     const user = await User.findById(userId);
     const steamId64 = user?.providers?.steam?.steamId64;
@@ -127,7 +155,8 @@ class SteamProvider implements GameProvider {
       throw new AppError("Steam account is not connected. Please reconnect.", 400);
     }
 
-    const imported = await syncOwnedLibrary(userId, steamId64);
+    const synced = await syncOwnedLibrary(userId, steamId64, extraAppIds, user?.providers?.steam?.extraAppIds);
+    const imported = synced.games.length;
 
     if (localGames.length > 0) {
       await syncService.syncInstallationsOnly(userId, "steam", formatLocalGames(localGames));
@@ -136,6 +165,7 @@ class SteamProvider implements GameProvider {
     await User.findByIdAndUpdate(userId, {
       $set: {
         "providers.steam.lastSyncAt": new Date(),
+        ...(synced.extraAppIds ? { "providers.steam.extraAppIds": synced.extraAppIds } : {}),
       },
     });
 

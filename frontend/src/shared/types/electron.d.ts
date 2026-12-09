@@ -38,6 +38,9 @@ declare global {
       /** endedAt: when the game was last seen running (ISO); older desktop builds don't send it. */
       onGameExited?: (callback: (gameId: string, endedAt?: string) => void) => () => void;
 
+      /** Every app id the signed-in Steam store session says the account owns ([] if not signed in). Older desktop builds lack it. */
+      getSteamOwnedAppIds?: () => Promise<number[]>;
+
       scanSteamGames: () => Promise<
         {
           appId: string;

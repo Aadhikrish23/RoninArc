@@ -1,9 +1,7 @@
 .hh{--ink:#fff;--mute:#b6b6bd;--line:rgba(255,255,255,.4);--scrim:14,14,16;position:relative;isolation:isolate;overflow:hidden;
   height:calc(100dvh - 65px);min-height:520px;background:#0e0e10;color:var(--ink)}
-.hh.light{--ink:#17171a;--mute:#4a4a52;--line:rgba(0,0,0,.4);--scrim:233,229,220;background:#e9e5dc}
 .hh-banner{position:absolute;inset:0;background:center 25%/cover no-repeat;opacity:0;transition:opacity .9s ease;filter:brightness(1.35) saturate(1.1)}
 .hh-banner.on{opacity:1}
-.hh.light .hh-banner{filter:none}
 .hh-scrim{position:absolute;inset:0;background:
   linear-gradient(180deg,rgba(var(--scrim),.95) 0%,rgba(var(--scrim),0) 14%),
   linear-gradient(90deg,rgba(var(--scrim),.85) 0%,rgba(var(--scrim),.4) 28%,rgba(var(--scrim),0) 55%),

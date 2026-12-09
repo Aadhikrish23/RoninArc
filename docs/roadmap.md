@@ -1,6 +1,6 @@
 # RoninArc roadmap
 
-Current release: **2.0.1**, on [GitHub releases](https://github.com/Aadhikrish23/RoninArc/releases).
+Current release: **2.0.2**, on [GitHub releases](https://github.com/Aadhikrish23/RoninArc/releases).
 
 ## Done
 
@@ -91,6 +91,12 @@ Current release: **2.0.1**, on [GitHub releases](https://github.com/Aadhikrish23
 - **The AI fallback chain had been dead since 2026-11-18**, when NVIDIA retired both fallback models. The client now logs every model failure in production too, drops a retired model (HTTP 404/410) until restart, and still reports a clear error if none are left.
 - "Read me my notes" is always a library lookup, whichever step the model plans.
 - **`backend/scripts/ai-model-eval.cjs`** replays a real prompt from an app log with 24 varied messages and scores each model, so model changes are judged before they ship (the test suite uses a stand-in model and cannot).
+
+### Done in 2.0.2 (2026-12-09)
+
+- Steam: also imports games the Web API hides and free games, demos and playtests (read from the signed-in store session; not checked on a real session yet).
+- Assistant: lists games by source; everyday words no longer name a game.
+- Library source filter: All, From Steam, From Epic, Added by me. Home keeps its dark scene in the light theme.
 
 ### Done in 2.0.1 (2026-12-08)
 

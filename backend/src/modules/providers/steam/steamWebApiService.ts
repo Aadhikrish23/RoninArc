@@ -42,6 +42,9 @@ const getOwnedGames = async (steamId64: string): Promise<SteamOwnedGame[]> => {
       format: "json",
       include_appinfo: true,
       include_played_free_games: true,
+      include_free_sub: true,
+      // Steam hides apps it hasn't "vetted" (often newer indie games) unless this is false.
+      skip_unvetted_apps: false,
     },
   });
 
@@ -68,7 +71,38 @@ const getPlayerSummary = async (steamId64: string): Promise<SteamPlayerSummary |
   return players && players.length > 0 ? players[0] : null;
 };
 
+/** Public store lookup (no key, so it never goes through keygate). */
+const STORE_BROWSE_URL = "https://api.steampowered.com/IStoreBrowseService/GetItems/v1/";
+const STORE_CHUNK = 100;
+
+/**
+ * Names the given app ids and keeps only the games (not DLC, soundtracks, tools).
+ * GetOwnedGames never lists free games, demos or playtests the account was never
+ * charged for; the desktop app finds those ids in the signed-in store session, and
+ * this turns the ids into titles. An id Steam can't name is dropped.
+ */
+const getStoreGames = async (appIds: number[]): Promise<{ appid: number; name: string }[]> => {
+  const found: { appid: number; name: string }[] = [];
+  for (let i = 0; i < appIds.length; i += STORE_CHUNK) {
+    const chunk = appIds.slice(i, i + STORE_CHUNK);
+    const input = { ids: chunk.map((appid) => ({ appid })), context: { language: "english", country_code: "US" }, data_request: {} };
+    try {
+      const response = await axios.get(STORE_BROWSE_URL, { params: { input_json: JSON.stringify(input) }, timeout: 15_000 });
+      for (const item of response.data?.response?.store_items ?? []) {
+        // type 0 is a game; 4 is DLC, 6 music, 1 software and so on.
+        if (item?.success === 1 && item.type === 0 && typeof item.name === "string" && item.name.trim()) {
+          found.push({ appid: item.appid, name: item.name.trim() });
+        }
+      }
+    } catch (error) {
+      console.warn("[steam] store lookup failed for a batch of app ids:", error instanceof Error ? error.message : error);
+    }
+  }
+  return found;
+};
+
 export default {
   getOwnedGames,
   getPlayerSummary,
+  getStoreGames,
 };

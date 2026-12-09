@@ -205,6 +205,16 @@ test.describe("AI: round 11 names and renames", () => {
   test("'the witcher' is The Witcher 3 when it's the only Witcher @positive", () => {
     expect(namedTitles("yo just beat the witcher finally, mark it done", owned)).toEqual(["The Witcher 3: Wild Hunt"]);
   });
+  // Reported 2026-12-09: "list the games that i have owned on steam" was answered about "I Have No Mouth, and I Must Scream".
+  test("'i have' in a request doesn't name I Have No Mouth, and I Must Scream @negative", () => {
+    const withIhnm = [...owned, "I Have No Mouth, and I Must Scream"];
+    expect(namedTitles("list the games that i have owned on steam", withIhnm)).toEqual([]);
+    expect(namedTitles("which games do i have on epic", withIhnm)).toEqual([]);
+  });
+  test("the game itself is still named by its title @positive", () => {
+    const withIhnm = [...owned, "I Have No Mouth, and I Must Scream"];
+    expect(namedTitles("did i finish i have no mouth and i must scream", withIhnm)).toEqual(["I Have No Mouth, and I Must Scream"]);
+  });
   test("'last night' doesn't typo-match Hollow Knight @negative", () => {
     expect(namedTitles("started hades last night", owned)).toEqual([]);
   });

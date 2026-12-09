@@ -33,6 +33,11 @@ contextBridge.exposeInMainWorld("electronAPI", {
     return await ipcRenderer.invoke("steam:scan");
   },
 
+  /** Every app id the signed-in Steam store session says the account owns ([] if not signed in). */
+  getSteamOwnedAppIds: async () => {
+    return await ipcRenderer.invoke("steam:owned-apps");
+  },
+
   /**
    * Opens a child BrowserWindow for Epic OAuth.
    * Returns:

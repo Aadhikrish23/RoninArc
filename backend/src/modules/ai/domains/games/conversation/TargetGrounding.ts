@@ -70,6 +70,19 @@ const STYLE_WORDS = new Set([
   "shooter", "simulator", "tactics", "fantasy", "rpg", "indie", "stealth", "multiplayer", "online", "battle", "royale", "idle", "tycoon",
 ]);
 
+/**
+ * Everyday words around a request ("list the games that I have owned"). A stretch made only of these
+ * isn't naming a game, even when a title starts the same way: "i have" is not "I Have No Mouth, and
+ * I Must Scream".
+ */
+const CHATTER = new Set([
+  "i", "me", "my", "mine", "you", "your", "we", "us", "he", "she", "they", "have", "has", "had", "having", "own", "owns",
+  "owned", "got", "get", "do", "does", "did", "am", "is", "are", "was", "were", "be", "been", "what", "which", "who",
+  "list", "show", "tell", "give", "all", "any", "some", "that", "on", "in", "from", "with", "for", "to", "at", "by",
+  "games", "game", "library", "can", "could", "please", "much", "many", "how", "there", "just", "only",
+  "must", "would", "should", "will", "need", "want", "like",
+]);
+
 /** Does `text` name the game `title` (whole title, abbreviation, distinctive word, or a close typo of one)? */
 export function mentions(text: string, title: string): boolean {
   const words = tokens(text);
@@ -84,6 +97,7 @@ export function mentions(text: string, title: string): boolean {
       // "out of the soulslike collection": "of the" alone doesn't name "Return of the Obra Dinn".
       if (words.slice(i, i + size).every((w) => GENERIC.has(w))) continue;
       const window = words.slice(i, i + size).join(" ");
+      if (words.slice(i, i + size).every((w) => CHATTER.has(w) || GENERIC.has(w)) && window !== tokens(title).join(" ")) continue;
       if (words.slice(i, i + size).every((w) => STYLE_WORDS.has(w)) && window !== tokens(title).join(" ")) continue;
       const expanded = expandAbbreviation(window);
       if (expanded && titleMatchScore(expanded, title) >= 90) return true;
@@ -104,6 +118,8 @@ export function mentions(text: string, title: string): boolean {
   // A distinctive word of the title, typed exactly or with a small typo.
   return words.some((w) =>
     w.length >= 4 &&
+    // "have" in "which games do i have" isn't naming I Have No Mouth, and I Must Scream.
+    !CHATTER.has(w) &&
     // Typos only count on longer words: "play" is one letter from "slay" (Slay the Spire).
     // Everyday words are never typos of a title: "started" is two letters from "stardew".
     // Two typos need a long word: "shorter" is two letters from "shelter" (Fallout Shelter).

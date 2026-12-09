@@ -21,6 +21,15 @@ async function tryScanLocalSteamLibrary(): Promise<any[]> {
   }
 }
 
+/** Steam's Web API hides free games and demos; the desktop app can read them from the signed-in store. */
+async function tryGetSteamOwnedAppIds(): Promise<number[]> {
+  try {
+    return (await window.electronAPI?.getSteamOwnedAppIds?.()) ?? [];
+  } catch {
+    return [];
+  }
+}
+
 export type ProviderConnectionState =
   | "loading"
   | "connecting"
@@ -290,6 +299,7 @@ export function ProviderProvider({ children }: { children: React.ReactNode }) {
         // Opportunistic only: if we're running in the desktop app, also seed
         // installed-state in this same connect call. Never blocks on failure.
         const localGames = providerId === "steam" ? await tryScanLocalSteamLibrary() : [];
+        const extraAppIds = providerId === "steam" ? await tryGetSteamOwnedAppIds() : [];
 
         updateProviderState(providerId, (prev) => ({
           ...prev,
@@ -303,6 +313,7 @@ export function ProviderProvider({ children }: { children: React.ReactNode }) {
           authorizationCode,
           openIdParams,
           localGames,
+          extraAppIds,
         });
 
         updateProviderState(providerId, {
@@ -447,7 +458,8 @@ export function ProviderProvider({ children }: { children: React.ReactNode }) {
         // opportunistically refreshes installed-state when running in the
         // desktop app.
         const localGames = providerId === "steam" ? await tryScanLocalSteamLibrary() : [];
-        const result = await providerApi.resync(providerId, { localGames });
+        const extraAppIds = providerId === "steam" ? await tryGetSteamOwnedAppIds() : [];
+        const result = await providerApi.resync(providerId, { localGames, extraAppIds });
 
         await refresh(providerId);
         updateProviderState(providerId, (prev) => ({

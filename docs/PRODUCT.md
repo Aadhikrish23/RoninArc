@@ -1,6 +1,6 @@
 # RoninArc product document
 
-Version 2.0.1 (December 2026). Status: early beta, shared with invited testers.
+Version 2.0.2 (December 2026). Status: early beta, shared with invited testers.
 
 ## What it is
 
@@ -53,6 +53,7 @@ It brings every game you own into one place, whatever store it came from. You tr
 - **Steam and Epic:**
   - Sign in once to import the whole owned library, and resync whenever.
   - Installed games are found on the PC and can be launched.
+  - Steam's Web API leaves out free games, demos and playtests, so the desktop app also reads the owned list from the signed-in Steam store when it can.
   - Owned games that aren't installed get an "Open in Steam/Epic" button.
 - **Launching and play time:** launch from an exe or through Steam/Epic. The session ends when the game's own process closes.
 - **AI assistant** (floating button and full page). It understands requests like these:

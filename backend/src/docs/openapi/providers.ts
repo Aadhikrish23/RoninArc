@@ -151,6 +151,7 @@ export const providerPaths = {
             openIdParams: { type: "string", description: "Steam only." },
             authorizationCode: { type: "string", description: "Epic only." },
             localGames: { type: "array", items: { type: "object" }, description: "Optional local scan to mark installs." },
+            extraAppIds: { type: "array", items: { type: "integer" }, description: "Steam only: app ids the desktop read from the signed-in store (free games, demos the Web API hides)." },
           },
         },
         { openIdParams: "openid.ns=…&openid.mode=id_res&openid.claimed_id=…" },

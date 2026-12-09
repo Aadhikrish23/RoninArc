@@ -115,7 +115,8 @@ export default function BrowsePage() {
       const isOwned = game.providers && Object.keys(game.providers).length > 0;
       const matchOwnership =
         selectedOwnership === "all" ||
-        (selectedOwnership === "owned" && isOwned) ||
+        (selectedOwnership === "steam" && !!game.providers?.steam) ||
+        (selectedOwnership === "epic" && !!game.providers?.epic) ||
         (selectedOwnership === "manual" && !isOwned);
 
       // 4. Installation
@@ -231,7 +232,8 @@ export default function BrowsePage() {
               bg={useColorModeValue("white", "gray.800")}
             >
               <option value="all">All sources</option>
-              <option value="owned">From Steam / Epic</option>
+              <option value="steam">From Steam</option>
+              <option value="epic">From Epic</option>
               <option value="manual">Added by me</option>
             </Select>
             <Select

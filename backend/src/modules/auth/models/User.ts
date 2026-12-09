@@ -27,6 +27,8 @@ interface UserDocument extends mongoose.Document {
       displayName: string;
       connectedAt: Date;
       lastSyncAt?: Date;
+      /** App ids the desktop found in the store session that the Web API hides (free games, demos). */
+      extraAppIds?: number[];
     };
   };
 
@@ -94,6 +96,7 @@ const userSchema = new mongoose.Schema<UserDocument>(
           displayName: String,
           connectedAt: Date,
           lastSyncAt: Date,
+          extraAppIds: { type: [Number], default: undefined },
         },
         default: undefined,
       },
