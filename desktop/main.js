@@ -594,20 +594,71 @@ handleTrusted("steam:scan", async () => {
 // lists every app the signed-in account owns, so read that with the cookies the Steam sign-in
 // window left behind. Returns [] when the store session isn't signed in (the backend then keeps
 // the last list it was given).
+const STEAM_USERDATA_URL = "https://store.steampowered.com/dynamicstore/userdata/";
+let steamStoreSignInDeclined = false;
+
+function ownedAppIdsFrom(data) {
+  return Array.isArray(data?.rgOwnedApps) ? data.rgOwnedApps.filter((n) => Number.isInteger(n) && n > 0) : [];
+}
+
+// The OpenID sign-in only signs the user in on steamcommunity.com, so the store usually answers
+// with an empty list. Ask once for a store sign-in; the login redirects straight to the userdata
+// JSON, which we read. The cookies stay, so later syncs need no window.
+function signInToSteamStore() {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (ids) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (!win.isDestroyed()) win.close();
+      resolve(ids);
+    };
+    const win = new BrowserWindow({
+      width: 560,
+      height: 720,
+      title: "Steam store — Sign in to import all your games",
+      show: true,
+      webPreferences: { contextIsolation: true, nodeIntegration: false },
+    });
+    win.setParentWindow(BrowserWindow.getAllWindows()[0] ?? null);
+    const timer = setTimeout(() => finish([]), 5 * 60 * 1000);
+    const check = async (url) => {
+      if (settled || !url || !url.startsWith(STEAM_USERDATA_URL)) return;
+      try {
+        const text = await win.webContents.executeJavaScript("document.body ? document.body.innerText : ''");
+        const ids = ownedAppIdsFrom(JSON.parse(text));
+        debugLog(`steam:owned-apps: sign-in window read ${ids.length} owned apps`);
+        if (ids.length > 0) finish(ids);
+      } catch (error) {
+        debugLog("steam:owned-apps: sign-in window parse failed:", error?.message ?? error);
+      }
+    };
+    win.webContents.on("did-navigate", (_e, url) => void check(url));
+    win.webContents.on("did-finish-load", () => void check(win.webContents.getURL()));
+    win.on("closed", () => {
+      if (!settled) steamStoreSignInDeclined = true;
+      finish([]);
+    });
+    win.loadURL("https://store.steampowered.com/login/?redir=dynamicstore%2Fuserdata%2F");
+  });
+}
+
 handleTrusted("steam:owned-apps", async () => {
   try {
-    const response = await session.defaultSession.fetch("https://store.steampowered.com/dynamicstore/userdata/", {
+    const response = await session.defaultSession.fetch(STEAM_USERDATA_URL, {
       credentials: "include",
       headers: { Accept: "application/json" },
     });
-    if (!response.ok) {
+    if (response.ok) {
+      const ids = ownedAppIdsFrom(await response.json());
+      debugLog(`steam:owned-apps: the store lists ${ids.length} owned apps`);
+      if (ids.length > 0) return ids;
+    } else {
       debugLog("steam:owned-apps: store answered", response.status);
-      return [];
     }
-    const data = await response.json();
-    const ids = Array.isArray(data?.rgOwnedApps) ? data.rgOwnedApps.filter((n) => Number.isInteger(n) && n > 0) : [];
-    debugLog(`steam:owned-apps: the store lists ${ids.length} owned apps`);
-    return ids;
+    if (steamStoreSignInDeclined) return [];
+    return await signInToSteamStore();
   } catch (error) {
     debugLog("steam:owned-apps: failed:", error?.message ?? error);
     return [];
