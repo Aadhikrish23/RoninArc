@@ -177,38 +177,13 @@ test.describe("Settings", () => {
     await expect(page.getByText("Not connected", { exact: true })).toHaveCount(2);
   });
 
-  test("changes the password and signs out @positive", async ({ authedPage: page, anon, user }) => {
+  test("change password asks for no current password and emails a link @positive", async ({ authedPage: page }) => {
     await open(page, "/settings");
     await page.getByRole("button", { name: "Change password" }).click();
     const d = page.getByRole("dialog", { name: "Change password" });
-    await d.getByRole("textbox", { name: "Current Password" }).fill(user.password);
-    await d.getByRole("textbox", { name: "New Password" }).fill("Another-Pass-77");
-    await d.getByRole("textbox", { name: "Confirm password" }).fill("Another-Pass-77");
-    await d.getByRole("button", { name: "Change password" }).click();
-    await expect(page).toHaveURL(/#\/login$/);
-    expect((await anon.post("/auth/login", { email: user.email, password: "Another-Pass-77" })).status()).toBe(200);
-  });
-
-  test("mismatched new passwords are refused @negative", async ({ authedPage: page }) => {
-    await open(page, "/settings");
-    await page.getByRole("button", { name: "Change password" }).click();
-    const d = page.getByRole("dialog", { name: "Change password" });
-    await d.getByRole("textbox", { name: "Current Password" }).fill("whatever1");
-    await d.getByRole("textbox", { name: "New Password" }).fill("Another-Pass-77");
-    await d.getByRole("textbox", { name: "Confirm password" }).fill("Different-77");
-    await d.getByRole("button", { name: "Change password" }).click();
-    await expectToast(page, "Failed", "Passwords do not match");
-  });
-
-  test("a wrong current password shows the server error @negative", async ({ authedPage: page }) => {
-    await open(page, "/settings");
-    await page.getByRole("button", { name: "Change password" }).click();
-    const d = page.getByRole("dialog", { name: "Change password" });
-    await d.getByRole("textbox", { name: "Current Password" }).fill("wrong-pass-1");
-    await d.getByRole("textbox", { name: "New Password" }).fill("Another-Pass-77");
-    await d.getByRole("textbox", { name: "Confirm password" }).fill("Another-Pass-77");
-    await d.getByRole("button", { name: "Change password" }).click();
-    await expectToast(page, "Failed", "Current password incorrect");
+    await expect(d.getByRole("textbox")).toHaveCount(0);
+    await d.getByRole("button", { name: "Email me a link" }).click();
+    await expect(d.getByText("We emailed a link")).toBeVisible();
   });
 
   test("logout everywhere returns to login @positive", async ({ authedPage: page }) => {

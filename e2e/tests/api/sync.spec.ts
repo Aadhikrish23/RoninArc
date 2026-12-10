@@ -279,6 +279,23 @@ test.describe("RoninArc Cloud accounts", () => {
     expect((await request.post(`${API_URL}/auth/login`, { data: { email: user.email, password: "Res3tPass!" } })).status()).toBe(200);
   });
 
+  test("a signed-in user gets a change-password link without knowing the current password @positive", async ({ api, user, request }) => {
+    await link(api, user);
+    const ask = await api.post("/auth/password-link");
+    expect(ask.status()).toBe(200);
+    expect(String((await ask.json()).Message)).toContain("We emailed a link");
+
+    const emails = await (await request.get(`${RESEND_URL}/__emails?to=${encodeURIComponent(user.email)}`)).json();
+    expect(emails).toHaveLength(1);
+    const token = new URL(String(emails[0].text).match(/https?:\/\/\S+reset-password\?token=\S+/)![0]).searchParams.get("token");
+    expect((await request.post(`${CLOUD_URL}/auth/reset-password`, { data: { token, password: "Link3dPass!" } })).status()).toBe(200);
+    expect((await request.post(`${API_URL}/auth/login`, { data: { email: user.email, password: "Link3dPass!" } })).status()).toBe(200);
+  });
+
+  test("the change-password link needs a signed-in user @negative", async ({ request }) => {
+    expect((await request.post(`${API_URL}/auth/password-link`)).status()).toBe(401);
+  });
+
   test("forgot password never reveals whether an account exists @negative", async ({ request }) => {
     const res = await request.post(`${CLOUD_URL}/auth/forgot-password`, { data: { identifier: `${uniqueName()}@nowhere.example` } });
     expect(res.status()).toBe(200);

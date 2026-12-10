@@ -9,6 +9,9 @@ const changePassword = async (currentPassword: string, newPassword: string) => {
     newPassword,
   });
 };
+const sendPasswordLink = async () => {
+  return (await api.post<{ Status: string; Message: string }>("auth/password-link", undefined, { timeout: 20_000 })).data.Message;
+};
 const deleteAccount = async (password: string) => {
   return api.delete("auth/account", {
     data: {
@@ -19,5 +22,6 @@ const deleteAccount = async (password: string) => {
 export default {
   logoutAllDevices,
   changePassword,
+  sendPasswordLink,
   deleteAccount,
 };

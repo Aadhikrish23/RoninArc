@@ -172,6 +172,19 @@ export const authPaths = {
       },
     },
   },
+  "/auth/password-link": {
+    post: {
+      tags,
+      summary: "Email me a link to set a new password",
+      description: "For a signed-in user who wants a new password without typing the current one. The link goes to the account's own email (same single-use, 30-minute link as forgot password); saving a new password signs every device out.",
+      security: bearerAuth,
+      responses: {
+        200: okMessage("Link emailed.", "We emailed a link to ab***@example.com. Open it to set a new password."),
+        400: appError("The account has no email.", "Add an email to your account first; the link is sent there."),
+        401: appError("Not signed in.", "No token provided"),
+      },
+    },
+  },
   "/auth/change-password": {
     patch: {
       tags,

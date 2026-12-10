@@ -1,6 +1,6 @@
 # RoninArc roadmap
 
-Current release: **2.0.4**, on [GitHub releases](https://github.com/Aadhikrish23/RoninArc/releases).
+Current release: **2.0.5**, on [GitHub releases](https://github.com/Aadhikrish23/RoninArc/releases).
 
 ## Done
 
@@ -91,6 +91,9 @@ Current release: **2.0.4**, on [GitHub releases](https://github.com/Aadhikrish23
 - **The AI fallback chain had been dead since 2026-11-18**, when NVIDIA retired both fallback models. The client now logs every model failure in production too, drops a retired model (HTTP 404/410) until restart, and still reports a clear error if none are left.
 - "Read me my notes" is always a library lookup, whichever step the model plans.
 - **`backend/scripts/ai-model-eval.cjs`** replays a real prompt from an app log with 24 varied messages and scores each model, so model changes are judged before they ship (the test suite uses a stand-in model and cannot).
+
+### Done in 2.0.5 (2026-12-10)
+- Change password (PC and phone) no longer asks for the current password: it emails a link to the account's own email, and opening it sets the new password (same single-use 30-minute link as Forgot password).
 
 ### Done in 2.0.4 (2026-12-09)
 - Steam: the owned list now comes from the account's licenses page (the store's owned-apps list is empty), matched to games by name. All 37 of the tester's games import. Newer games get their real cover art from the store's asset list.

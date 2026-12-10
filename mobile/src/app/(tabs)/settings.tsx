@@ -26,9 +26,7 @@ export default function Settings() {
   const { user, signOut } = useAuth();
   const [busy, setBusy] = useState<"password" | "out" | "delete" | null>(null);
   const [changing, setChanging] = useState(false);
-  const [current, setCurrent] = useState("");
-  const [next, setNext] = useState("");
-  const [confirm, setConfirm] = useState("");
+  const [linkSent, setLinkSent] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deletePassword, setDeletePassword] = useState("");
@@ -36,17 +34,14 @@ export default function Settings() {
 
   const name = user?.name ?? "";
 
-  const changePassword = async () => {
-    if (next !== confirm) return setPasswordError("The new passwords don't match.");
+  const sendPasswordLink = async () => {
     setBusy("password");
     setPasswordError(null);
     try {
-      await api("/auth/change-password", { method: "PATCH", body: { currentPassword: current, newPassword: next } });
-      // Every device is signed out on a password change, this one included.
-      Alert.alert("Password changed", "Sign in again with your new password. Your PC asks for it the next time it syncs.");
-      await signOut();
+      const res = await api<{ Message: string }>("/auth/password-link", { method: "POST" });
+      setLinkSent(res?.Message ?? "We emailed you a link.");
     } catch (e) {
-      setPasswordError(e instanceof Error ? e.message : "Couldn't change the password.");
+      setPasswordError(e instanceof Error ? e.message : "Couldn't send the link.");
     } finally {
       setBusy(null);
     }
@@ -93,30 +88,32 @@ export default function Settings() {
         <SettingsPanel>
           <SettingsRow
             label="Password"
-            detail="Changing it signs you out everywhere, this phone included."
-            actions={changing ? undefined : <Button title="Change password" size="sm" variant="outline" onPress={() => setChanging(true)} />}
+            detail="We email a link to your account's email; opening it lets you set a new password, no need for the old one. Saving it signs you out everywhere."
+            actions={
+              changing ? undefined : <Button title="Change password" size="sm" variant="outline" onPress={() => setChanging(true)} />
+            }
           >
             {changing ? (
               <View style={{ gap: space.md }}>
-                <Field label="Current password" value={current} onChangeText={setCurrent} secureTextEntry autoComplete="current-password" />
-                <Field label="New password" value={next} onChangeText={setNext} secureTextEntry autoComplete="new-password" hint="At least 8 characters." />
-                <Field label="Confirm password" value={confirm} onChangeText={setConfirm} secureTextEntry autoComplete="new-password" />
+                {linkSent ? (
+                  <T size="sm" accessibilityLiveRegion="polite">
+                    {linkSent}
+                  </T>
+                ) : null}
                 {passwordError ? (
                   <T tone="danger" size="sm" accessibilityLiveRegion="polite">
                     {passwordError}
                   </T>
                 ) : null}
                 <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap" }}>
-                  <Button title="Change password" size="sm" variant="solid" disabled={!current || next.length < 8 || !confirm} loading={busy === "password"} onPress={changePassword} />
+                  {linkSent ? null : <Button title="Email me a link" size="sm" variant="solid" loading={busy === "password"} onPress={sendPasswordLink} />}
                   <Button
-                    title="Cancel"
+                    title={linkSent ? "Done" : "Cancel"}
                     size="sm"
                     variant="ghost"
                     onPress={() => {
                       setChanging(false);
-                      setCurrent("");
-                      setNext("");
-                      setConfirm("");
+                      setLinkSent(null);
                       setPasswordError(null);
                     }}
                   />
