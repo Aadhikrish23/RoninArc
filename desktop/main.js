@@ -1,5 +1,5 @@
 // desktop/main.js
-const { app, BrowserWindow, ipcMain, dialog, shell, session } = require("electron");
+const { app, BrowserWindow, ipcMain, dialog, shell, session, net } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
 const { spawn, exec } = require("node:child_process");
@@ -594,71 +594,131 @@ handleTrusted("steam:scan", async () => {
 // lists every app the signed-in account owns, so read that with the cookies the Steam sign-in
 // window left behind. Returns [] when the store session isn't signed in (the backend then keeps
 // the last list it was given).
-const STEAM_USERDATA_URL = "https://store.steampowered.com/dynamicstore/userdata/";
+const STEAM_LICENSES_URL = "https://store.steampowered.com/account/licenses/";
 let steamStoreSignInDeclined = false;
 
-function ownedAppIdsFrom(data) {
-  return Array.isArray(data?.rgOwnedApps) ? data.rgOwnedApps.filter((n) => Number.isInteger(n) && n > 0) : [];
+function steamNameKey(name) {
+  return String(name).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 }
 
-// The OpenID sign-in only signs the user in on steamcommunity.com, so the store usually answers
-// with an empty list. Ask once for a store sign-in; the login redirects straight to the userdata
-// JSON, which we read. The cookies stay, so later syncs need no window.
-function signInToSteamStore() {
+// Licenses whose Steam name differs from the game's current store name.
+const STEAM_LICENSE_ALIASES = [
+  [/^splitgate 2$/i, { term: "Splitgate: Arena Reloaded" }],
+  [/^사화/, { term: "SaHwa" }],
+  [/^counter-strike: global offensive/i, { id: 730 }],
+];
+
+// "Remove Game - Standard Edition" / "Game Limited Free Promotional Package - Sep 2026" -> "Game"
+function cleanLicenseName(name) {
+  return String(name)
+    .replace(/^Remove\s+/, "")
+    .replace(/\s*[-–:]?\s*(Limited )?Free Promotional Package.*$/i, "")
+    .replace(/\s*[-–:]?\s*(Free|Standard|Deluxe|Ultimate|Gold|Premium|Complete|Definitive|Digital|Anniversary|GOTY|Collector'?s)( Deluxe)?( Edition)?$/i, "")
+    .trim();
+}
+
+async function steamSearchApps(term) {
+  const response = await net.fetch(
+    `https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(term)}&l=english&cc=us`,
+  );
+  if (!response.ok) return [];
+  return ((await response.json())?.items ?? []).filter((item) => item.type === "app" && Number.isInteger(item.id));
+}
+
+async function steamAppIdForName(name) {
+  const clean = cleanLicenseName(name);
+  if (clean.length < 2) return null;
+  const alias = STEAM_LICENSE_ALIASES.find(([pattern]) => pattern.test(clean))?.[1];
+  if (alias?.id) return alias.id;
+  const term = alias?.term ?? clean;
+  const key = steamNameKey(term);
+  const pick = (items) =>
+    items.find((item) => steamNameKey(item.name) === key) ??
+    (key.length >= 5 ? items.find((item) => steamNameKey(item.name).startsWith(key)) : undefined);
+  let hit = pick(await steamSearchApps(term));
+  if (!hit && clean.includes(" - ")) {
+    // "Game - Prologue": the store lists it under the full name; search by the first part.
+    const fullKey = steamNameKey(clean);
+    hit = (await steamSearchApps(clean.split(" - ")[0])).find((item) => steamNameKey(item.name) === fullKey);
+  }
+  return hit ? hit.id : null;
+}
+
+async function steamAppIdsForNames(names) {
+  const ids = new Set();
+  const missed = [];
+  const mapped = [];
+  for (const name of names) {
+    try {
+      const id = await steamAppIdForName(name);
+      mapped.push(`${name} => ${id ?? "none"}`);
+      if (id) ids.add(id);
+      else missed.push(name);
+    } catch {
+      missed.push(name);
+    }
+  }
+  debugLog("steam:owned-apps: mapping:", mapped.join(" || "));
+  debugLog(`steam:owned-apps: ${names.length} licenses -> ${ids.size} app ids; not matched: ${missed.join(" | ")}`);
+  return [...ids];
+}
+
+// Steam's Web API leaves out free games, demos and playtests that were never bought, and its store
+// "owned apps" list is now empty. The account's licenses page still lists everything, but only when
+// signed in on the store (the OpenID sign-in covers steamcommunity.com only). Load it in a hidden
+// window; if Steam asks for a login, show that window so the user can sign in once.
+function readSteamLicenseNames() {
   return new Promise((resolve) => {
     let settled = false;
-    const finish = (ids) => {
+    const finish = (names) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       if (!win.isDestroyed()) win.close();
-      resolve(ids);
+      resolve(names);
     };
     const win = new BrowserWindow({
       width: 560,
       height: 720,
       title: "Steam store — Sign in to import all your games",
-      show: true,
+      show: false,
       webPreferences: { contextIsolation: true, nodeIntegration: false },
     });
     win.setParentWindow(BrowserWindow.getAllWindows()[0] ?? null);
     const timer = setTimeout(() => finish([]), 5 * 60 * 1000);
-    const check = async (url) => {
-      if (settled || !url || !url.startsWith(STEAM_USERDATA_URL)) return;
-      try {
-        const text = await win.webContents.executeJavaScript("document.body ? document.body.innerText : ''");
-        const ids = ownedAppIdsFrom(JSON.parse(text));
-        debugLog(`steam:owned-apps: sign-in window read ${ids.length} owned apps`);
-        if (ids.length > 0) finish(ids);
-      } catch (error) {
-        debugLog("steam:owned-apps: sign-in window parse failed:", error?.message ?? error);
+    const inspect = async () => {
+      if (settled || win.isDestroyed()) return;
+      const url = win.webContents.getURL();
+      if (url.startsWith(STEAM_LICENSES_URL)) {
+        try {
+          const names = await win.webContents.executeJavaScript(
+            `Array.from(document.querySelectorAll('.account_table tr')).map((tr) => { const c = tr.querySelectorAll('td'); return c.length >= 2 ? c[1].innerText.trim() : ''; }).filter(Boolean)`,
+          );
+          debugLog(`steam:owned-apps: licenses page lists ${names.length} items`);
+          finish(Array.isArray(names) ? names : []);
+        } catch (error) {
+          debugLog("steam:owned-apps: reading licenses failed:", error?.message ?? error);
+          finish([]);
+        }
+      } else if (url.startsWith("https://store.steampowered.com/login") && !win.isVisible()) {
+        win.show();
       }
     };
-    win.webContents.on("did-navigate", (_e, url) => void check(url));
-    win.webContents.on("did-finish-load", () => void check(win.webContents.getURL()));
+    win.webContents.on("did-finish-load", () => void inspect());
+    win.webContents.on("did-navigate", () => void inspect());
     win.on("closed", () => {
       if (!settled) steamStoreSignInDeclined = true;
       finish([]);
     });
-    win.loadURL("https://store.steampowered.com/login/?redir=dynamicstore%2Fuserdata%2F");
+    win.loadURL(STEAM_LICENSES_URL);
   });
 }
 
 handleTrusted("steam:owned-apps", async () => {
   try {
-    const response = await session.defaultSession.fetch(STEAM_USERDATA_URL, {
-      credentials: "include",
-      headers: { Accept: "application/json" },
-    });
-    if (response.ok) {
-      const ids = ownedAppIdsFrom(await response.json());
-      debugLog(`steam:owned-apps: the store lists ${ids.length} owned apps`);
-      if (ids.length > 0) return ids;
-    } else {
-      debugLog("steam:owned-apps: store answered", response.status);
-    }
     if (steamStoreSignInDeclined) return [];
-    return await signInToSteamStore();
+    const names = await readSteamLicenseNames();
+    return names.length > 0 ? await steamAppIdsForNames(names) : [];
   } catch (error) {
     debugLog("steam:owned-apps: failed:", error?.message ?? error);
     return [];

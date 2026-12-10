@@ -27,7 +27,7 @@ async function applyOwnedLibrary(userId: string, owned: SteamOwnedGame[]) {
   const ownerships = owned.map((g) => ({
     providerGameId: String(g.appid),
     title: g.name,
-    imageURL: `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${g.appid}/library_600x900_2x.jpg`,
+    imageURL: g.imageURL ?? `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${g.appid}/library_600x900_2x.jpg`,
     installed: false,
     tags: [],
     launcher: "steam",
@@ -57,7 +57,10 @@ async function collectOwned(owned: SteamOwnedGame[], sent: unknown, stored: numb
   const have = new Set(owned.map((g) => g.appid));
   const missing = wanted.filter((id) => !have.has(id));
   const extra = missing.length > 0 ? await steamWebApiService.getStoreGames(missing) : [];
-  const games: SteamOwnedGame[] = [...owned, ...extra.map((g) => ({ appid: g.appid, name: g.name, playtime_forever: 0 }))];
+  const games: SteamOwnedGame[] = [...owned, ...extra.map((g) => ({ appid: g.appid, name: g.name, playtime_forever: 0, imageURL: g.imageURL }))];
+  // Newer apps keep their art under hashed paths; ask the store for the real URL of every game.
+  const art = new Map((await steamWebApiService.getStoreGames(games.map((g) => g.appid))).map((g) => [g.appid, g.imageURL]));
+  for (const game of games) game.imageURL = game.imageURL ?? art.get(game.appid);
   // Remember what resolved, but only when the desktop really sent a list this time.
   return { games, extraAppIds: fresh.length > 0 ? extra.map((g) => g.appid) : undefined, extraCount: extra.length };
 }

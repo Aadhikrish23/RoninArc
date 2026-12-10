@@ -1,6 +1,6 @@
 # RoninArc roadmap
 
-Current release: **2.0.3**, on [GitHub releases](https://github.com/Aadhikrish23/RoninArc/releases).
+Current release: **2.0.4**, on [GitHub releases](https://github.com/Aadhikrish23/RoninArc/releases).
 
 ## Done
 
@@ -91,6 +91,9 @@ Current release: **2.0.3**, on [GitHub releases](https://github.com/Aadhikrish23
 - **The AI fallback chain had been dead since 2026-11-18**, when NVIDIA retired both fallback models. The client now logs every model failure in production too, drops a retired model (HTTP 404/410) until restart, and still reports a clear error if none are left.
 - "Read me my notes" is always a library lookup, whichever step the model plans.
 - **`backend/scripts/ai-model-eval.cjs`** replays a real prompt from an app log with 24 varied messages and scores each model, so model changes are judged before they ship (the test suite uses a stand-in model and cannot).
+
+### Done in 2.0.4 (2026-12-09)
+- Steam: the owned list now comes from the account's licenses page (the store's owned-apps list is empty), matched to games by name. All 37 of the tester's games import. Newer games get their real cover art from the store's asset list.
 
 ### Done in 2.0.3 (2026-12-09)
 - Steam: the store only listed 0 owned apps because the Steam sign-in covers steamcommunity.com, not the store. The desktop app now opens one store sign-in window when needed and reads the full owned list (free games, demos, playtests) from it.
