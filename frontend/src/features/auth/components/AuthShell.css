@@ -1,4 +1,4 @@
-.auth{--night:#1a1512;--red:#e5322d;--text:#f3ebdf;--muted:#b5a898;--field:#241d19;--line:#6d5f54;
+.auth{--night:#1a1512;--red:#d62a26;--text:#f3ebdf;--muted:#b5a898;--field:#241d19;--line:#6d5f54;
   --pad:clamp(40px,7.5vw,150px);--formw:clamp(340px,26vw,400px);--slide:.85s cubic-bezier(.7,0,.2,1);
   position:relative;min-height:100dvh;display:flex;overflow:hidden;background:var(--night);color:var(--text)}
 .auth-stage{position:absolute;inset:0;overflow:hidden}
@@ -30,7 +30,7 @@
 .auth-row{display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:14px}
 .auth .chakra-checkbox__label{font-size:14px}
 .auth .auth-link{color:var(--text);cursor:pointer;text-decoration:underline;text-decoration-color:var(--red);
-  text-decoration-thickness:2px;text-underline-offset:4px}
+  text-decoration-thickness:2px;text-underline-offset:4px;display:inline-block;padding:4px 2px;min-height:24px}
 .auth .auth-link:hover{color:#ff938c}
 .auth button.auth-go{width:100%;height:clamp(44px,6vh,52px);border-radius:4px;background:#d92b26;color:#fff;font-size:16px;font-weight:800;font-stretch:112%}
 .auth button.auth-go:hover{background:#c4231f}

@@ -24,7 +24,7 @@ const theme = extendTheme({
   colors: {
     purple: {
       50: "#fdecec", 100: "#fad0cf", 200: "#f5a3a1", 300: "#f1706c", 400: "#ee504b",
-      500: "#e5322d", 600: "#c82a26", 700: "#a02320", 800: "#781c1a", 900: "#4f1211",
+      500: "#d62a26", 600: "#c02420", 700: "#a02320", 800: "#781c1a", 900: "#4f1211",
     },
     // Warm charcoal instead of Chakra's blue-ish grays.
     gray: {
@@ -47,6 +47,10 @@ const theme = extendTheme({
   styles: {
     global: {
       body: { bg: "surface", color: "ink" },
+      // People who ask their system for less motion get none of the app's own transitions or animations.
+      "@media (prefers-reduced-motion: reduce)": {
+        "*, *::before, *::after": { animationDuration: "0.01ms !important", animationIterationCount: "1 !important", transitionDuration: "0.01ms !important" },
+      },
       "a:focus-visible, button:focus-visible, select:focus-visible, [role=button]:focus-visible, [tabindex]:focus-visible": {
         outline: "2px solid #ff5c55",
         outlineOffset: "2px",
@@ -54,6 +58,38 @@ const theme = extendTheme({
     },
   },
   components: {
+    // A press gives a little: the button dips, then springs back.
+    Button: {
+      baseStyle: { transition: "transform .12s cubic-bezier(.2,.8,.2,1), background-color .15s", _active: { transform: "scale(.97)" } },
+      sizes: { sm: { h: 9, minW: 9, fontSize: "sm", px: 3.5 } },
+      // Filled red buttons look the same in both themes: Chakra's dark mode would otherwise turn them salmon with dark text.
+      variants: {
+        solid: (props: { colorScheme: string }) =>
+          props.colorScheme === "purple"
+            ? { bg: "purple.500", color: "white", _hover: { bg: "purple.600", _disabled: { bg: "purple.500" } }, _active: { bg: "purple.700" } }
+            : props.colorScheme === "red"
+              ? { bg: "red.600", color: "white", _hover: { bg: "red.700", _disabled: { bg: "red.600" } }, _active: { bg: "red.800" } }
+              : {},
+      },
+    },
+    // Dialogs and toasts carry the product's mark: a red top edge, the app's own surface, a thin line.
+    Modal: {
+      baseStyle: {
+        dialog: { bg: "surface", color: "ink", borderWidth: "1px", borderColor: "line", borderTopWidth: "3px", borderTopColor: "purple.500", borderRadius: "md" },
+        header: { fontWeight: 800, letterSpacing: "-0.01em" },
+      },
+    },
+    Alert: {
+      variants: {
+        solid: (props: { status: string }) => {
+          const edge: Record<string, string> = { success: "#3f9d6a", error: "#d62a26", warning: "#d6a93a", info: "#5b8bd6", loading: "#8d9096" };
+          return {
+            container: { bg: "surface", color: "ink", borderWidth: "1px", borderColor: "line", borderTopWidth: "3px", borderTopColor: edge[props.status] ?? "#8d9096", borderRadius: "md", boxShadow: "xl" },
+            icon: { color: edge[props.status] ?? "#8d9096" },
+          };
+        },
+      },
+    },
     Badge: { baseStyle: { textTransform: "none", letterSpacing: "normal" } },
     Input: { defaultProps: { focusBorderColor: "purple.400" } },
     Select: { defaultProps: { focusBorderColor: "purple.400" } },

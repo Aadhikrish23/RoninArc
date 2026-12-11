@@ -47,7 +47,7 @@ export default function CollectionHero({
         <Heading mb={3}>{collection.name}</Heading>
 
         {collection.description && (
-          <Text color="gray.500" mb={4}>
+          <Text color="ink.mute" mb={4}>
             {collection.description}
           </Text>
         )}

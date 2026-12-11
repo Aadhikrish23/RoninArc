@@ -10,7 +10,7 @@ interface Props {
 export default function GameDetailHero({ game }: Props) {
   return (
     <Box
-      h="500px"
+      h={{ base: "260px", md: "340px" }}
       borderRadius="xl"
       overflow="hidden"
       position="relative"
@@ -25,7 +25,7 @@ export default function GameDetailHero({ game }: Props) {
       />
 
       <Flex position="absolute" bottom={0} p={8} direction="column" gap={3}>
-        <Heading color="white" size="2xl" textShadow="0 2px 12px rgba(0,0,0,0.6)">
+        <Heading as="h1" color="white" size="2xl" textShadow="0 2px 12px rgba(0,0,0,0.6)">
           {game.name}
         </Heading>
 

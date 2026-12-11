@@ -232,7 +232,7 @@ export default function UserGameStats({
             </VStack>
           ) : (
             <VStack align="stretch" spacing={3}>
-              <Text fontSize="sm" color="gray.500">
+              <Text fontSize="sm" color="ink.mute">
                 No review yet.
               </Text>
               <Button size="sm" colorScheme="purple" onClick={onReview} width="fit-content">

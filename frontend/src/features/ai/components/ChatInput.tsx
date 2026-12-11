@@ -42,7 +42,7 @@ export default function ChatInput({ onSendMessage, isDisabled, draft }: ChatInpu
   return (
     <Box px={5} pt={3} pb={4} borderTopWidth="1px" borderColor="line" bg="surface.deep">
       <Flex align="flex-start" gap={3}>
-        <Text aria-hidden color="#e5322d" fontWeight={800} fontSize="xl" lineHeight="38px">
+        <Text aria-hidden color="#d62a26" fontWeight={800} fontSize="xl" lineHeight="38px">
           ›
         </Text>
         <Textarea
@@ -62,7 +62,7 @@ export default function ChatInput({ onSendMessage, isDisabled, draft }: ChatInpu
           py="7px"
           fontSize="md"
         />
-        <IconButton aria-label="Send message" icon={<FiCornerDownLeft />} size="sm" mt="3px" borderRadius="sm" bg="#e5322d" color="white" _hover={{ bg: "#f04540" }} _disabled={{ bg: "line", color: "ink.mute", cursor: "not-allowed" }} onClick={handleSend} isDisabled={!text.trim() || isDisabled} />
+        <IconButton aria-label="Send message" icon={<FiCornerDownLeft />} size="sm" mt="3px" borderRadius="sm" bg="#d62a26" color="white" _hover={{ bg: "#f04540" }} _disabled={{ bg: "line", color: "ink.mute", cursor: "not-allowed" }} onClick={handleSend} isDisabled={!text.trim() || isDisabled} />
       </Flex>
     </Box>
   );

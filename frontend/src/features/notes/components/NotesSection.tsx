@@ -58,6 +58,7 @@ export default function NotesSection({
         <Textarea
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
+          aria-label="New note"
           placeholder="Jot down a strategy, reminder, or anything else about this game..."
           bg={cardBg}
           borderColor={subtleBorder}
@@ -79,7 +80,7 @@ export default function NotesSection({
       {loading ? (
         <NoteListSkeleton />
       ) : notes.length === 0 ? (
-        <Text color="gray.500" fontSize="sm">
+        <Text color="ink.mute" fontSize="sm">
           No notes yet.
         </Text>
       ) : (
@@ -117,7 +118,7 @@ export default function NotesSection({
               ) : (
                 <Box flex="1">
                   <Text whiteSpace="pre-wrap">{note.content}</Text>
-                  <Text fontSize="xs" color="gray.500" mt={1}>
+                  <Text fontSize="xs" color="ink.mute" mt={1}>
                     {new Date(note.createdAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
                   </Text>
                 </Box>

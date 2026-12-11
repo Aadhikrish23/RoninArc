@@ -32,7 +32,7 @@ export default function CollectionsSection({
   </Heading>
 
   {collections.length === 0 ? (
-    <Text color="gray.500">
+    <Text color="ink.mute">
       No collections created yet.
     </Text>
   ) : (

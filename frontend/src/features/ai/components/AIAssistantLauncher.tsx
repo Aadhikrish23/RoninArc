@@ -50,7 +50,7 @@ export function AIAssistantLauncherProvider({ children }: { children: ReactNode 
           bg="surface"
           color="ink"
           borderWidth="1px"
-          borderColor="#e5322d"
+          borderColor="#d62a26"
           _hover={{ bg: "hover", transform: "translateY(-2px)" }}
           _active={{ bg: "hover" }}
           shadow="xl"

@@ -73,12 +73,30 @@ test.describe("Library home page", () => {
     await expect.poll(async () => (await json(await api.get(`/game/${g._id}`))).Data.progressStatus).toBe("playing");
   });
 
+  test("moving a game on a card says where it went @positive", async ({ authedPage: page, api }) => {
+    await api.addGame(byName("Celeste"));
+    await open(page, "/library");
+    await section(page, "Recently added").getByRole("button", { name: "Plan to Play" }).click();
+    await page.getByRole("menuitem", { name: "Playing" }).click();
+    await expect(page.getByText("Celeste moved to Playing")).toBeVisible();
+  });
+
+  test("finishing a game gets a Cleared banner, not a plain toast @positive", async ({ authedPage: page, api }) => {
+    await api.addGame(byName("Celeste"), { progressStatus: "playing" });
+    await open(page, "/library");
+    await section(page, "Continue playing").getByRole("button", { name: "Playing" }).click();
+    await page.getByRole("menuitem", { name: "Completed" }).click();
+    const banner = page.getByRole("status").filter({ hasText: "Cleared" }).last();
+    await expect(banner).toBeVisible();
+    await expect(banner).toContainText("Celeste");
+  });
+
   test("clicking a card opens the game's detail page @positive", async ({ authedPage: page, api }) => {
     await api.addGame(byName("Celeste"));
     await open(page, "/library");
     await section(page, "Recently added").getByRole("paragraph").filter({ hasText: /^Celeste$/ }).click();
     await expect(page).toHaveURL(new RegExp(`#/library/game/${byName("Celeste").id}$`));
-    await expect(page.getByRole("heading", { name: "Celeste", level: 2 })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Celeste", level: 1 })).toBeVisible();
   });
 
   test("in a plain browser there is nothing to launch or rescan @negative", async ({ authedPage: page, api }) => {
@@ -88,7 +106,7 @@ test.describe("Library home page", () => {
     await expect(page.getByRole("button", { name: /^(Launch|Running|Not installed)$/ })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Rescan PC Games" })).toHaveCount(0);
     await open(page, `/library/game/${byName("Celeste").id}`);
-    await expect(page.getByRole("heading", { name: "Celeste", level: 2 })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Celeste", level: 1 })).toBeVisible();
     await expect(page.getByRole("button", { name: /^(Launch|Running|Not installed)$/ })).toHaveCount(0);
   });
 

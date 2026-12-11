@@ -24,7 +24,7 @@ export default class AppErrorBoundary extends Component<{ children: ReactNode },
       <Box minH="100vh" display="flex" alignItems="center" justifyContent="center" p={6} role="alert">
         <VStack spacing={4} maxW="480px" textAlign="center">
           <Heading size="lg">Something went wrong</Heading>
-          <Text color="gray.500">
+          <Text color="ink.mute">
             RoninArc hit an unexpected error. It has been logged so it can be fixed. Your library is safe.
           </Text>
           <Code fontSize="xs" p={2} borderRadius="md" maxW="100%" whiteSpace="pre-wrap">

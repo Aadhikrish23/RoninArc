@@ -62,7 +62,7 @@ export default function CollectionCard({
             </Heading>
 
             <Text
-              color="gray.500"
+              color="ink.mute"
               fontSize="sm"
               mt={1}
               noOfLines={2}

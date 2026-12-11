@@ -13,11 +13,17 @@ import {
   Text,
   useColorModeValue,
   Button,
+  Popover,
+  PopoverTrigger,
+  PopoverContent,
+  PopoverBody,
+  PopoverArrow,
+  FormControl,
+  FormLabel,
 } from "@chakra-ui/react";
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import { FiGrid, FiList } from "react-icons/fi";
-import { ArrowBackIcon } from "@chakra-ui/icons";
 
 import GameCard from "../components/GameCard";
 import GameListRow from "../components/GameListRow";
@@ -81,7 +87,6 @@ export default function BrowsePage() {
   const { launchGame, runningGames } = useLaunchGame();
   const [isCreateCollectionOpen, setIsCreateCollectionOpen] = useState(false);
 
-  const navigate = useNavigate();
   const bg = useColorModeValue("gray.50", "gray.900");
 
   const updateGameRating = (gameId: string) => {
@@ -169,6 +174,7 @@ export default function BrowsePage() {
     }
     return result;
   }, [filteredGames, sortBy]);
+  const activeExtra = (selectedOwnership !== "all" ? 1 : 0) + (selectedInstallation !== "all" ? 1 : 0);
   const visibleGames = useMemo(
     () => sortedGames.slice(0, visibleCount),
     [sortedGames, visibleCount],
@@ -181,15 +187,9 @@ export default function BrowsePage() {
         <Crumbs items={[{ label: "Library", to: "/library" }, { label: "All games" }]} />
         {/* Back navigation & Header */}
         <Flex align="center" gap={4} mb={6}>
-          <IconButton
-            icon={<ArrowBackIcon />}
-            aria-label="Back to library"
-            variant="ghost"
-            onClick={() => navigate("/library")}
-          />
-          <Heading size="lg">All Games</Heading>
+          <Heading as="h1" size="lg">All Games</Heading>
           {!loading && games.length > 0 && (
-            <Text color="gray.500" fontSize="sm" aria-live="polite">
+            <Text color="ink.mute" fontSize="sm" aria-live="polite">
               {sortedGames.length === games.length
                 ? `${games.length} ${games.length === 1 ? "game" : "games"}`
                 : `${sortedGames.length} of ${games.length} games`}
@@ -223,31 +223,47 @@ export default function BrowsePage() {
               <option value="completed">Completed</option>
               <option value="dropped">Dropped</option>
             </Select>
+            <Popover placement="bottom-start">
+              <PopoverTrigger>
+                <Button variant="outline" aria-label={activeExtra ? `More filters (${activeExtra} on)` : "More filters"}>
+                  More filters{activeExtra ? ` (${activeExtra})` : ""}
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent w="260px">
+                <PopoverArrow />
+                <PopoverBody>
+                  <VStack spacing={3} align="stretch">
+                <FormControl>
+                  <FormLabel fontSize="sm">Source</FormLabel>
             <Select
-              value={selectedOwnership}
-              onChange={(e) => setSelectedOwnership(e.target.value)}
-              w="auto"
-              minW="140px"
-              aria-label="Ownership"
-              bg={useColorModeValue("white", "gray.800")}
-            >
-              <option value="all">All sources</option>
-              <option value="steam">From Steam</option>
-              <option value="epic">From Epic</option>
-              <option value="manual">Added by me</option>
-            </Select>
+                  value={selectedOwnership}
+                  onChange={(e) => setSelectedOwnership(e.target.value)}
+                  aria-label="Ownership"
+                  bg={useColorModeValue("white", "gray.800")}
+                >
+                  <option value="all">All sources</option>
+                  <option value="steam">From Steam</option>
+                  <option value="epic">From Epic</option>
+                  <option value="manual">Added by me</option>
+                </Select>
+                </FormControl>
+                <FormControl>
+                  <FormLabel fontSize="sm">Installed</FormLabel>
             <Select
-              value={selectedInstallation}
-              onChange={(e) => setSelectedInstallation(e.target.value)}
-              w="auto"
-              minW="140px"
-              aria-label="Installation"
-              bg={useColorModeValue("white", "gray.800")}
-            >
-              <option value="all">Installed or not</option>
-              <option value="installed">Installed</option>
-              <option value="uninstalled">Not installed</option>
-            </Select>
+                  value={selectedInstallation}
+                  onChange={(e) => setSelectedInstallation(e.target.value)}
+                  aria-label="Installation"
+                  bg={useColorModeValue("white", "gray.800")}
+                >
+                  <option value="all">Installed or not</option>
+                  <option value="installed">Installed</option>
+                  <option value="uninstalled">Not installed</option>
+                </Select>
+                </FormControl>
+                  </VStack>
+                </PopoverBody>
+              </PopoverContent>
+            </Popover>
             <Select
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value)}
@@ -287,7 +303,7 @@ export default function BrowsePage() {
         ) : error ? (
           <LoadError title="Couldn't load your games" message={error} onRetry={fetchLibrary} />
         ) : sortedGames.length === 0 ? (
-          <Text color="gray.500" textAlign="center" py={10}>
+          <Text color="ink.mute" textAlign="center" py={10}>
             No games found.
           </Text>
         ) : (

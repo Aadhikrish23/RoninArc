@@ -73,7 +73,7 @@ export default function LaunchModal({
 
             <Text
               fontSize="sm"
-              color="gray.500"
+              color="ink.mute"
             >
               Choose the executable file for
               this game.
@@ -97,7 +97,7 @@ export default function LaunchModal({
             {launchPath && (
               <Text
                 fontSize="xs"
-                color="gray.500"
+                color="ink.mute"
               >
                 Path will be saved for future
                 launches.

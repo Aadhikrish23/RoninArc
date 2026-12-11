@@ -85,7 +85,7 @@ export default function EpicOAuthCallback() {
             <>
               <Spinner size="xl" color="blue.400" thickness="4px" />
               <Heading size="md">Connecting Epic Games</Heading>
-              <Text color="gray.500">
+              <Text color="ink.mute">
                 Please wait while we verify your account and sync your library...
               </Text>
             </>
@@ -97,7 +97,7 @@ export default function EpicOAuthCallback() {
               <Heading size="md" color="green.400">
                 Connection Successful!
               </Heading>
-              <Text color="gray.500">
+              <Text color="ink.mute">
                 Your Epic Games account has been connected. Imported{" "}
                 <strong>{importedCount}</strong> games.
               </Text>

@@ -17,7 +17,7 @@ export default function CollectionCarousel({
 }: CollectionCarouselProps) {
   if (collections.length === 0) {
     return (
-      <Text color="gray.500" py={4}>
+      <Text color="ink.mute" py={4}>
         {emptyMessage}
       </Text>
     );

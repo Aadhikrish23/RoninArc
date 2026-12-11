@@ -86,7 +86,7 @@ export default function GameSearchDropdown({ ownedResults, discoverResults, onVi
                   {game.provider === "steam" ? "STEAM" : game.provider === "epic" ? "EPIC" : "OWNED"}
                 </Badge>
               </Flex>
-              <Text fontSize="xs" color="gray.500" mt={0.5}>
+              <Text fontSize="xs" color="ink.mute" mt={0.5}>
                 {game.developer || ""}
               </Text>
             </Box>
@@ -130,7 +130,7 @@ export default function GameSearchDropdown({ ownedResults, discoverResults, onVi
 
             <Box flex="1" minW={0}>
               <Text fontWeight="semibold" noOfLines={1}>{game.name}</Text>
-              <Text fontSize="sm" color="gray.500" mt={0.5}>
+              <Text fontSize="sm" color="ink.mute" mt={0.5}>
                 {game.released ? `${new Date(game.released).getFullYear()} • ` : ""}
                 {game.genres.slice(0, 2).join(", ") || "Unknown Genre"}
               </Text>

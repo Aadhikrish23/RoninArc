@@ -37,7 +37,7 @@ function NavTab({ active, label, onClick }: { active: boolean; label: string; on
       position="relative"
       aria-current={active ? "page" : undefined}
       _hover={{ color: "ink", bg: "hover" }}
-      _after={active ? { content: '""', position: "absolute", left: 3, right: 3, bottom: "-9px", height: "2px", bg: "#e5322d" } : undefined}
+      _after={active ? { content: '""', position: "absolute", left: 3, right: 3, bottom: "-9px", height: "2px", bg: "#d62a26" } : undefined}
       onClick={onClick}
     >
       {label}
@@ -82,7 +82,7 @@ function Navbar() {
         <Menu placement="bottom-end">
           <MenuButton as={Button} variant="ghost" size="sm" ml="auto" px={2} color="ink" aria-label="Account menu" _hover={{ bg: "hover" }} _active={{ bg: "hover" }}>
             <HStack spacing={2}>
-              <Avatar size="xs" name={displayName} bg="#e5322d" color="white" />
+              <Avatar size="xs" name={displayName} bg="#d62a26" color="white" />
               <Text fontSize="sm" display={{ base: "none", md: "block" }}>{displayName}</Text>
             </HStack>
           </MenuButton>
@@ -95,10 +95,10 @@ function Navbar() {
             <Box px={4} py={2} role="group" aria-label="Theme">
               <Text fontSize="11px" fontWeight={700} letterSpacing="0.12em" textTransform="uppercase" color="ink.mute" mb={2}>Theme</Text>
               <ButtonGroup isAttached size="sm" w="full" variant="outline">
-                <Button flex={1} leftIcon={<FiMoon />} aria-pressed={colorMode === "dark"} bg={colorMode === "dark" ? "#e5322d" : "transparent"} color={colorMode === "dark" ? "white" : "ink"} borderColor={colorMode === "dark" ? "#e5322d" : "line"} _hover={{ bg: colorMode === "dark" ? "#f04540" : "hover" }} onClick={() => setColorMode("dark")}>
+                <Button flex={1} leftIcon={<FiMoon />} aria-pressed={colorMode === "dark"} bg={colorMode === "dark" ? "#d62a26" : "transparent"} color={colorMode === "dark" ? "white" : "ink"} borderColor={colorMode === "dark" ? "#d62a26" : "line"} _hover={{ bg: colorMode === "dark" ? "#f04540" : "hover" }} onClick={() => setColorMode("dark")}>
                   Dark
                 </Button>
-                <Button flex={1} leftIcon={<FiSun />} aria-pressed={colorMode === "light"} bg={colorMode === "light" ? "#e5322d" : "transparent"} color={colorMode === "light" ? "white" : "ink"} borderColor={colorMode === "light" ? "#e5322d" : "line"} _hover={{ bg: colorMode === "light" ? "#f04540" : "hover" }} onClick={() => setColorMode("light")}>
+                <Button flex={1} leftIcon={<FiSun />} aria-pressed={colorMode === "light"} bg={colorMode === "light" ? "#d62a26" : "transparent"} color={colorMode === "light" ? "white" : "ink"} borderColor={colorMode === "light" ? "#d62a26" : "line"} _hover={{ bg: colorMode === "light" ? "#f04540" : "hover" }} onClick={() => setColorMode("light")}>
                   Light
                 </Button>
               </ButtonGroup>

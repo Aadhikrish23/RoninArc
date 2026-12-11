@@ -27,9 +27,9 @@ export default function MessageBubbles({
         const time = new Date(message.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
         return (
-          <Box key={message.id} w="full" pl={4} borderLeftWidth="2px" borderLeftColor={isUser ? "#e5322d" : "line"}>
+          <Box key={message.id} w="full" pl={4} borderLeftWidth="2px" borderLeftColor={isUser ? "#d62a26" : "line"}>
             <Flex align="baseline" gap={3} mb={1.5}>
-              <Text fontSize="11px" fontWeight={800} letterSpacing="0.16em" textTransform="uppercase" color={isUser ? "#e5322d" : "ink.mute"}>
+              <Text fontSize="11px" fontWeight={800} letterSpacing="0.16em" textTransform="uppercase" color={isUser ? "#d62a26" : "ink.mute"}>
                 {isUser ? "You" : "Ronin"}
               </Text>
               <Text fontSize="11px" color="ink.mute">

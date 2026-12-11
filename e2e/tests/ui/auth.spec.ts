@@ -234,7 +234,7 @@ test.describe("Onboarding wizard", () => {
     await fillLogin(page, user.email, user.password, true);
     const wizard = page.getByRole("dialog", { name: "Welcome to RoninArc" });
     await expect(wizard).toBeVisible();
-    await expect(wizard).toContainText("Steam: available now");
+    await expect(wizard).toContainText("Connect Steam or Epic Games");
     await wizard.getByRole("button", { name: "Skip" }).click();
     await expect(wizard).toBeHidden();
     await page.reload();
@@ -251,13 +251,13 @@ test.describe("Onboarding wizard", () => {
     await expect(page.getByRole("heading", { name: "Game sources" })).toBeVisible();
   });
 
-  test("cannot be dismissed with Escape @negative", async ({ page, user }) => {
+  test("Escape closes it, the same as Skip @positive", async ({ page, user }) => {
     await open(page, "/login");
     await fillLogin(page, user.email, user.password);
     const wizard = page.getByRole("dialog", { name: "Welcome to RoninArc" });
     await expect(wizard).toBeVisible();
     await page.keyboard.press("Escape");
-    await expect(wizard).toBeVisible();
+    await expect(wizard).toHaveCount(0);
   });
 });
 

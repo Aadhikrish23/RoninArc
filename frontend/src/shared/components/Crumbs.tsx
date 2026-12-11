@@ -14,7 +14,7 @@ export default function Crumbs({ items }: { items: Crumb[] }) {
       {items.map((c, i) => (
         <BreadcrumbItem key={c.label} isCurrentPage={i === items.length - 1}>
           {c.to ? (
-            <BreadcrumbLink as={RouterLink} to={c.to} _hover={{ color: "ink" }}>
+            <BreadcrumbLink as={RouterLink} to={c.to} _hover={{ color: "ink" }} display="inline-block" py="3px">
               {c.label}
             </BreadcrumbLink>
           ) : (

@@ -17,7 +17,7 @@ import LoadError from "../../shared/components/LoadError";
 import { createPlayerScene, type CardRect, type DiscGame, type PlayerScene } from "./playerScene";
 import "./HallHome.css";
 
-const RED = "#e5322d";
+const RED = "#d62a26";
 
 const byRecent = (a: Game, b: Game) => (b.updatedAt || "").localeCompare(a.updatedAt || "");
 const STATUS_ORDER = ["playing", "paused", "plan", "none", "completed", "dropped"];
@@ -287,6 +287,19 @@ export default function HallHome() {
     else if (seenRunning.current) void eject();
   }, [phase, runningGames, eject]);
 
+  // While a card is growing into its page, a click or Escape takes you there at once.
+  useEffect(() => {
+    if (!opening) return;
+    const finish = () => fx.current?.getAnimations().forEach((a) => a.finish());
+    const key = (e: KeyboardEvent) => e.key === "Escape" && finish();
+    window.addEventListener("click", finish);
+    window.addEventListener("keydown", key);
+    return () => {
+      window.removeEventListener("click", finish);
+      window.removeEventListener("keydown", key);
+    };
+  }, [opening]);
+
   // A click anywhere hurries the sequence along.
   useEffect(() => {
     if (phase !== "loading" && phase !== "ejecting") return;
@@ -437,22 +450,59 @@ export default function HallHome() {
 
       {!loading && !games.length && (
         <Flex position="absolute" inset={0} align="center" justify="center" direction="column" gap={3} textAlign="center" px={6} zIndex={60}>
-          <Heading size="lg">Your library is empty</Heading>
+          <Heading as="h1" size="lg">Your library is empty</Heading>
+          <Text color="var(--mute)">Add a game, or connect Steam or Epic in Settings.</Text>
           <Button bg={RED} color="white" _hover={{ bg: "#f04540" }} onClick={() => navigate("/library")}>
-            Go to Library
+            Add games
           </Button>
         </Flex>
       )}
 
       {!loading && games.length > 0 && !hero && (
-        <Flex position="absolute" inset={0} align="center" justify="center" direction="column" gap={3} textAlign="center" px={6} zIndex={60}>
-          <Heading size="lg">No games installed on this PC</Heading>
+        <Flex position="absolute" inset={0} align="center" justify="center" direction="column" gap={5} px={6} zIndex={60}>
+          <Box textAlign="center">
+            <Heading as="h1" size="lg">Your backlog</Heading>
+            <Text mt={1} color="var(--mute)">None of these are installed on this PC yet.</Text>
+          </Box>
+          <Flex as="ul" listStyleType="none" direction="column" gap={2} w="full" maxW="460px">
+            {[...games]
+              .sort((x, y) => STATUS_ORDER.indexOf(x.progressStatus) - STATUS_ORDER.indexOf(y.progressStatus) || byRecent(x, y))
+              .slice(0, 5)
+              .map((g) => (
+                <li key={g._id}>
+                  <Flex
+                    as="button"
+                    type="button"
+                    w="full"
+                    align="center"
+                    gap={3}
+                    p={2}
+                    borderRadius="md"
+                    textAlign="left"
+                    color="white"
+                    bg="whiteAlpha.100"
+                    _hover={{ bg: "whiteAlpha.200" }}
+                    onClick={() => navigate(`/library/game/${g.igdbId ?? g._id}`)}
+                  >
+                    <Box as="img" src={art(g)} alt="" w="40px" h="56px" objectFit="cover" borderRadius="sm" flexShrink={0} bg="whiteAlpha.200" />
+                    <Box minW={0}>
+                      <Text fontWeight={700} noOfLines={1}>{g.title}</Text>
+                      <Text fontSize="sm" color="var(--mute)">{STATUS_LABEL[g.progressStatus] || "No status"}</Text>
+                    </Box>
+                  </Flex>
+                </li>
+              ))}
+          </Flex>
           <HStack spacing={3}>
+            <Button bg={RED} color="white" _hover={{ bg: "#f04540" }} onClick={() => navigate("/library")}>
+              Open library
+            </Button>
             {canLaunchGames() && (
               <Button
-                bg={RED}
+                variant="outline"
                 color="white"
-                _hover={{ bg: "#f04540" }}
+                borderColor="var(--line)"
+                _hover={{ bg: "whiteAlpha.200" }}
                 isLoading={scanning}
                 onClick={async () => {
                   setScanning(true);
@@ -467,9 +517,6 @@ export default function HallHome() {
                 Rescan this PC
               </Button>
             )}
-            <Button variant="outline" onClick={() => navigate("/library")}>
-              Go to Library
-            </Button>
           </HStack>
         </Flex>
       )}
@@ -488,7 +535,7 @@ export default function HallHome() {
                 bg={RED}
                 color="white"
                 _hover={{ bg: "#f04540" }}
-                _active={{ bg: "#c82a26" }}
+                _active={{ bg: "#b8231f" }}
                 isDisabled={moving || playingNow}
                 _disabled={playingNow ? { opacity: 1, cursor: "default" } : { opacity: 0.4, cursor: "default" }}
                 onClick={(e) => {
@@ -499,7 +546,7 @@ export default function HallHome() {
                 {playingNow ? "Playing" : "Resume"}
               </Button>
             )}
-            <Button variant="outline" borderColor="var(--line)" color="var(--ink)" _hover={{ bg: "whiteAlpha.200" }} onClick={() => void openDetails(hero)}>
+            <Button variant="outline" borderColor="var(--line)" color="white" _hover={{ bg: "whiteAlpha.200" }} onClick={() => void openDetails(hero)}>
               Game details
             </Button>
           </HStack>

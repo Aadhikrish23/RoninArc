@@ -80,6 +80,7 @@ export default function GameSearch({
 
           <Input
             ref={inputRef}
+            aria-label="Search games"
             placeholder="Search games..."
             value={searchText}
             onChange={(e) => {
@@ -122,7 +123,7 @@ export default function GameSearch({
         {dropdownOpen && !error && searchText.trim().length >= 3 && searchedText !== searchText.trim() && (
           <Box position="absolute" top="100%" left={0} right={0} mt={2} p={4} zIndex={20} bg={cardBg}
             borderWidth="1px" borderColor={subtleBorder} borderRadius="xl" shadow="lg">
-            <Text fontSize="sm" color="gray.500">Searching…</Text>
+            <Text fontSize="sm" color="ink.mute">Searching…</Text>
           </Box>
         )}
 
@@ -131,7 +132,7 @@ export default function GameSearch({
             <Box position="absolute" top="100%" left={0} right={0} mt={2} p={4} zIndex={20} bg={cardBg}
               borderWidth="1px" borderColor={subtleBorder} borderRadius="xl" shadow="lg">
               <Text fontSize="sm">No games found for "{searchText.trim()}".</Text>
-              <Text fontSize="xs" color="gray.500" mt={1}>Check the spelling, or try the game's full name.</Text>
+              <Text fontSize="xs" color="ink.mute" mt={1}>Check the spelling, or try the game's full name.</Text>
             </Box>
           )}
       </Box>

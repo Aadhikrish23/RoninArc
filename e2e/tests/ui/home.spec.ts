@@ -14,9 +14,12 @@ test.describe("Home shows what's installed", () => {
     await expect(page.getByRole("button", { name: "Elden Ring", exact: true })).toHaveCount(0);
   });
 
-  test("says when nothing is installed @negative", async ({ authedPage: page, api }) => {
+  test("with nothing installed, shows the backlog instead of a dead end @negative", async ({ authedPage: page, api }) => {
     await api.addGame(byName("Elden Ring"), { progressStatus: "playing" });
     await open(page, "/");
-    await expect(page.getByRole("heading", { name: "No games installed on this PC" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Your backlog", level: 1 })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Elden Ring/ })).toBeVisible();
+    await page.getByRole("button", { name: "Open library" }).click();
+    await expect(page).toHaveURL(/#\/library$/);
   });
 });

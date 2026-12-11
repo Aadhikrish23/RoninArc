@@ -39,9 +39,7 @@ export default function FirstLaunchModal() {
   return (
     <Modal
       isOpen={isOpen}
-      onClose={() => {}}
-      closeOnEsc={false}
-      closeOnOverlayClick={false}
+      onClose={handleSkip}
       isCentered
     >
       <ModalOverlay />
@@ -51,18 +49,9 @@ export default function FirstLaunchModal() {
 
         <ModalBody>
           <VStack align="start" spacing={3}>
-            <Text>Connect your game library accounts to get started.</Text>
-
-            <Text fontSize="sm" color="gray.500">
-              Epic Games: available now
-            </Text>
-
-            <Text fontSize="sm" color="gray.500">
-              Steam: available now
-            </Text>
-
-            <Text fontSize="sm" color="gray.500">
-              GOG and more: coming soon
+            <Text>Connect Steam or Epic Games to import the games you own.</Text>
+            <Text fontSize="sm" color="ink.mute">
+              You can do this any time in Settings.
             </Text>
           </VStack>
         </ModalBody>

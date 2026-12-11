@@ -1,6 +1,6 @@
 # RoninArc roadmap
 
-Current release: **2.0.5**, on [GitHub releases](https://github.com/Aadhikrish23/RoninArc/releases).
+Current release: **2.0.6**, on [GitHub releases](https://github.com/Aadhikrish23/RoninArc/releases).
 
 ## Done
 
@@ -91,6 +91,9 @@ Current release: **2.0.5**, on [GitHub releases](https://github.com/Aadhikrish23
 - **The AI fallback chain had been dead since 2026-11-18**, when NVIDIA retired both fallback models. The client now logs every model failure in production too, drops a retired model (HTTP 404/410) until restart, and still reports a clear error if none are left.
 - "Read me my notes" is always a library lookup, whichever step the model plans.
 - **`backend/scripts/ai-model-eval.cjs`** replays a real prompt from an app log with 24 varied messages and scores each model, so model changes are judged before they ship (the test suite uses a stand-in model and cannot).
+
+### Done in 2.0.6 (2026-12-11)
+- UX audit pass. Home shows the backlog when nothing is installed; the game page is shorter with notes first and one Details block; moving a game says where it went and finishing one shows a Cleared banner; one red across themes with themed dialogs and toasts; All Games keeps Search, Status and Sort visible and folds Source and Installed into "More filters"; every page has a heading, fields are labelled, contrast and link sizes fixed, the Welcome dialog closes with Esc.
 
 ### Done in 2.0.5 (2026-12-10)
 - Change password (PC and phone) no longer asks for the current password: it emails a link to the account's own email, and opening it sets the new password (same single-use 30-minute link as Forgot password).

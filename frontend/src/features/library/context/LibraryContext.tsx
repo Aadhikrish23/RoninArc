@@ -5,6 +5,7 @@ import { useToast } from "@chakra-ui/react";
 import { useAuth } from "../../auth/context/AuthContext";
 import libraryApi from "../api/libraryApi";
 import type { Game, Status, AddGamePayload, UpdateGamePayload } from "../types/library";
+import ClearedToast from "../components/ClearedToast";
 import { eventBus } from "../../../shared/events/EventBus";
 
 export interface LibraryContextType {
@@ -15,7 +16,7 @@ export interface LibraryContextType {
   fetchLibrary: (force?: boolean) => Promise<void>;
   addGame: (payload: AddGamePayload) => Promise<Game>;
   updateGame: (id: string, payload: UpdateGamePayload) => Promise<Game>;
-  updateStatus: (id: string, status: Status) => Promise<Game>;
+  updateStatus: (id: string, status: Status, opts?: { silent?: boolean }) => Promise<Game>;
   deleteGame: (id: string) => Promise<void>;
   refreshGame: (id: string) => Promise<void>;
   replaceGame: (updatedGame: Game) => void;
@@ -94,13 +95,30 @@ const fetchLibrary = useCallback(async () => {
 
 const updateStatus = async (
   id: string,
-  status: Status
+  status: Status,
+  opts?: { silent?: boolean },
 ): Promise<Game> => {
   const updated = await libraryApi.updateGame(id, {
     progressStatus: status,
   });
 
   replaceGame(updated);
+
+  if (!opts?.silent) {
+    if (status === "completed") {
+      toast({
+        id: "status-change",
+        duration: 4500,
+        isClosable: true,
+        render: ({ onClose }) => <ClearedToast title={updated.title} onClose={onClose} />,
+      });
+    } else {
+      const label: Record<string, string> = { none: "No status", plan: "Plan to Play", playing: "Playing", paused: "Paused", dropped: "Dropped" };
+      const toastOpts = { title: `${updated.title} moved to ${label[status] ?? status}`, status: "success" as const, duration: 2200, isClosable: true };
+      if (toast.isActive("status-change")) toast.update("status-change", toastOpts);
+      else toast({ id: "status-change", ...toastOpts });
+    }
+  }
 
   return updated;
 };

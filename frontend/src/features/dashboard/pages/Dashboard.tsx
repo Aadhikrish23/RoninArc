@@ -135,7 +135,7 @@ function DashboardPage() {
     <Box minH="100vh" bg={bg}>
       <Box maxW="1400px" mx="auto" px={6} py={8}>
         <Box mb={6}>
-          <Heading size="lg">Dashboard</Heading>
+          <Heading as="h1" size="lg">Dashboard</Heading>
         </Box>
 
         {error && (

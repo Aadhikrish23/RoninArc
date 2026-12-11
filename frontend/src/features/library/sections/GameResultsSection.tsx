@@ -80,10 +80,10 @@ export default function GameResultsSection({
           <Text fontWeight="bold" noOfLines={1}>
             {game.title}
           </Text>
-          <Text color="gray.500" fontSize="sm">
+          <Text color="ink.mute" fontSize="sm">
             {game.developer || ""}
           </Text>
-          <Text color="gray.500" fontSize="sm" noOfLines={1}>
+          <Text color="ink.mute" fontSize="sm" noOfLines={1}>
             {game.tags.join(", ")}
           </Text>
           {canLaunchGames() && (gamePage ? (
@@ -140,14 +140,14 @@ export default function GameResultsSection({
           <Text fontWeight="bold" fontSize="lg">
             {game.title}
           </Text>
-          <Text color="gray.500" mt={1}>
+          <Text color="ink.mute" mt={1}>
             {game.developer || ""}
           </Text>
-          <Text color="gray.500" mt={1}>
+          <Text color="ink.mute" mt={1}>
             {game.tags.join(", ")}
           </Text>
           {(game.provider === "steam" || game.provider === "epic") && (
-            <Text color="gray.500" mt={1}>
+            <Text color="ink.mute" mt={1}>
               From {game.provider === "epic" ? "Epic Games" : game.provider === "steam" ? "Steam" : game.provider}
             </Text>
           )}
@@ -197,7 +197,7 @@ export default function GameResultsSection({
         ) : (
           <Text color={mutedText} fontSize="sm">No rating yet</Text>
         )}
-        <Text color="gray.500" fontSize="sm" noOfLines={1}>
+        <Text color="ink.mute" fontSize="sm" noOfLines={1}>
           {game.genres.join(", ")}
         </Text>
         <Button
@@ -255,7 +255,7 @@ export default function GameResultsSection({
         ) : (
           <Text color={mutedText} mt={1}>No rating yet</Text>
         )}
-        <Text color="gray.500" mt={1}>
+        <Text color="ink.mute" mt={1}>
           {game.genres.join(", ")}
         </Text>
         {game.released && (
@@ -290,7 +290,7 @@ export default function GameResultsSection({
             <Text fontSize="2xl" fontWeight="bold">
               Search results
             </Text>
-            <Text color="gray.500">"{searchText}"</Text>
+            <Text color="ink.mute">"{searchText}"</Text>
           </Box>
 
           <Button size="sm" variant="link" onClick={onBack}>
@@ -324,7 +324,7 @@ export default function GameResultsSection({
       {error ? (
         <Text color="red.500">{error}</Text>
       ) : noResults ? (
-        <Text color="gray.500" textAlign="center" py={10}>
+        <Text color="ink.mute" textAlign="center" py={10}>
           No games found matching "{searchText}".
         </Text>
       ) : (

@@ -98,7 +98,7 @@ export type StatusTone = "ok" | "off" | "warn" | "error" | "busy";
 export function StatusDot({ tone, children }: { tone: StatusTone; children: ReactNode }) {
   const colors = {
     ok: useColorModeValue("green.600", "green.300"),
-    off: useColorModeValue("gray.500", "gray.500"),
+    off: useColorModeValue("gray.600", "gray.400"),
     warn: useColorModeValue("orange.600", "orange.300"),
     error: useColorModeValue("red.600", "red.300"),
     busy: useColorModeValue("purple.600", "purple.200"),

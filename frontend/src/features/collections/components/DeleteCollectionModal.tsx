@@ -42,7 +42,7 @@ export default function DeleteCollectionModal({
             <b> "{collectionName}"</b>?
           </Text>
 
-          <Text color="gray.500" fontSize="sm">
+          <Text color="ink.mute" fontSize="sm">
             This only deletes the collection.
             None of the games inside it will be removed from your library.
           </Text>

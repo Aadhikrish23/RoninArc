@@ -9,7 +9,7 @@ test.describe("Game details page", () => {
   test("shows game database metadata and the user's library stats @positive", async ({ authedPage: page, api }) => {
     await api.addGame(hades, { progressStatus: "playing" });
     await open(page, `/library/game/${hades.id}`);
-    await expect(page.getByRole("heading", { name: "Hades", level: 2 })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Hades", level: 1 })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Your library" })).toBeVisible();
     await expect(page.getByText("Supergiant Games").first()).toBeVisible();
     await expect(page.getByText(hades.description)).toBeVisible();

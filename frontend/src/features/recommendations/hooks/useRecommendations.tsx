@@ -110,7 +110,7 @@ export function useRecommendations(options: { limit: number }) {
   const startPlaying = async (rec: Recommendation) => {
     if (!rec.gameId) return;
     try {
-      await updateStatus(rec.gameId, "playing");
+      await updateStatus(rec.gameId, "playing", { silent: true });
       removeLocally(rec);
       toast({ title: `Marked ${rec.title} as Playing`, description: "It's in Continue playing on your Library now.", status: "success", duration: 4000 });
     } catch (err) {

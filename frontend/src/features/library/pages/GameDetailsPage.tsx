@@ -47,6 +47,7 @@ import {
   AlertDialogHeader,
   AlertDialogContent,
   AlertDialogOverlay,
+  VStack,
 } from "@chakra-ui/react";
 
 const fromCard = keyframes`from { opacity: 0; transform: scale(.94); }`;
@@ -122,9 +123,9 @@ export default function GameDetailsPage() {
     none: "No status", plan: "Plan to Play", playing: "Playing", paused: "Paused", completed: "Completed", dropped: "Dropped",
   };
   const handleStatusChange = async (gameId: string, status: Status) => {
-    await updateStatus(gameId, status);
+    await updateStatus(gameId, status, { silent: status !== "completed" });
     // The status menu closes silently otherwise; collection changes already confirm with a toast.
-    toast({ title: `Marked as ${STATUS_NAMES[status] ?? status}`, status: "success", duration: 2000, isClosable: true });
+    if (status !== "completed") toast({ title: `Marked as ${STATUS_NAMES[status] ?? status}`, status: "success", duration: 2000, isClosable: true });
   };
 
   const updateGameRating = async (gameId: string, rating: number | null) => {
@@ -283,9 +284,6 @@ export default function GameDetailsPage() {
             : false
     }
 />
-      {/* Stats */}
-      <GameStats game={game} />
-
       {/* Notes: yours, so they come before the store description */}
       {libraryGame && (
         <NotesSection
@@ -298,6 +296,9 @@ export default function GameDetailsPage() {
         />
       )}
 
+      {/* Stats */}
+      <GameStats game={game} />
+
       {/* Description */}
       <Box mt={10}>
         <Heading size="md" mb={4}>
@@ -309,63 +310,36 @@ export default function GameDetailsPage() {
         </Text>
       </Box>
 
-      {/* Genres */}
+      {/* Facts about the game, in one block */}
       <Box mt={10}>
         <Heading size="md" mb={4}>
-          Genres
+          Details
         </Heading>
 
-        <Flex wrap="wrap" gap={2}>
-          {game.genres.map((genre) => (
-            <Tag key={genre}>{genre}</Tag>
-          ))}
-        </Flex>
+        <VStack align="stretch" spacing={4}>
+          {(
+            [
+              ["Genres", game.genres],
+              ["Developers", game.developers],
+              ["Publishers", game.publishers],
+              ["Tags", game.tags],
+            ] as [string, string[]][]
+          )
+            .filter(([, items]) => items.length > 0)
+            .map(([label, items]) => (
+              <Flex key={label} gap={4} align="baseline" direction={{ base: "column", md: "row" }}>
+                <Text w="110px" flexShrink={0} fontSize="sm" color="ink.mute">
+                  {label}
+                </Text>
+                <Flex wrap="wrap" gap={2}>
+                  {items.map((item) => (
+                    <Tag key={item}>{item}</Tag>
+                  ))}
+                </Flex>
+              </Flex>
+            ))}
+        </VStack>
       </Box>
-
-      {/* Developers */}
-      {game.developers.length > 0 && (
-        <Box mt={10}>
-          <Heading size="md" mb={4}>
-            Developers
-          </Heading>
-
-          <Flex wrap="wrap" gap={2}>
-            {game.developers.map((developer) => (
-              <Tag key={developer}>{developer}</Tag>
-            ))}
-          </Flex>
-        </Box>
-      )}
-
-      {/* Publishers */}
-      {game.publishers.length > 0 && (
-        <Box mt={10}>
-          <Heading size="md" mb={4}>
-            Publishers
-          </Heading>
-
-          <Flex wrap="wrap" gap={2}>
-            {game.publishers.map((publisher) => (
-              <Tag key={publisher}>{publisher}</Tag>
-            ))}
-          </Flex>
-        </Box>
-      )}
-
-      {/* Tags */}
-      {game.tags.length > 0 && (
-        <Box mt={10}>
-          <Heading size="md" mb={4}>
-            Tags
-          </Heading>
-
-          <Flex wrap="wrap" gap={2}>
-            {game.tags.map((tag) => (
-              <Tag key={tag}>{tag}</Tag>
-            ))}
-          </Flex>
-        </Box>
-      )}
 
       {/* Website */}
       {game.website && (
@@ -379,7 +353,9 @@ export default function GameDetailsPage() {
             href={game.website}
             target="_blank"
             rel="noreferrer"
-            color="purple.400"
+            color="purple.600"
+            _dark={{ color: "purple.300" }}
+            textDecoration="underline"
           >
             {game.website}
           </Text>

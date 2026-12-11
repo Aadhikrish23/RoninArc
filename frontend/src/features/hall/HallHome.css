@@ -47,7 +47,7 @@
 .hh-info{position:absolute;left:48px;bottom:56px;max-width:min(480px,28vw);z-index:60}
 
 /* "Game details": only the turning card is left, then its writing fades as it fills the screen */
-.hh.opening{pointer-events:none}
+.hh.opening .hh-case{pointer-events:none}
 .hh.opening .hh-case,.hh.opening .hh-podium,.hh.opening .hh-ring,.hh.opening .hh-gl,.hh.opening .hh-info{opacity:0;transition:opacity .35s ease}
 .hh.opening .hh-fx{z-index:70;animation:none}
 .hh.opening .hh-rear .hh-inner>*{opacity:0;transition:opacity .3s ease .45s}

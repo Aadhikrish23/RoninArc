@@ -26,7 +26,7 @@ export default function ExecutionSummary({
 }: ExecutionSummaryProps): JSX.Element {
   const [isOpen, setIsOpen] = useState(false);
   const borderColor = useColorModeValue("gray.200", "gray.700");
-  const mutedText = useColorModeValue("gray.500", "gray.400");
+  const mutedText = useColorModeValue("gray.600", "gray.400");
   const summaryBg = useColorModeValue("gray.50", "gray.850");
   const progressBg = useColorModeValue("gray.200", "gray.700");
 

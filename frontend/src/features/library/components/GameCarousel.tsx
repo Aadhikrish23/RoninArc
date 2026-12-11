@@ -22,7 +22,7 @@ export default function GameCarousel({
 }: GameCarouselProps) {
   if (games.length === 0) {
     return (
-      <Text color="gray.500" py={4}>
+      <Text color="ink.mute" py={4}>
         {emptyMessage}
       </Text>
     );

@@ -47,7 +47,7 @@ export default function SettingsPage() {
     <Box minH="100vh" bg={bg}>
       <Box maxW="1080px" mx="auto" px={6} pt={8} pb={24}>
         <Box mb={7}>
-          <Heading size="lg">Settings</Heading>
+          <Heading as="h1" size="lg">Settings</Heading>
         </Box>
 
         {/* Cards in two columns; game sources spans both. About is the footer. */}

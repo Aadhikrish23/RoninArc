@@ -81,9 +81,9 @@ export default function AddGamesModal({ isOpen, onClose, collectionName, candida
             autoFocus
           />
           {candidates.length === 0 ? (
-            <Text color="gray.500">Every game in your library is already in this collection.</Text>
+            <Text color="ink.mute">Every game in your library is already in this collection.</Text>
           ) : visible.length === 0 ? (
-            <Text color="gray.500">No games match "{query}".</Text>
+            <Text color="ink.mute">No games match "{query}".</Text>
           ) : (
             <VStack align="stretch" spacing={1}>
               {visible.map((game) => (

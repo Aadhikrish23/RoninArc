@@ -28,6 +28,7 @@ test.describe("Browse all games page", () => {
   test("the source filter has All sources, From Steam, From Epic and Added by me, and filters by them @positive", async ({ authedPage: page, api }) => {
     await api.post("/provider/installations/refresh", { installations: { steam: [{ appId: 413150, name: "Stardew Valley", installPath: "C:/Steam/common/Stardew Valley" }] } });
     await open(page, "/library/browse");
+    await page.getByRole("button", { name: "More filters" }).click();
     const source = page.getByRole("combobox", { name: "Ownership" });
     await expect(source.locator("option")).toHaveText(["All sources", "From Steam", "From Epic", "Added by me"]);
 
@@ -41,7 +42,7 @@ test.describe("Browse all games page", () => {
 
   test("sorts Z-A @positive", async ({ authedPage: page }) => {
     await open(page, "/library/browse");
-    await page.getByRole("combobox").nth(3).selectOption({ label: "Title (Z-A)" });
+    await page.getByRole("combobox").nth(1).selectOption({ label: "Title (Z-A)" });
     await expect.poll(() => titles(page)).toEqual(["Hades", "Elden Ring", "Celeste"]);
   });
 
@@ -71,9 +72,10 @@ test.describe("Browse all games page", () => {
 
   test("'Installed' only shows provider-installed games (none for manual adds) @negative", async ({ authedPage: page }) => {
     await open(page, "/library/browse");
-    await page.getByRole("combobox").nth(2).selectOption({ label: "Installed" });
+    await page.getByRole("button", { name: "More filters" }).click();
+    await page.getByRole("combobox", { name: "Installation" }).selectOption({ label: "Installed" });
     await expect.poll(() => titles(page)).toEqual([]);
-    await page.getByRole("combobox").nth(2).selectOption({ label: "Not installed" });
+    await page.getByRole("combobox", { name: "Installation" }).selectOption({ label: "Not installed" });
     await expect.poll(() => titles(page)).toEqual(["Celeste", "Elden Ring", "Hades"]);
   });
 
@@ -83,11 +85,5 @@ test.describe("Browse all games page", () => {
     await expect.poll(() => titles(page)).toEqual(["Celeste", "Elden Ring", "Hades"]);
     await page.getByRole("button", { name: "Grid View" }).click();
     await expect.poll(() => titles(page)).toEqual(["Celeste", "Elden Ring", "Hades"]);
-  });
-
-  test("'Back to library' returns home @positive", async ({ authedPage: page }) => {
-    await open(page, "/library/browse");
-    await page.getByRole("button", { name: "Back to library" }).click();
-    await expect(page).toHaveURL(/#\/library$/);
   });
 });
