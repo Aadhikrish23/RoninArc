@@ -23,8 +23,8 @@ import { FiPlay, FiPlus, FiTrash2 } from "react-icons/fi";
 import { ChevronDownIcon } from "@chakra-ui/icons";
 import { useState } from "react";
 import RatingText from "../../../shared/components/RatingText";
-import { getGamePage } from "../utils/launch";
-import GamePageButton from "./GamePageButton";
+import { getGamePages } from "../utils/launch";
+import { GamePageButtons } from "./GamePageButton";
 import CreateCollectionModal from "../../collections/components/CreateCollectionModal";
 import { useCollection } from "../../collections/context/CollectionContext";
 
@@ -141,7 +141,7 @@ export default function UserGameStats({
 
   const isProviderGame = game.providers && Object.keys(game.providers).length > 0;
   const isInstalled = isProviderGame && Object.values(game.providers || {}).some((p: any) => p.installed === true);
-  const gamePage = getGamePage(game);
+  const gamePages = getGamePages(game);
 
   return (
     <Box
@@ -339,8 +339,8 @@ export default function UserGameStats({
         <Divider my={2} />
 
         {/* LAUNCH */}
-       {canLaunchGames() && (gamePage ? (
-         <GamePageButton page={gamePage} />
+       {canLaunchGames() && (gamePages.length ? (
+         <GamePageButtons pages={gamePages} />
        ) : (
          <Button
             colorScheme={
@@ -365,7 +365,7 @@ export default function UserGameStats({
           </Button>
        ))}
 
-        {canLaunchGames() && !gamePage && onChangeLaunchPath && (
+        {canLaunchGames() && !gamePages.length && onChangeLaunchPath && (
           <Button variant="link" size="xs" colorScheme="gray" alignSelf="flex-start" onClick={onChangeLaunchPath}>
             Change launch path
           </Button>

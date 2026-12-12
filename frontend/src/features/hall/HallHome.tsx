@@ -37,7 +37,12 @@ function rankOf(game: Game, minutes: number): [string, string] {
   return ["New", "#6f737b"];
 }
 
-const platformOf = (g: Game) => (g.provider && g.provider !== "manual" ? g.provider.charAt(0).toUpperCase() + g.provider.slice(1) : "PC");
+// The store you would play it through: the one the launch uses, else one that has it installed, else the one it came from.
+// (A game bought on both Steam and Epic keeps a single "first added" provider, which is not always the right one.)
+const platformOf = (g: Game) => {
+  const key = resolveLaunch(g).provider ?? Object.entries(g.providers || {}).find(([, p]) => p.installed)?.[0] ?? (g.provider !== "manual" ? g.provider : undefined);
+  return key ? key.charAt(0).toUpperCase() + key.slice(1) : "PC";
+};
 const art = (g: Game) => coverImage(g.imageURL) ?? PLACEHOLDER_IMAGE;
 const cssUrl = (url: string) => `url("${url.replace(/"/g, "%22")}")`;
 const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;

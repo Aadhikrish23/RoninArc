@@ -92,22 +92,17 @@ export interface GamePage {
 }
 
 /**
- * The game's page in the launcher that owns it, for a game you don't have on this PC.
- * Null when it's already installed, or isn't from a launcher we can link to.
+ * The game's page in every launcher that owns it, for a game you don't have on this PC.
+ * Empty when it's already installed, or isn't from a launcher we can link to.
+ * A game bought on both Steam and Epic gets one entry for each.
  */
-export function getGamePage(game: Game): GamePage | null {
+export function getGamePages(game: Game): GamePage[] {
   const providers = Object.entries(game.providers || {});
-  if (providers.some(([, data]) => data.installed === true)) return null;
+  if (providers.some(([, data]) => data.installed === true)) return [];
 
-  for (const [key, data] of providers) {
-    if (LAUNCHERS_WITH_GAME_PAGES.includes(key) && data.providerGameId) {
-      return {
-        name: PROVIDER_CONFIGS[key as ProviderId]?.name ?? key,
-        provider: key,
-        gameId: data.providerGameId,
-        namespace: data.namespace,
-      };
-    }
-  }
-  return null;
+  return providers.flatMap(([key, data]) =>
+    LAUNCHERS_WITH_GAME_PAGES.includes(key) && data.providerGameId
+      ? [{ name: PROVIDER_CONFIGS[key as ProviderId]?.name ?? key, provider: key, gameId: data.providerGameId, namespace: data.namespace }]
+      : [],
+  );
 }

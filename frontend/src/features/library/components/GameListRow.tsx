@@ -20,8 +20,8 @@ import type { ProviderId } from "../../providers/types/provider";
 import { memo } from "react";
 import { PLACEHOLDER_IMAGE } from "../../../shared/utils/placeholderImage";
 import RatingText from "../../../shared/components/RatingText";
-import { getGamePage } from "../utils/launch";
-import GamePageButton from "./GamePageButton";
+import { getGamePages } from "../utils/launch";
+import { GamePageButtons } from "./GamePageButton";
 
 interface GameListRowProps {
   game: Game;
@@ -64,7 +64,7 @@ function GameListRow({
   const isInstalled =
     isProviderGame &&
     Object.values(game.providers || {}).some((p) => p.installed === true);
-  const gamePage = getGamePage(game);
+  const gamePages = getGamePages(game);
 
   const handleRowClick = () => {
     const detailId = game.igdbId ? String(game.igdbId) : game._id;
@@ -190,8 +190,8 @@ function GameListRow({
           </Select>
 
           {/* Launch button */}
-          {canLaunchGames() && (gamePage ? (
-            <GamePageButton page={gamePage} size="sm" fontSize="xs" borderRadius="md" />
+          {canLaunchGames() && (gamePages.length ? (
+            <GamePageButtons pages={gamePages} size="sm" fontSize="xs" borderRadius="md" />
           ) : (
             <Button
               colorScheme={

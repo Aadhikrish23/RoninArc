@@ -23,8 +23,8 @@ import { memo, useState } from "react";
 import { PLACEHOLDER_IMAGE } from "../../../shared/utils/placeholderImage";
 import RatingText from "../../../shared/components/RatingText";
 import { coverImage } from "../../../shared/utils/placeholderImage";
-import { getGamePage } from "../utils/launch";
-import GamePageButton from "./GamePageButton";
+import { getGamePages } from "../utils/launch";
+import { GamePageButtons } from "./GamePageButton";
 
 interface GameCardProps {
   game: Game;
@@ -76,7 +76,7 @@ function GameCard({
   const isInstalled =
     isProviderGame &&
     Object.values(game.providers || {}).some((p) => p.installed === true);
-  const gamePage = getGamePage(game);
+  const gamePages = getGamePages(game);
 
   const handleCardClick = () => {
     const detailId = game.igdbId ? String(game.igdbId) : game._id;
@@ -238,8 +238,8 @@ function GameCard({
           )}
         </Box>
 
-        {canLaunchGames() && (gamePage ? (
-          <GamePageButton page={gamePage} />
+        {canLaunchGames() && (gamePages.length ? (
+          <GamePageButtons pages={gamePages} />
         ) : (
           <Button
             colorScheme={

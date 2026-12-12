@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Button, useToast, type ButtonProps } from "@chakra-ui/react";
+import { Button, Flex, useToast, type ButtonProps } from "@chakra-ui/react";
 import { FiExternalLink } from "react-icons/fi";
 import type { GamePage } from "../utils/launch";
 
@@ -50,5 +50,16 @@ export default function GamePageButton({ page, ...buttonProps }: Props) {
     >
       Open in {page.name}
     </Button>
+  );
+}
+
+/** One "Open in ..." button for each launcher that owns the game. */
+export function GamePageButtons({ pages, ...buttonProps }: Omit<Props, "page"> & { pages: GamePage[] }) {
+  return (
+    <Flex gap={2} direction={buttonProps.w === "100%" ? "column" : "row"} wrap="wrap">
+      {pages.map((page) => (
+        <GamePageButton key={page.provider} page={page} {...buttonProps} />
+      ))}
+    </Flex>
   );
 }
