@@ -280,11 +280,15 @@ app.on("web-contents-created", (_event, contents) => {
 });
 
 function createMainWindow() {
+  // One fixed size: the screens are laid out for 1280x720, so the window can't be resized, maximised or made
+  // full screen. A screen smaller than that gets the largest size that fits.
+  const { workAreaSize } = require("electron").screen.getPrimaryDisplay();
   const win = new BrowserWindow({
-    width: 1280,
-    height: 720,
-    minWidth: 1024,
-    minHeight: 600,
+    width: Math.min(1280, workAreaSize.width),
+    height: Math.min(720, workAreaSize.height),
+    resizable: false,
+    maximizable: false,
+    fullscreenable: false,
     title: "RoninArc",
     // Title bar in the app's red, not the Windows accent colour.
     accentColor: "#e5322d",

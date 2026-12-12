@@ -1,6 +1,6 @@
 # RoninArc roadmap
 
-Current release: **2.0.7**, on [GitHub releases](https://github.com/Aadhikrish23/RoninArc/releases).
+Current release: **2.0.8**, on [GitHub releases](https://github.com/Aadhikrish23/RoninArc/releases).
 
 ## Done
 
@@ -91,6 +91,11 @@ Current release: **2.0.7**, on [GitHub releases](https://github.com/Aadhikrish23
 - **The AI fallback chain had been dead since 2026-11-18**, when NVIDIA retired both fallback models. The client now logs every model failure in production too, drops a retired model (HTTP 404/410) until restart, and still reports a clear error if none are left.
 - "Read me my notes" is always a library lookup, whichever step the model plans.
 - **`backend/scripts/ai-model-eval.cjs`** replays a real prompt from an app log with 24 varied messages and scores each model, so model changes are judged before they ship (the test suite uses a stand-in model and cannot).
+
+### Done in 2.0.8 (2026-12-12)
+- Log in and sign up forms on frosted glass; no red underline on their links.
+- Cards for a game owned on two stores show icon badges, so they no longer overlap the status.
+- The PC window is a fixed 1280x720 (smaller screens get what fits): no resize, maximise or full screen.
 
 ### Done in 2.0.7 (2026-12-12)
 - A game owned on both Steam and Epic: the game page, cards and rows now offer "Open in" for each store (not only the first one added), and Home's "Playing on" uses the store the game actually launches through.

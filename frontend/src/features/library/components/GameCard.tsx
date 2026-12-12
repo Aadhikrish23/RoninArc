@@ -12,6 +12,7 @@ import {
   MenuList,
   MenuItem,
   Image,
+  VisuallyHidden,
 } from "@chakra-ui/react";
 
 import { FiPlay } from "react-icons/fi";
@@ -139,12 +140,15 @@ function GameCard({
           if (!config) return null;
 
           const Icon = config.icon;
+          // Two stores' names don't fit beside the status on a card: show their icons, keep the names for hover and screen readers.
+          const iconOnly = Object.keys(game.providers || {}).length > 1;
 
           return (
             <Badge
               key={providerKey}
+              title={config.name}
               borderRadius="full"
-              px={3}
+              px={iconOnly ? 1.5 : 3}
               py={1}
               display="flex"
               alignItems="center"
@@ -156,11 +160,15 @@ function GameCard({
               border="1px solid"
               borderColor={`${config.colorScheme}.300`}
             >
-              <Icon size={12} color="currentColor" />
+              <Icon size={iconOnly ? 14 : 12} color="currentColor" />
 
-              <Text fontSize="xs" fontWeight="700">
-                {config.name}
-              </Text>
+              {iconOnly ? (
+                <VisuallyHidden>{config.name}</VisuallyHidden>
+              ) : (
+                <Text fontSize="xs" fontWeight="700">
+                  {config.name}
+                </Text>
+              )}
             </Badge>
           );
         })}
