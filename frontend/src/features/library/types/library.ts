@@ -77,6 +77,8 @@ export interface AddGamePayload {
   exePath: string;
   tags: string[];
   progressStatus?: Status;
+  /** When it was last played outside RoninArc, if known. */
+  lastPlayedAt?: string;
 }
 export interface UpdateGamePayload {
   priorMinutes?: number;

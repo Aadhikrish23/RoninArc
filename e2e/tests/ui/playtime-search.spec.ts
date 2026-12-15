@@ -45,6 +45,45 @@ test.describe("Dashboard playtime by week and day", () => {
   });
 });
 
+test.describe("Dashboard playtime by month and year", () => {
+  test("a month, a year, and a jump to any date find old play @positive", async ({ authedPage: page, api }) => {
+    const hades = await api.addGame(byName("Hades"));
+    const celeste = await api.addGame(byName("Celeste"));
+    const playOn = (g: any, y: number, m: number, d: number, minutes: number) => {
+      const at = new Date(y, m - 1, d, 12, 0, 0);
+      return insertRaw(PC_DATABASE, "playsessions", { userId: g.userId, gameId: g._id, startedAt: at, endedAt: at, durationMinutes: minutes });
+    };
+    await playOn(hades, 2023, 12, 15, 60);
+    await playOn(celeste, 2023, 12, 20, 30);
+    await playOn(celeste, 2024, 1, 10, 45);
+
+    await open(page, "/dashboard");
+    const panel = page.getByRole("region", { name: "Playtime" });
+    const played = panel.getByRole("list", { name: "Played" });
+
+    // Jumping to a date in a month shows that week, and its day.
+    await panel.getByLabel("Go to date").fill("2023-12-15");
+    await expect(panel.getByText(/Dec 9 – Dec 15, 2023 · 1h/)).toBeVisible();
+    await expect(played.getByRole("listitem")).toHaveText([/Hades.*1h/]);
+
+    // The month view totals the whole month, and a day in it narrows the list.
+    await panel.getByRole("button", { name: "Month", exact: true }).click();
+    await expect(panel.getByText("December 2023 · 1h 30m")).toBeVisible();
+    await panel.getByRole("button", { name: /Dec 20, 2023: 30m/ }).click();
+    await expect(played.getByRole("listitem")).toHaveText([/Celeste.*30m/]);
+    await panel.getByRole("button", { name: "Next month" }).click();
+    await expect(panel.getByText("January 2024 · 45m")).toBeVisible();
+
+    // The year view totals the year; a month bar opens that month.
+    await panel.getByRole("button", { name: "Year", exact: true }).click();
+    await expect(panel.getByText("2024 · 45m")).toBeVisible();
+    await panel.getByRole("button", { name: "Previous year" }).click();
+    await expect(panel.getByText("2023 · 1h 30m")).toBeVisible();
+    await panel.getByRole("button", { name: /December 2023: 1h 30m/ }).click();
+    await expect(panel.getByText("December 2023 · 1h 30m")).toBeVisible();
+  });
+});
+
 test.describe("Search suggestions in a short window", () => {
   test("stay inside the window and scroll to the end @positive", async ({ authedPage: page, api }) => {
     await api.addGame(byName("Hades"));

@@ -4,6 +4,8 @@ import type { Request, Response, NextFunction } from "express";
 import AppError from "../../shared/errors/AppError";
 import mongoose from "mongoose";
 import metadataEnrichmentService from "./metadataEnrichmentService";
+import igdbService from "../igdb/igdbService";
+import { rankByTitle } from "../igdb/titleMatch";
 
 const allowerstatus = ["none", "plan", "playing", "paused", "completed", "dropped"];
 const allowedSearchParams = ["title", "tags", "progressStatus"];
@@ -23,6 +25,14 @@ const addGame = async (req: Request, res: Response, next: NextFunction) => {
     let imageURL = req.body.imageURL;
     let exePath = req.body.exePath;
     let status = req.body.progressStatus;
+
+    let lastPlayedAt: Date | undefined;
+    if (req.body.lastPlayedAt !== undefined) {
+      lastPlayedAt = new Date(req.body.lastPlayedAt);
+      if (typeof req.body.lastPlayedAt !== "string" || Number.isNaN(lastPlayedAt.getTime()) || lastPlayedAt.getTime() > Date.now() + 86_400_000) {
+        return next(new AppError("lastPlayedAt must be a date in the past", 400));
+      }
+    }
 
     const custom = req.body.custom === true;
     if (!custom && (typeof igdbId !== "number" || Number.isNaN(igdbId))) {
@@ -58,6 +68,7 @@ const addGame = async (req: Request, res: Response, next: NextFunction) => {
     const payload = {
       igdbId: custom ? undefined : igdbId,
       custom,
+      lastPlayedAt,
       title: title.trim(),
       
       description: description !== undefined ? description.trim() : undefined,
@@ -261,8 +272,41 @@ const enrichGame = async (
     next(err);
   }
 };
+/** A name found on the PC counts as a match only when it is nearly the game's own title. */
+const CONFIDENT_SCORE = 85;
+const MAX_TITLES = 60;
+
+const matchTitles = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const titles = req.body.titles;
+    if (!Array.isArray(titles) || titles.length === 0 || titles.length > MAX_TITLES || titles.some((t) => typeof t !== "string" || !t.trim() || t.length > 200)) {
+      return next(new AppError(`titles must be a list of up to ${MAX_TITLES} names`, 400));
+    }
+    const results: { title: string; match: { igdbId: number; name: string; imageURL?: string } | null }[] = new Array(titles.length);
+    let next_ = 0;
+    // A few at a time: each name is one search of the game database.
+    const worker = async () => {
+      while (next_ < titles.length) {
+        const i = next_++;
+        const title = titles[i].trim();
+        try {
+          const best = rankByTitle(title, await igdbService.searchGames(title))[0];
+          results[i] = { title, match: best && best.score >= CONFIDENT_SCORE ? { igdbId: best.item.id, name: best.item.name, imageURL: best.item.imageURL } : null };
+        } catch {
+          results[i] = { title, match: null };
+        }
+      }
+    };
+    await Promise.all([worker(), worker(), worker(), worker()]);
+    return res.status(200).json({ Status: "Success", Data: results });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export default {
   addGame,
+  matchTitles,
   getLibrary,
   getGameById,
   updateGame,

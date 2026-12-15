@@ -18,6 +18,8 @@ import Collection from "../collection/CollectionModel";
 import activityService from "../activity/activityService";
 import metadataEnrichmentService from "./metadataEnrichmentService";
 import { normalizeTitle } from "../providers/shared/matcher/matcher";
+import PlaySession from "../playSession/PlaySessionModel";
+import { lastPlayedAt, statusFromHours, totalPlayedMinutes } from "../playSession/playTotal";
 
 /** How long adding a game waits for its details before answering anyway. */
 const ENRICH_WAIT_MS = 4000;
@@ -34,6 +36,7 @@ async function addGameToLibrary(
     exePath?: string;
     progressStatus: string;
     custom: boolean;
+    lastPlayedAt: Date;
     /** Set once the user has said they really want a second entry with the same title. */
     allowDuplicate: boolean;
   }>
@@ -76,6 +79,7 @@ async function addGameToLibrary(
       tags: payload.tags,
       exePath: payload.exePath,
       progressStatus: payload.progressStatus,
+      lastPlayedAt: payload.lastPlayedAt,
       artwork: {
         selectedSource: "manual",
         sources: artworkSources,
@@ -181,6 +185,7 @@ async function updateGame(
     tags?: string[];
     exePath?: string;
     progressStatus?: string;
+    priorMinutes?: number;
   }>
 ) {
   const oldGame =
@@ -191,6 +196,13 @@ async function updateGame(
 
   if (!oldGame) {
     return null;
+  }
+
+  // Typing in hours on a game with no status means it has been started.
+  if (payload.priorMinutes !== undefined && payload.progressStatus === undefined) {
+    const sessions = await PlaySession.find({ userId, gameId: oldGame._id }).select("startedAt durationMinutes").lean();
+    const inferred = statusFromHours(oldGame, totalPlayedMinutes({ ...oldGame.toObject(), priorMinutes: payload.priorMinutes }, sessions), lastPlayedAt(oldGame, sessions));
+    if (inferred) payload.progressStatus = inferred;
   }
 
   if (payload.progressStatus !== undefined && oldGame.progressStatus === payload.progressStatus) {

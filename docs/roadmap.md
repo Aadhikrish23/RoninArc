@@ -1,6 +1,6 @@
 # RoninArc roadmap
 
-Current release: **2.1.1**, on [GitHub releases](https://github.com/Aadhikrish23/RoninArc/releases).
+Current release: **2.2.0**, on [GitHub releases](https://github.com/Aadhikrish23/RoninArc/releases).
 
 ## Done
 
@@ -91,6 +91,13 @@ Current release: **2.1.1**, on [GitHub releases](https://github.com/Aadhikrish23
 - **The AI fallback chain had been dead since 2026-11-18**, when NVIDIA retired both fallback models. The client now logs every model failure in production too, drops a retired model (HTTP 404/410) until restart, and still reports a clear error if none are left.
 - "Read me my notes" is always a library lookup, whichever step the model plans.
 - **`backend/scripts/ai-model-eval.cjs`** replays a real prompt from an app log with 24 varied messages and scores each model, so model changes are judged before they ship (the test suite uses a stand-in model and cannot).
+
+### Done in 2.2.0 (2026-12-15)
+- **Dashboard playtime:** Week, Month and Year views (the month is a calendar, the year has a bar per month) and a "Go to date" box to look up any day, month or year.
+- **Backlog card redesigned:** one coloured bar for every status (each opens the Library filtered to it), an "Up next" list with a reason on each game (Paused, left on Playing, or planned), and a "No status" count with a Sort them button.
+- **Steam games with hours are no longer "never played" with "No status":** Steam's last-played date is kept, and a game with an hour or more and no status becomes Playing (played in the last 30 days) or Paused. A status you set is never changed. Typing hours into "Add hours played before" does the same.
+- **Find games on this PC** (desktop, Library): looks through the games folders you add and lists games that aren't in the library, with the game database's name and cover when it knows the game, and the program already set. It reads folder and program names only.
+- Games can carry a last-played date from outside RoninArc (`lastPlayedAt`).
 
 ### Done in 2.1.1 (2026-12-15)
 - The PC window no longer has a maximize button or full screen; it can still be resized by dragging an edge.

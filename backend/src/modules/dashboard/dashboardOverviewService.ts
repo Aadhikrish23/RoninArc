@@ -1,4 +1,4 @@
-import { totalPlayedMinutes } from "../playSession/playTotal";
+import { lastPlayedAt, totalPlayedMinutes } from "../playSession/playTotal";
 import { Types } from "mongoose";
 
 import LibraryGame from "../library/LibraryGame";
@@ -48,6 +48,11 @@ export interface DashboardOverview {
     untouchedCount: number;
     /** Those games, the ones planned longest ago first. */
     untouched: { game: GameSummary; plannedAt: string }[];
+    /**
+     * What to play next, at most 8: Paused games first (you're closest to finishing those), then ones left on
+     * Playing for over a month, then Plan to Play, the ones planned longest ago first.
+     */
+    upNext: { game: GameSummary; reason: "paused" | "stale" | "planned"; minutesPlayed: number; since: string }[];
   };
   recentActivity: { _id: string; type: string; message: string; createdAt: string; game: GameSummary | null }[];
 }
@@ -101,8 +106,9 @@ const getOverview = async (userId: string, now = new Date()): Promise<DashboardO
   for (const s of sessions) sessionsByGame.set(String(s.gameId), [...(sessionsByGame.get(String(s.gameId)) ?? []), s]);
   for (const [id, g] of gamesById) {
     const minutes = totalPlayedMinutes(g, sessionsByGame.get(id) ?? []);
-    if (!minutes) continue;
-    perGame.set(id, { minutes, lastPlayed: perGame.get(id)?.lastPlayed ?? null });
+    const lastPlayed = lastPlayedAt(g, sessionsByGame.get(id) ?? []);
+    if (!minutes && !lastPlayed) continue;
+    perGame.set(id, { minutes, lastPlayed });
   }
 
   const continuePlaying = games
@@ -190,6 +196,22 @@ const getOverview = async (userId: string, now = new Date()): Promise<DashboardO
     .filter((g) => g.progressStatus === "plan" && !perGame.has(String(g._id)))
     .sort((a, b) => plannedAt(a).getTime() - plannedAt(b).getTime());
 
+  const sinceOf = (g: any, fallback: Date) => perGame.get(String(g._id))?.lastPlayed ?? touched.get(String(g._id)) ?? fallback;
+  const upNextRows = games
+    .filter((g) => isBacklog(g, touched, now))
+    .map((g) => {
+      const reason = g.progressStatus === "paused" ? ("paused" as const) : g.progressStatus === "plan" ? ("planned" as const) : ("stale" as const);
+      const since = reason === "planned" ? plannedAt(g) : new Date(sinceOf(g, new Date(g.createdAt)));
+      return { g, reason, since };
+    })
+    .sort((a, b) => {
+      const order = { paused: 0, stale: 1, planned: 2 };
+      // Paused and stale: the one touched most recently first. Planned: the one waiting longest first.
+      return order[a.reason] - order[b.reason] || (a.reason === "planned" ? a.since.getTime() - b.since.getTime() : b.since.getTime() - a.since.getTime());
+    })
+    .slice(0, 8)
+    .map(({ g, reason, since }) => ({ game: summarize(g), reason, minutesPlayed: perGame.get(String(g._id))?.minutes ?? 0, since: since.toISOString() }));
+
   const recentActivity = activities.map((a: any) => ({
     _id: String(a._id),
     type: a.type,
@@ -211,6 +233,7 @@ const getOverview = async (userId: string, now = new Date()): Promise<DashboardO
       unsortedCount: byStatus.none,
       untouchedCount: untouchedAll.length,
       untouched: untouchedAll.slice(0, 5).map((g) => ({ game: summarize(g), plannedAt: plannedAt(g).toISOString() })),
+      upNext: upNextRows,
     },
     recentActivity,
   };

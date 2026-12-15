@@ -50,6 +50,7 @@ export interface DashboardOverview {
     unsortedCount: number;
     untouchedCount: number;
     untouched: { game: DashboardGameSummary; plannedAt: string }[];
+    upNext: { game: DashboardGameSummary; reason: "paused" | "stale" | "planned"; minutesPlayed: number; since: string }[];
   };
   recentActivity: { _id: string; type: string; message: string; createdAt: string; game: DashboardGameSummary | null }[];
 }

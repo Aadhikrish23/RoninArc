@@ -8,6 +8,8 @@ export interface SteamOwnedGame {
   appid: number;
   name: string;
   playtime_forever: number;
+  /** Unix seconds Steam last saw it played; 0 or missing when unknown. */
+  rtime_last_played?: number;
   /** Set for games found through the store; newer apps keep their art under hashed paths. */
   imageURL?: string;
 }

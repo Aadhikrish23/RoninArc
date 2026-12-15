@@ -5,6 +5,7 @@ import gameLibrarymodel, { type IGameLibrary } from "../library/LibraryGame";
 import Review from "../review/Reviewmodel";
 import activityService from "../activity/activityService";
 import { normalizeTitle, isNonGame } from "./shared/matcher/matcher";
+import { statusFromHours } from "../playSession/playTotal";
 
 export interface SyncGameInput {
   providerGameId: string;
@@ -16,6 +17,8 @@ export interface SyncGameInput {
   installed?: boolean;
   /** Steam only: the minutes its own counter shows. 0 when the profile hides it. */
   playtimeMinutes?: number;
+  /** Steam only: when it last saw the game played. */
+  lastPlayedAt?: Date;
   installPath?: string;
   manifestId?: string;
   executable?: string;
@@ -171,8 +174,14 @@ export async function syncProviderGames({
         ? { playtimeMinutes: storedMinutes, playtimeSyncedAt: existingProvider?.playtimeSyncedAt }
         : {};
 
+    const lastPlayed = [game.lastPlayedAt, existingProvider?.lastPlayedAt]
+      .filter(Boolean)
+      .map((d) => new Date(d as Date))
+      .sort((a, b) => b.getTime() - a.getTime())[0];
+
     const providerOwnershipInfo = {
       ...playtime,
+      ...(lastPlayed ? { lastPlayedAt: lastPlayed } : {}),
       ...(namespace ? { namespace } : {}),
       ...(appName ? { appName } : {}),
       ...(productSlug ? { productSlug } : {}),
@@ -186,6 +195,13 @@ export async function syncProviderGames({
       executable: game.executable || existingExecutable,
       syncedAt: new Date(),
     };
+
+    // A game with real hours on it is not "No status": it gets Playing or Paused, once, only if still unset.
+    const startedStatus = statusFromHours(
+      matchedGame ?? { progressStatus: "none" },
+      Math.max((providerOwnershipInfo as any).playtimeMinutes ?? 0, matchedGame?.priorMinutes ?? 0),
+      lastPlayed ?? null,
+    );
 
     if (matchedGame) {
       // Update existing game. Never overwrite user-managed fields or existing enrichment data!
@@ -201,6 +217,7 @@ export async function syncProviderGames({
         tags,
         "artwork.selectedSource": selectedSource,
         "artwork.sources": artworkSources,
+        ...(startedStatus ? { progressStatus: startedStatus } : {}),
       };
 
       return {
@@ -226,7 +243,7 @@ export async function syncProviderGames({
           update: {
             $setOnInsert: {
               userId: new mongoose.Types.ObjectId(userId),
-              progressStatus: "none",
+              progressStatus: startedStatus ?? "none",
               exePath: "",
               rating: null,
             },

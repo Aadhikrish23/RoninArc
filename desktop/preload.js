@@ -8,6 +8,10 @@ contextBridge.exposeInMainWorld("electronAPI", {
     return await ipcRenderer.invoke("select-exe-path");
   },
   selectGameFolder: (title) => ipcRenderer.invoke("select-game-folder", title),
+  pcScanFolders: () => ipcRenderer.invoke("pc-scan-folders"),
+  pcScanAddFolder: () => ipcRenderer.invoke("pc-scan-add-folder"),
+  pcScanRemoveFolder: (folder) => ipcRenderer.invoke("pc-scan-remove-folder", folder),
+  pcScanRun: () => ipcRenderer.invoke("pc-scan-run"),
   launchGame: async (gameId, exePath) => {
     return await ipcRenderer.invoke("launch-game", gameId, exePath);
   },

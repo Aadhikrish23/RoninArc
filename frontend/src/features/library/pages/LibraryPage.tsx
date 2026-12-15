@@ -33,6 +33,7 @@ import GameCarousel from "../components/GameCarousel";
 import CollectionCarousel from "../components/CollectionCarousel";
 import { useLaunchGame } from "../hooks/useLaunchGame";
 import AddOwnGame from "../components/AddOwnGame";
+import FindGamesDialog from "../components/FindGamesDialog";
 import RecommendedStrip from "../../recommendations/components/RecommendedStrip";
 import LoadError from "../../../shared/components/LoadError";
 
@@ -67,6 +68,7 @@ function LibraryPage() {
 
   const { refreshInstallations } = useProvider("steam");
   const [isRescanning, setIsRescanning] = useState(false);
+  const [findOpen, setFindOpen] = useState(false);
   const { launchGame, runningGames } = useLaunchGame();
 
   const handleRescanInstallations = async () => {
@@ -247,6 +249,11 @@ function LibraryPage() {
                     Rescan PC Games
                   </Button>
                 )}
+                {canLaunchGames() && window.electronAPI?.pcScanRun && (
+                  <Button colorScheme="purple" variant="outline" onClick={() => setFindOpen(true)}>
+                    Find games on this PC
+                  </Button>
+                )}
                 <Button
                   colorScheme="purple"
                   variant="outline"
@@ -362,6 +369,7 @@ function LibraryPage() {
           }}
         />
 
+        <FindGamesDialog isOpen={findOpen} onClose={() => setFindOpen(false)} />
       </Box>
     </Box>
   );

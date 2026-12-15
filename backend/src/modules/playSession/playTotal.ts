@@ -19,3 +19,38 @@ export function totalPlayedMinutes(
   });
   return Math.max(byHand, ...fromStores);
 }
+
+/** When the game was last played: the latest of RoninArc's own sessions and what a store reports (Steam). */
+export function lastPlayedAt(
+  game: any,
+  sessions: ReadonlyArray<{ startedAt: Date }>,
+): Date | null {
+  const times = sessions.map((s) => new Date(s.startedAt).getTime());
+  if (game?.lastPlayedAt) times.push(new Date(game.lastPlayedAt).getTime());
+  for (const store of Object.values<any>(game?.providers ?? {})) {
+    if (store?.lastPlayedAt) times.push(new Date(store.lastPlayedAt).getTime());
+  }
+  const valid = times.filter((t) => Number.isFinite(t));
+  return valid.length ? new Date(Math.max(...valid)) : null;
+}
+
+/** A game with hours on it is not "No status": under an hour is a launch-and-quit, so it stays as it is. */
+const MIN_MINUTES_TO_COUNT_AS_STARTED = 60;
+const RECENT_DAYS = 30;
+
+/**
+ * The status a game with no status should get from its hours: Playing if played in the last month (or
+ * the date is unknown, like hours typed in by hand), Paused if it was left alone longer than that.
+ * Returns null when the game should stay as it is.
+ */
+export function statusFromHours(
+  game: { progressStatus?: string },
+  minutes: number,
+  lastPlayed: Date | null,
+  now = new Date(),
+): "playing" | "paused" | null {
+  if (game.progressStatus && game.progressStatus !== "none") return null;
+  if (minutes < MIN_MINUTES_TO_COUNT_AS_STARTED) return null;
+  if (!lastPlayed) return "playing";
+  return now.getTime() - lastPlayed.getTime() <= RECENT_DAYS * 86_400_000 ? "playing" : "paused";
+}

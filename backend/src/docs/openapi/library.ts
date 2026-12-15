@@ -105,6 +105,7 @@ export const librarySchemas: Record<string, Schema> = {
       description: { type: "string" },
       imageURL: { type: "string" },
       exePath: { type: "string" },
+      lastPlayedAt: { type: "string", format: "date-time", description: "When it was last played outside RoninArc, if known (from a scan of the PC)." },
       progressStatus: { allOf: [ref("ProgressStatus")], default: "plan" },
     },
   },
@@ -287,7 +288,7 @@ export const librarySchemas: Record<string, Schema> = {
         additionalProperties: false,
         description:
           "What you've committed to play: Plan to Play, Playing and Paused. Games with no status (typically fresh imports) are not backlog; they are only counted in `unsortedCount`.",
-        required: ["size", "byStatus", "completedThisYear", "unsortedCount", "untouchedCount", "untouched"],
+        required: ["size", "byStatus", "completedThisYear", "unsortedCount", "untouchedCount", "untouched", "upNext"],
         properties: {
           size: { type: "integer", minimum: 0, description: "Plan to Play + Playing + Paused." },
           byStatus: {
@@ -310,6 +311,22 @@ export const librarySchemas: Record<string, Schema> = {
               properties: {
                 game: ref("DashboardGameSummary"),
                 plannedAt: { ...dateTime, description: "When it was last set to Plan to Play (its add date if it was added as planned)." },
+              },
+            },
+          },
+          upNext: {
+            type: "array",
+            maxItems: 8,
+            description: "What to play next: Paused games first, then Playing games left alone for over a month, then Plan to Play, the ones planned longest ago first.",
+            items: {
+              type: "object",
+              additionalProperties: false,
+              required: ["game", "reason", "minutesPlayed", "since"],
+              properties: {
+                game: ref("DashboardGameSummary"),
+                reason: { type: "string", enum: ["paused", "stale", "planned"] },
+                minutesPlayed: { type: "integer", minimum: 0, description: "Hours already put in, in minutes." },
+                since: { ...dateTime, description: "When it was last played (or set to Playing), or for a planned game when it was planned." },
               },
             },
           },
@@ -424,6 +441,30 @@ export const libraryPaths = {
         400: appError("Malformed id.", "invalid game id"),
         401: responses.unauthorized,
         404: appError("Not in this user's library.", "no value found"),
+      },
+    },
+  },
+  "/game/match-titles": {
+    post: {
+      tags: libTags,
+      summary: "Match names found on this PC to games in the database",
+      description: "For each name (up to 60), the confident IGDB match, or null when nothing fits well. Used by \"Find games on this PC\".",
+      security: bearerAuth,
+      requestBody: jsonBody({ type: "object", required: ["titles"], properties: { titles: { type: "array", maxItems: 60, items: { type: "string" } } } }, { titles: ["Elden Ring"] }),
+      responses: {
+        200: ok("One entry per name, in order.", {
+          type: "array",
+          items: {
+            type: "object",
+            required: ["title", "match"],
+            properties: {
+              title: { type: "string" },
+              match: nullable({ type: "object", required: ["igdbId", "name"], properties: { igdbId: { type: "integer" }, name: { type: "string" }, imageURL: { type: "string" } } }),
+            },
+          },
+        }),
+        400: appError("No names, or too many.", "titles must be a list of up to 60 names"),
+        401: responses.unauthorized,
       },
     },
   },

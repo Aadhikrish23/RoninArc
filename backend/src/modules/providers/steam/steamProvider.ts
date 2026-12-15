@@ -30,6 +30,7 @@ async function applyOwnedLibrary(userId: string, owned: SteamOwnedGame[]) {
     imageURL: g.imageURL ?? `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${g.appid}/library_600x900_2x.jpg`,
     installed: false,
     playtimeMinutes: g.playtime_forever,
+    lastPlayedAt: g.rtime_last_played ? new Date(g.rtime_last_played * 1000) : undefined,
     tags: [],
     launcher: "steam",
   }));

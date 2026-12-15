@@ -2,7 +2,7 @@ import { Types } from "mongoose";
 
 import PlaySession from "./PlaySessionModel";
 import LibraryGame from "../library/LibraryGame";
-import { totalPlayedMinutes } from "./playTotal";
+import { lastPlayedAt, totalPlayedMinutes } from "./playTotal";
 
 /** Open sessions older than this are treated as abandoned rather than resumed. */
 const ABANDONED_SESSION_MS = 12 * 60 * 60 * 1000;
@@ -157,16 +157,9 @@ const getGamePlaytime = async (userId: Types.ObjectId, gameId: string) => {
   const game = await LibraryGame.findOne({ _id: new Types.ObjectId(gameId), userId }).lean();
   const totalMinutes = totalPlayedMinutes(game, sessions);
 
-  const lastSession = await PlaySession.findOne({
-    userId,
-    gameId: new Types.ObjectId(gameId),
-  }).sort({
-    startedAt: -1,
-  });
-
   return {
     totalHours: Number((totalMinutes / 60).toFixed(1)),
-    lastPlayed: lastSession ? lastSession.startedAt : null,
+    lastPlayed: lastPlayedAt(game, sessions),
   };
 };
 

@@ -18,12 +18,12 @@ test.describe("Dashboard", () => {
     const pickUp = panel(page, "Pick up where you left off");
     await expect(pickUp.getByRole("article", { name: "Hades" })).toContainText("In progress · no play sessions recorded yet");
 
-    const backlog = panel(page, "Backlog progress");
+    const backlog = panel(page, "Backlog");
     // Hitman (planned) is the backlog; Hades is being played right now, Celeste is finished.
-    await expect(backlog).toContainText("1 game in your backlog");
-    await expect(backlog).toContainText("1 of 3 finished");
+    await expect(backlog).toContainText("1 game waiting for you");
     await expect(backlog).toContainText("1 finished this year");
     await expect(backlog).toContainText("Hitman");
+    await expect(backlog).toContainText("Up next");
     await expect(backlog).not.toContainText("No status");
 
     await expect(panel(page, "Recent activity")).toHaveCount(0);
@@ -37,8 +37,8 @@ test.describe("Dashboard", () => {
     await expect(panel(page, "Pick up where you left off")).toContainText("Nothing in progress.");
     await expect(panel(page, "Playtime")).toContainText("Playtime is tracked when you launch games from the RoninArc desktop app.");
     // An empty account gets one line, not "0 games ... 0 of 0 finished" over a grid of zeros.
-    await expect(panel(page, "Backlog progress")).toContainText("Nothing in your backlog yet.");
-    await expect(panel(page, "Backlog progress")).not.toContainText("0 of 0");
+    await expect(panel(page, "Backlog")).toContainText("Nothing in your backlog yet.");
+    await expect(panel(page, "Backlog")).not.toContainText("0 of 0");
   });
 
   test("a failing overview shows an error with a retry @negative", async ({ authedPage: page }) => {

@@ -20,10 +20,22 @@ interface UpdateStatus {
   message?: string;
 }
 
+/** A game found on this PC that isn't in the library yet. */
+export interface PcScanCandidate {
+  title: string;
+  folder: string;
+  exePath: string;
+}
+
 declare global {
   interface Window {
     electronAPI?: {
       selectExePath: () => Promise<string | null>;
+      /** "Find games on this PC": the folders chosen to look in, and what the scan found. */
+      pcScanFolders?: () => Promise<string[]>;
+      pcScanAddFolder?: () => Promise<string[] | null>;
+      pcScanRemoveFolder?: (folder: string) => Promise<string[]>;
+      pcScanRun?: () => Promise<PcScanCandidate[]>;
       /** Pick a game's folder; `best` is its program when that's clear, else choose from `others`. */
       selectGameFolder?: (title: string) => Promise<{ best: string | null; others: string[] } | null>;
 

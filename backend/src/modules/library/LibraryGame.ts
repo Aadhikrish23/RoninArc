@@ -46,6 +46,8 @@ export interface IGameLibrary extends mongoose.Document {
   exePath: string;
   /** Minutes played before RoninArc, as typed in by the user. */
   priorMinutes?: number;
+  /** When it was last played outside RoninArc (found by a scan of this PC); stores report their own. */
+  lastPlayedAt?: Date;
   /** Added by name because the game database doesn't have it: never matched to a database entry. */
   custom?: boolean;
   progressStatus: string;
@@ -136,6 +138,9 @@ const gameLibraryschema = new mongoose.Schema<IGameLibrary>(
     priorMinutes: {
       type: Number,
       default: 0,
+    },
+    lastPlayedAt: {
+      type: Date,
     },
     progressStatus: {
       type: String,

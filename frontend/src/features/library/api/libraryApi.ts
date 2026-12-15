@@ -21,6 +21,12 @@ const mergeGame = async (keepId: string, otherId: string): Promise<void> => {
   await api.post(`/game/${keepId}/merge`, { otherId });
 };
 
+/** Which names found on the PC are known games (the confident database match, or null). */
+const matchTitles = async (titles: string[]): Promise<{ title: string; match: { igdbId: number; name: string; imageURL?: string } | null }[]> => {
+  const res = await api.post<{ Status: string; Data: { title: string; match: { igdbId: number; name: string; imageURL?: string } | null }[] }>("/game/match-titles", { titles });
+  return res.data.Data;
+};
+
 const addGame = async (payload: AddGamePayload): Promise<Game> => {
   const gamedata = await api.post<{ Status: string; Data: Game }>(
     "/game/add",
@@ -69,6 +75,7 @@ export default {
   getUserLibrary,
   getGameById,
   addGame,
+  matchTitles,
   mergeGame,
   updateGame,
   deleteGame,

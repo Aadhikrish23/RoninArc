@@ -80,6 +80,7 @@ test.describe("Dashboard API (/dashboard/overview)", () => {
       completedThisYear: 0,
       untouchedCount: 0,
       untouched: [],
+      upNext: [],
       byStatus: { none: 0, plan: 0, playing: 0, paused: 0, completed: 0, dropped: 0 },
     });
   });
@@ -114,6 +115,8 @@ test.describe("Dashboard API (/dashboard/overview)", () => {
     // Only planned games with no session count as "not started": not Hades (has a session), not Stardew (no status).
     expect(Data.backlog.untouched.map((u: any) => u.game.title)).toEqual(["Hitman", "Fallout Shelter"]);
     expect(Data.backlog.untouchedCount).toBe(2);
+    // Up next: only backlog games (Hades is being played, Stardew has no status).
+    expect(Data.backlog.upNext.map((u: any) => [u.game.title, u.reason])).toEqual([["Hitman", "planned"], ["Fallout Shelter", "planned"]]);
 
     expect(Data.recentActivity.length).toBeLessThanOrEqual(10);
     expect(Data.recentActivity[0]).toMatchObject({ type: "GAME_ADDED", game: { title: "Stardew Valley" } });

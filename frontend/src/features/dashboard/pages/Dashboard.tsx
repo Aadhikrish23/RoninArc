@@ -10,7 +10,6 @@ import {
   HStack,
   Icon,
   Image,
-  Progress,
   SimpleGrid,
   Skeleton,
   Stack,
@@ -32,7 +31,7 @@ import type { DashboardGameSummary, DashboardOverview } from "../types/dashboard
 import { eventBus } from "../../../shared/events/EventBus";
 import { canLaunchGames } from "../../../shared/utils/runtime";
 import { PLACEHOLDER_IMAGE, coverImage } from "../../../shared/utils/placeholderImage";
-import PlaytimeWeek from "../components/PlaytimeWeek";
+import PlaytimeRange from "../components/PlaytimeRange";
 
 const detailsPath = (g: DashboardGameSummary) => `/library/game/${g.igdbId ? String(g.igdbId) : g._id}`;
 
@@ -61,10 +60,11 @@ function timeAgo(iso: string | null): string {
 
 const STATUS_ROWS: { key: keyof DashboardOverview["backlog"]["byStatus"]; label: string; color: string }[] = [
   { key: "plan", label: "Plan to Play", color: "yellow" },
-  { key: "playing", label: "Playing", color: "purple" },
+  { key: "playing", label: "Playing", color: "blue" },
   { key: "paused", label: "Paused", color: "orange" },
   { key: "completed", label: "Completed", color: "green" },
   { key: "dropped", label: "Dropped", color: "red" },
+  { key: "none", label: "No status", color: "gray" },
 ];
 
 /** Reads after "planned …": "3 days ago", "yesterday", or "on Jun 27, 2026". */
@@ -127,9 +127,10 @@ function DashboardPage() {
   useEffect(() => eventBus.subscribe("library.updated", () => loadData()), [loadData]);
 
   const desktop = canLaunchGames();
-  // Progress is finished games against everything you've committed to, never the whole (mostly unsorted) library.
-  const committed = data ? data.backlog.byStatus.completed + data.backlog.byStatus.plan + data.backlog.byStatus.playing + data.backlog.byStatus.paused : 0;
-  const completedShare = data && committed > 0 ? Math.round((data.backlog.byStatus.completed / committed) * 100) : 0;
+  const libraryTotal = data ? Object.values(data.backlog.byStatus).reduce((sum, n) => sum + n, 0) : 0;
+  // Games already shown under "Pick up where you left off" aren't repeated.
+  const upNext = data ? data.backlog.upNext.filter((u) => !data.continuePlaying.some((c) => c.game._id === u.game._id)).slice(0, 5) : [];
+  const noneBar = useColorModeValue("gray.300", "gray.600");
 
   return (
     <Box minH="100vh" bg={bg}>
@@ -236,7 +237,7 @@ function DashboardPage() {
                       : "Playtime is tracked when you launch games from the RoninArc desktop app."}
                   </Text>
                 ) : (
-                  <PlaytimeWeek
+                  <PlaytimeRange
                     playtime={data.playtime}
                     formatMinutes={formatMinutes}
                     renderRow={(game, minutes) => (
@@ -254,76 +255,89 @@ function DashboardPage() {
                 )}
               </Panel>
 
-              {/* Backlog progress */}
-              <Panel title="Backlog progress" icon={FiBookmark}>
-                {committed === 0 && data.backlog.byStatus.dropped === 0 ? (
+              {/* Backlog */}
+              <Panel title="Backlog" icon={FiBookmark}>
+                {libraryTotal === 0 ? (
                   <Text fontSize="sm" color={mutedText}>
                     Nothing in your backlog yet.
                   </Text>
                 ) : (
-                <>
-                <Flex justify="space-between" align="baseline" mb={1}>
-                  <Text fontSize="sm">
-                    <Text as="span" fontSize="2xl" fontWeight="bold">
-                      {data.backlog.size}
-                    </Text>{" "}
-                    {data.backlog.size === 1 ? "game" : "games"} in your backlog
-                  </Text>
-                  <Text fontSize="sm" color={mutedText}>
-                    {data.backlog.completedThisYear} finished this year
-                  </Text>
-                </Flex>
-                <Text fontSize="xs" color={mutedText} mb={2}>
-                  {data.backlog.byStatus.completed} of {committed} finished
-                </Text>
-                <Progress value={completedShare} colorScheme="green" size="sm" borderRadius="full" mb={4} aria-label="Finished out of planned, playing, paused and completed games" />
-
-                <SimpleGrid columns={{ base: 2, sm: 3 }} spacingX={8} spacingY={2} mb={5}>
-                  {STATUS_ROWS.map((s) => (
-                    <HStack key={s.key} spacing={2}>
-                      <Box w="8px" h="8px" borderRadius="full" bg={`${s.color}.400`} flexShrink={0} />
+                  <>
+                    <Flex justify="space-between" align="baseline" mb={3} wrap="wrap" gap={1}>
                       <Text fontSize="sm">
-                        {s.label}
+                        <Text as="span" fontSize="2xl" fontWeight="bold">
+                          {data.backlog.size}
+                        </Text>{" "}
+                        {data.backlog.size === 1 ? "game" : "games"} waiting for you
                       </Text>
-                      <Text fontSize="sm" fontWeight="semibold">
-                        {data.backlog.byStatus[s.key]}
+                      <Text fontSize="sm" color={mutedText}>
+                        {data.backlog.completedThisYear} finished this year
                       </Text>
-                    </HStack>
-                  ))}
-                </SimpleGrid>
+                    </Flex>
 
-                <Flex justify="space-between" align="center" mb={2}>
-                  <Text fontSize="sm" fontWeight="semibold" color={mutedText}>
-                    Planned, not started yet{data.backlog.untouchedCount > 0 ? ` (${data.backlog.untouchedCount})` : ""}
-                  </Text>
-                  {data.backlog.untouchedCount > data.backlog.untouched.length && (
-                    <Button size="xs" variant="ghost" colorScheme="purple" onClick={() => navigate("/library/browse?status=plan")}>
-                      See all
-                    </Button>
-                  )}
-                </Flex>
-                {data.backlog.untouched.length === 0 ? (
-                  <Text fontSize="sm" color={mutedText}>
-                    {data.backlog.byStatus.plan === 0
-                      ? "Nothing planned yet."
-                      : "You've started every game you planned. Nice."}
-                  </Text>
-                ) : (
-                  <VStack align="stretch" spacing={1}>
-                    {data.backlog.untouched.map(({ game, plannedAt }) => (
-                      <HStack key={game._id} spacing={3} p={1.5} borderRadius="md" cursor="pointer" _hover={{ bg: rowHover }} onClick={() => navigate(detailsPath(game))} tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter") navigate(detailsPath(game)); }} _focusVisible={{ outline: "2px solid", outlineColor: "purple.400", outlineOffset: "2px" }}>
-                        <Cover game={game} w="32px" h="40px" />
-                        <Text flex="1" fontSize="sm" noOfLines={1}>
-                          {game.title}
-                        </Text>
+                    <Flex h="10px" borderRadius="full" overflow="hidden" mb={3} role="img" aria-label={`Your library by status: ${STATUS_ROWS.filter((s) => data.backlog.byStatus[s.key] > 0).map((s) => `${data.backlog.byStatus[s.key]} ${s.label}`).join(", ")}`}>
+                      {STATUS_ROWS.filter((s) => data.backlog.byStatus[s.key] > 0).map((s) => (
+                        <Box key={s.key} flex={data.backlog.byStatus[s.key]} bg={s.key === "none" ? noneBar : `${s.color}.400`} />
+                      ))}
+                    </Flex>
+                    <Flex wrap="wrap" columnGap={4} rowGap={1} mb={5}>
+                      {STATUS_ROWS.filter((s) => data.backlog.byStatus[s.key] > 0).map((s) => (
+                        <HStack
+                          key={s.key}
+                          as="button"
+                          type="button"
+                          spacing={1.5}
+                          onClick={() => navigate(`/library/browse?status=${s.key}`)}
+                          aria-label={`${data.backlog.byStatus[s.key]} ${s.label}, show them`}
+                          _hover={{ textDecoration: "underline" }}
+                          _focusVisible={{ outline: "2px solid", outlineColor: "purple.400", outlineOffset: "2px" }}
+                        >
+                          <Box w="8px" h="8px" borderRadius="full" bg={s.key === "none" ? noneBar : `${s.color}.400`} flexShrink={0} />
+                          <Text fontSize="xs">{s.label}</Text>
+                          <Text fontSize="xs" fontWeight="semibold">
+                            {data.backlog.byStatus[s.key]}
+                          </Text>
+                        </HStack>
+                      ))}
+                    </Flex>
+
+                    <Text fontSize="sm" fontWeight="semibold" color={mutedText} mb={2}>
+                      Up next
+                    </Text>
+                    {upNext.length === 0 ? (
+                      <Text fontSize="sm" color={mutedText}>
+                        Nothing waiting for you. Nice.
+                      </Text>
+                    ) : (
+                      <VStack align="stretch" spacing={1}>
+                        {upNext.map(({ game, reason, minutesPlayed, since }) => (
+                          <HStack key={game._id} as="article" aria-label={game.title} spacing={3} p={1.5} borderRadius="md" cursor="pointer" _hover={{ bg: rowHover }} onClick={() => navigate(detailsPath(game))} tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter") navigate(detailsPath(game)); }} _focusVisible={{ outline: "2px solid", outlineColor: "purple.400", outlineOffset: "2px" }}>
+                            <Cover game={game} w="32px" h="40px" />
+                            <Box flex="1" minW={0}>
+                              <Text fontSize="sm" noOfLines={1}>
+                                {game.title}
+                              </Text>
+                              <Text fontSize="xs" color={mutedText} noOfLines={1}>
+                                {reason === "paused" ? "Paused" : reason === "stale" ? `Last played ${sincePhrase(since)}` : `Planned ${sincePhrase(since)}`}
+                                {minutesPlayed > 0 ? ` · ${formatMinutes(minutesPlayed)} played` : ""}
+                              </Text>
+                            </Box>
+                          </HStack>
+                        ))}
+                      </VStack>
+                    )}
+
+                    {data.backlog.unsortedCount > 0 && (
+                      <Flex align="center" justify="space-between" mt={4} gap={2}>
                         <Text fontSize="xs" color={mutedText}>
-                          planned {sincePhrase(plannedAt)}
+                          {data.backlog.unsortedCount} {data.backlog.unsortedCount === 1 ? "game has" : "games have"} no status yet.
                         </Text>
-                      </HStack>
-                    ))}
-                  </VStack>
-                )}
-                </>
+                        <Button size="xs" variant="ghost" colorScheme="purple" onClick={() => navigate("/library/browse?status=none")}>
+                          Sort them
+                        </Button>
+                      </Flex>
+                    )}
+                  </>
                 )}
               </Panel>
             </SimpleGrid>

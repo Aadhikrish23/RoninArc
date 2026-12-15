@@ -10,6 +10,9 @@ library_router.get("/", authMiddleware, librarycontroller.getLibrary);
 // Add a new game
 library_router.post("/add", authMiddleware, librarycontroller.addGame);
 
+// Which names found on the PC are known games
+library_router.post("/match-titles", authMiddleware, librarycontroller.matchTitles);
+
 // Dynamic filter
 library_router.get(
   "/filter/search",

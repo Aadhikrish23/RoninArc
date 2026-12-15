@@ -1,0 +1,194 @@
+import { useEffect, useState } from "react";
+import {
+  Badge,
+  Box,
+  Button,
+  Checkbox,
+  Flex,
+  HStack,
+  IconButton,
+  Modal,
+  ModalBody,
+  ModalCloseButton,
+  ModalContent,
+  ModalFooter,
+  ModalHeader,
+  ModalOverlay,
+  Text,
+  VStack,
+  useToast,
+} from "@chakra-ui/react";
+import { FiX } from "react-icons/fi";
+import { useLibrary } from "../hooks/useLibrary";
+import libraryApi from "../api/libraryApi";
+import type { PcScanCandidate } from "../../../shared/types/electron";
+import { getErrorMessage } from "../../../shared/utils/error";
+
+type Found = PcScanCandidate & { match: { igdbId: number; name: string; imageURL?: string } | null };
+
+const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "");
+/** Finds games on this PC that aren't in the library, in the game folders you point at. */
+export default function FindGamesDialog({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
+  const { games, fetchLibrary } = useLibrary();
+  const toast = useToast();
+  const api = window.electronAPI;
+  const [folders, setFolders] = useState<string[]>([]);
+  const [found, setFound] = useState<Found[] | null>(null);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [scanning, setScanning] = useState(false);
+  const [adding, setAdding] = useState(false);
+
+  // The folders chosen before, read each time the dialog opens.
+  useEffect(() => {
+    if (!isOpen) return;
+    let live = true;
+    void api?.pcScanFolders?.().then((list) => live && setFolders(list));
+    return () => {
+      live = false;
+    };
+  }, [isOpen, api]);
+
+  const close = () => {
+    setFound(null);
+    setPicked(new Set());
+    onClose();
+  };
+
+  const addFolder = async () => {
+    const next = await api?.pcScanAddFolder?.();
+    if (next) setFolders(next);
+  };
+  const removeFolder = async (folder: string) => setFolders((await api?.pcScanRemoveFolder?.(folder)) ?? folders);
+
+  const scan = async () => {
+    if (!api?.pcScanRun || scanning) return;
+    setScanning(true);
+    try {
+      const owned = new Set(games.map((g) => plain(g.title)));
+      const ownedPaths = new Set(games.map((g) => g.exePath?.toLowerCase()).filter(Boolean));
+      const candidates = (await api.pcScanRun()).filter((c) => !owned.has(plain(c.title)) && !(c.exePath && ownedPaths.has(c.exePath.toLowerCase())));
+      // Only the names of folders inside the ones you picked are looked up in the game database.
+      const matches = candidates.length ? await libraryApi.matchTitles(candidates.map((c) => c.title).slice(0, 60)) : [];
+      const byTitle = new Map(matches.map((m) => [m.title, m.match]));
+      const list = candidates
+        .map((c) => ({ ...c, match: byTitle.get(c.title) ?? null }))
+        .filter((c) => !c.match || !owned.has(plain(c.match.name)));
+      setFound(list);
+      setPicked(new Set(list.map((c) => c.folder)));
+    } catch (error) {
+      toast({ title: "Couldn't scan this PC", description: getErrorMessage(error), status: "error" });
+    } finally {
+      setScanning(false);
+    }
+  };
+
+  const addPicked = async () => {
+    if (!found || adding) return;
+    setAdding(true);
+    let added = 0;
+    for (const c of found.filter((f) => picked.has(f.folder))) {
+      try {
+        await libraryApi.addGame({
+          ...(c.match ? { igdbId: c.match.igdbId } : { custom: true }),
+          title: c.match?.name ?? c.title,
+          description: "",
+          imageURL: c.match?.imageURL ?? "",
+          exePath: c.exePath,
+          tags: [],
+          progressStatus: "none",
+        });
+        added += 1;
+      } catch {
+        /* already in the library, or refused: the rest still go in */
+      }
+    }
+    await fetchLibrary(true);
+    setAdding(false);
+    toast({ title: added ? `Added ${added} ${added === 1 ? "game" : "games"}` : "Nothing was added", status: added ? "success" : "info" });
+    close();
+  };
+
+  const toggle = (folder: string) =>
+    setPicked((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(folder)) next.add(folder);
+      return next;
+    });
+
+  return (
+    <Modal isOpen={isOpen} onClose={close} isCentered size="xl" scrollBehavior="inside">
+      <ModalOverlay />
+      <ModalContent borderRadius="xl" mx={4}>
+        <ModalHeader>Find games on this PC</ModalHeader>
+        <ModalCloseButton />
+        <ModalBody>
+          <Text fontSize="sm" color="ink.mute" mb={3}>
+            For games that aren't from Steam or Epic. RoninArc looks only at the names of the folders inside the ones you add below, and at the game programs in them. Nothing is opened or changed. Folder names are checked against the game database to find the cover.
+          </Text>
+
+          <Text fontSize="sm" fontWeight="semibold" mb={1}>
+            Folders where you keep games
+          </Text>
+          {folders.length > 0 ? (
+            <VStack align="stretch" spacing={1} mb={2}>
+              {folders.map((f) => (
+                <Flex key={f} align="center" justify="space-between" fontSize="sm" borderWidth="1px" borderRadius="md" px={2} py={1}>
+                  <Text noOfLines={1} title={f}>
+                    {f}
+                  </Text>
+                  <IconButton size="xs" variant="ghost" aria-label={`Stop looking in ${f}`} icon={<FiX />} onClick={() => void removeFolder(f)} />
+                </Flex>
+              ))}
+            </VStack>
+          ) : (
+            <Text fontSize="sm" color="ink.mute" mb={2}>
+              None yet. Add the folder your games are installed in, for example D:\Games.
+            </Text>
+          )}
+          <Button size="sm" variant="outline" onClick={() => void addFolder()} mb={4}>
+            Add a games folder
+          </Button>
+
+          {found && (
+            <Box>
+              <Text fontSize="sm" fontWeight="semibold" mb={2}>
+                {found.length === 0 ? "Nothing new found." : `Found ${found.length} not in your library`}
+              </Text>
+              <VStack as="ul" aria-label="Games found" align="stretch" spacing={1} listStyleType="none">
+                {found.map((c) => (
+                  <Box as="li" key={c.folder} borderWidth="1px" borderRadius="md" px={3} py={2}>
+                    <Checkbox isChecked={picked.has(c.folder)} onChange={() => toggle(c.folder)}>
+                      <Text fontSize="sm" fontWeight="semibold">
+                        {c.match?.name ?? c.title}
+                      </Text>
+                    </Checkbox>
+                    <HStack ml={6} spacing={2} wrap="wrap">
+                      <Text fontSize="xs" color="ink.mute" noOfLines={1} title={c.folder}>
+                        Installed: {c.exePath.split(/[\\/]/).pop()}
+                      </Text>
+                      {!c.match && <Badge fontSize="0.65rem">Not in the database: added as your own game</Badge>}
+                    </HStack>
+                  </Box>
+                ))}
+              </VStack>
+            </Box>
+          )}
+        </ModalBody>
+        <ModalFooter gap={2}>
+          <Button variant="ghost" onClick={close}>
+            Close
+          </Button>
+          {found && found.length > 0 ? (
+            <Button colorScheme="purple" isDisabled={picked.size === 0} isLoading={adding} onClick={() => void addPicked()}>
+              Add {picked.size} to library
+            </Button>
+          ) : (
+            <Button colorScheme="purple" isLoading={scanning} loadingText="Looking..." onClick={() => void scan()}>
+              {found ? "Scan again" : "Scan this PC"}
+            </Button>
+          )}
+        </ModalFooter>
+      </ModalContent>
+    </Modal>
+  );
+}

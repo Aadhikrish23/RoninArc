@@ -16,6 +16,7 @@ const ipcGuards = require("./services/ipcGuards");
 const launchPolicy = require("./services/launchPolicy");
 const { findGameExe } = require("./services/exeFinder");
 const windowFit = require("./services/windowFit");
+const pcScan = require("./services/pcScan");
 
 const DEV_SERVER_URL = "http://localhost:5173";
 const isDev = !app.isPackaged;
@@ -398,6 +399,40 @@ handleTrusted("select-game-folder", async (_event, title) => {
   for (const file of found.others) approvals().add(file);
   return found;
 });
+
+// ── Find games on this PC ───────────────────────────────────────────────────────
+// The folders to look through are only ever ones the user picked in a native dialog; the page can't name one.
+const scanFoldersFile = () => path.join(app.getPath("userData"), "pc-scan-folders.json");
+function readScanFolders() {
+  try {
+    const list = JSON.parse(fs.readFileSync(scanFoldersFile(), "utf8"));
+    return Array.isArray(list) ? list.filter((f) => typeof f === "string") : [];
+  } catch {
+    return [];
+  }
+}
+const writeScanFolders = (list) => {
+  fs.writeFileSync(scanFoldersFile(), JSON.stringify(list));
+  return list;
+};
+
+handleTrusted("pc-scan-folders", () => readScanFolders());
+
+handleTrusted("pc-scan-add-folder", async () => {
+  const { canceled, filePaths } = await dialog.showOpenDialog({ title: "Pick a folder where you keep games", properties: ["openDirectory"] });
+  if (canceled || !filePaths[0]) return null;
+  const list = readScanFolders();
+  return list.includes(filePaths[0]) ? list : writeScanFolders([...list, filePaths[0]]);
+});
+
+handleTrusted("pc-scan-remove-folder", (_event, folder) => writeScanFolders(readScanFolders().filter((f) => f !== folder)));
+
+handleTrusted("pc-scan-run", async () =>
+  pcScan.scanPc({
+    gameFolders: readScanFolders().filter((f) => fs.existsSync(f)),
+    ownDirs: ownDirs(),
+  }),
+);
 
 const ownDirs = () => [app.getPath("userData"), ...(app.isPackaged ? [path.dirname(process.execPath)] : [])];
 
