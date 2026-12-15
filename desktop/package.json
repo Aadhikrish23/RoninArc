@@ -46,6 +46,10 @@
         ]
       },
       {
+        "from": "backend-bundle/node_modules",
+        "to": "backend/dist/node_modules"
+      },
+      {
         "from": "../backend/package.json",
         "to": "backend/package.json"
       }

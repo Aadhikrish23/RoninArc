@@ -27,6 +27,18 @@ const TRUSTED_PAGES = {
   devOrigin: isDev ? DEV_SERVER_URL : undefined,
 };
 
+// ── Test overrides (all unset in normal use; defaults unchanged) ───────────
+// RONINARC_USER_DATA moves the whole data folder (database, logs, tokens). Electron's single-instance lock is
+// per data folder, so a second copy of the app with its own folder can run beside the installed one.
+// It must be set BEFORE the lock below and before anything reads app.getPath("userData").
+if (process.env.RONINARC_USER_DATA) app.setPath("userData", path.resolve(process.env.RONINARC_USER_DATA));
+
+// A port from the environment, or the default when it is unset or not a usable port number.
+function portFromEnv(name, fallback) {
+  const value = Number(process.env[name]);
+  return Number.isInteger(value) && value >= 1024 && value <= 65535 ? value : fallback;
+}
+
 // ── Single instance lock ──────────────────────────────────────────────────
 // Two RoninArc processes both spawning their own embedded mongod against the
 // same data directory would corrupt it, so a second launch must never reach
@@ -49,8 +61,8 @@ if (!gotSingleInstanceLock) {
 // In dev, the backend and its MongoDB are started separately (npm run dev /
 // .claude/launch.json) exactly as they always have been -- none of this
 // runs unless the app is actually packaged.
-const EMBEDDED_MONGO_PORT = 27018;
-const BACKEND_PORT = 5000;
+const EMBEDDED_MONGO_PORT = portFromEnv("RONINARC_MONGO_PORT", 27018);
+const BACKEND_PORT = portFromEnv("RONINARC_BACKEND_PORT", 5000);
 // A warm start takes about 3s, but a cold one (first launch after installing, or after a reboot)
 // took over 30s reading the backend's 9,000 files: a 20s limit reported that as a failure.
 // A process that really dies is reported at once by its exit handler, so this can be generous.
@@ -188,6 +200,9 @@ function startBackend(extraEnv = {}) {
         ELECTRON_RUN_AS_NODE: "1",
         ELECTRON_EMBEDDED: "1",
         MONGO_URI: `mongodb://127.0.0.1:${EMBEDDED_MONGO_PORT}/RoninArc`,
+        // The PC's Postgres (PGlite, in-process): its files live next to the rest of the app data.
+        PGLITE_DIR: path.join(app.getPath("userData"), "pgdata"),
+        DATABASE_URL: "", // an ambient DATABASE_URL would win over PGLITE_DIR; the app always uses its own database
         PORT: String(BACKEND_PORT),
         JWT_SECRET: getOrCreateJwtSecret(),
         // Structured JSON logs (offline record) live next to the app data.
@@ -300,6 +315,8 @@ function createMainWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       preload: path.join(__dirname, "preload.js"),
+      // The UI is built for http://localhost:5000; the preload reads this to follow a RONINARC_BACKEND_PORT override.
+      additionalArguments: BACKEND_PORT === 5000 ? [] : [`--roninarc-backend-port=${BACKEND_PORT}`],
     },
   });
 

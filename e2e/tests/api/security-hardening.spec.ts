@@ -291,6 +291,7 @@ test.describe.serial("RA-003: the PC's backend only answers this machine", () =>
       env: {
         ...process.env,
         ELECTRON_EMBEDDED: "1",
+        E2E_SQL_HOOK: "1", // set on purpose: the packaged app must refuse the test-only SQL route anyway
         PORT: String(PORT),
         MONGO_URI: `${MONGO_URL}/RoninArc_embedded_e2e`,
         PGLITE_DIR: "memory://",
@@ -323,6 +324,15 @@ test.describe.serial("RA-003: the PC's backend only answers this machine", () =>
 
   test("it answers on loopback @positive", async () => {
     expect((await get(`http://127.0.0.1:${PORT}/health`)).status).toBe(200);
+  });
+
+  test("the test-only SQL route is never mounted in the packaged app, even with E2E_SQL_HOOK=1 @negative", async () => {
+    const res = await fetch(`http://127.0.0.1:${PORT}/__e2e/sql`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ sql: "select 1" }),
+    });
+    expect(res.status).toBe(404);
   });
 
   test("it does not answer on the machine's network address @negative", async () => {

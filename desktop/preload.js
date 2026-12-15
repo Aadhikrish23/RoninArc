@@ -3,7 +3,13 @@ const { contextBridge, ipcRenderer } = require("electron");
 
 console.log("🔌 preload.js loaded in", process.type); // debug log
 
+// main.js passes --roninarc-backend-port=N only when RONINARC_BACKEND_PORT overrides the default 5000.
+const backendPortArg = process.argv.find((arg) => arg.startsWith("--roninarc-backend-port="));
+const backendPort = backendPortArg ? Number(backendPortArg.split("=")[1]) : undefined;
+
 contextBridge.exposeInMainWorld("electronAPI", {
+  /** Set only when the backend is not on the default port (test copies running beside the installed app). */
+  backendUrl: Number.isInteger(backendPort) ? `http://localhost:${backendPort}` : undefined,
   selectExePath: async () => {
     return await ipcRenderer.invoke("select-exe-path");
   },
