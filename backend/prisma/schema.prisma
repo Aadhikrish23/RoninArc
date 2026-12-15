@@ -88,9 +88,9 @@ model Game {
   title            String
   description      String    @default("")
   /// Genres.
-  tags             String[]
+  tags             String[]  @default([])
   /// Play styles.
-  styleTags        String[]  @map("style_tags")
+  styleTags        String[]  @default([]) @map("style_tags")
   /// { selectedSource, sources: { [source]: url } }
   artwork          Json      @default("{\"selectedSource\":\"manual\",\"sources\":{}}")
   developer        String    @default("")
@@ -108,15 +108,15 @@ model Game {
   normalizedTitle  String?   @map("normalized_title")
   metadataSyncedAt DateTime? @map("metadata_synced_at") @db.Timestamptz(3)
   // Enrichment.
-  screenshots      String[]
-  trailers         String[]
+  screenshots      String[]  @default([])
+  trailers         String[]  @default([])
   communityRating  Float     @default(0) @map("community_rating")
   criticScore      Float?    @map("critic_score")
   website          String    @default("")
   playtime         Float     @default(0)
-  developers       String[]
-  series           String[]
-  publishers       String[]
+  developers       String[]  @default([])
+  series           String[]  @default([])
+  publishers       String[]  @default([])
   /// { status, lastAttempt?, lastSuccess?, lastError? }
   metadataState    Json      @default("{\"status\":\"none\"}") @map("metadata_state")
   createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -231,7 +231,7 @@ model Collection {
   workspaceId     String    @map("workspace_id") @db.VarChar(24)
   name            String
   description     String    @default("")
-  gameIds         String[]  @map("game_ids")
+  gameIds         String[]  @default([]) @map("game_ids")
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime  @map("updated_at") @db.Timestamptz(3)
   changedAt       DateTime? @map("changed_at") @db.Timestamptz(3)

@@ -79,3 +79,20 @@ test("games allow two rows with the same user and igdbId", async () => {
   assert.equal((rows[0] as any).n, 2);
   await pg.close();
 });
+
+test("0002_array_defaults: a game inserted without tags stores an empty array, not NULL", async () => {
+  const pg = await freshDb();
+  await game(pg, 1, 1, null);
+  const { rows } = await pg.query(`select tags, style_tags, screenshots, trailers, developers, series, publishers from roninarc.games`);
+  const row = rows[0] as any;
+  for (const col of ["tags", "style_tags", "screenshots", "trailers", "developers", "series", "publishers"]) {
+    assert.deepEqual(row[col], [], col);
+  }
+  await pg.query(
+    `insert into roninarc.collections (id, user_id, workspace_id, name, created_at, updated_at) values ($1,$2,$3,'c',now(),now())`,
+    [ID(2), ID(1), WS],
+  );
+  const c = await pg.query(`select game_ids from roninarc.collections`);
+  assert.deepEqual((c.rows[0] as any).game_ids, []);
+  await pg.close();
+});
