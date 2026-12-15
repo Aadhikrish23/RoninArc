@@ -90,6 +90,18 @@ export const insertLegacyRefreshToken = async (dbName: string, userId: string, t
   );
 };
 
+/** A play session written straight into the table, as a bug or a bypass of the API could (even for a game that is not the user's). */
+export const insertPlaySession = async (
+  dbName: string,
+  s: { userId: string; gameId: string; startedAt: Date; endedAt?: Date | null; durationMinutes: number },
+): Promise<void> => {
+  await sqlFor(dbName)(
+    `insert into roninarc.play_sessions (id, user_id, workspace_id, game_id, started_at, ended_at, duration_minutes, created_at, updated_at)
+     select $1, id, personal_workspace_id, $3, $4, $5, $6, now(), now() from roninarc.users where id = $2`,
+    [crypto.randomBytes(12).toString("hex"), s.userId, s.gameId, s.startedAt.toISOString(), (s.endedAt ?? null)?.toISOString() ?? null, s.durationMinutes],
+  );
+};
+
 /** Writes a document straight into a collection, as a bug or a bypass of the API could. Ids may be hex strings. */
 export const insertRaw = (dbName: string, coll: string, doc: Record<string, any>): Promise<void> =>
   withDb(dbName, async (db, ObjectId) => {

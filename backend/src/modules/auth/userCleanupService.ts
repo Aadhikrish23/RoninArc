@@ -1,11 +1,10 @@
 import Review from "../review/Reviewmodel";
 import Collection from "../collection/CollectionModel";
 import Activity from "../activity/ActivityModel";
-import PlaySession from "../playSession/PlaySessionModel";
 import Note from "../notes/Notemodel";
 import RecommendationFeedback from "../recommendation/RecommendationFeedback";
 
-/** The Mongo-side data of an account. Its games and Epic ownership are in Postgres: `deleteAccountRows` removes them. */
+/** The Mongo-side data of an account. Its games, play sessions and Epic ownership are in Postgres: `deleteAccountRows` removes them. */
 export async function deleteUserData(userId: string) {
   await Promise.all([
     Review.deleteMany({ userId }),
@@ -15,10 +14,6 @@ export async function deleteUserData(userId: string) {
     }),
 
     Activity.deleteMany({
-      userId,
-    }),
-
-    PlaySession.deleteMany({
       userId,
     }),
 

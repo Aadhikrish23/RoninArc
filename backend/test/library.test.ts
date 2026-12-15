@@ -33,6 +33,11 @@ const makeUser = async () => {
   return id;
 };
 
+const makeSession = async (userId: string, gameId: string, data: Record<string, unknown> = {}) =>
+  db().playSession.create({
+    data: touch({ id: newId(), userId, workspaceId: await workspaceIdFor(userId), gameId, startedAt: new Date(), durationMinutes: 10, ...data }) as never,
+  });
+
 const makeGame = async (userId: string, data: Record<string, unknown> = {}) =>
   db().game.create({
     data: touch({ id: newId(), userId, workspaceId: await workspaceIdFor(userId), title: "Game", ...data }) as never,
@@ -231,6 +236,9 @@ test("merging two duplicate games keeps the older id and moves notes, reviews an
       tags: ["Action"],
     });
 
+    const played = await makeSession(userId, other.id);
+    await db().playSession.update({ where: { id: played.id }, data: { updatedAt: new Date(0) } });
+    const keptSession = await makeSession(userId, keep.id);
     const log: string[] = [];
     let otherWhileDropping: number | undefined;
     const merged = (await mergeGames(
@@ -263,6 +271,9 @@ test("merging two duplicate games keeps the older id and moves notes, reviews an
 
     assert.equal(await db().game.count({ where: { id: other.id } }), 0);
     assert.deepEqual((await db().tombstone.findMany({ where: { userId } })).map((t) => [t.coll, t.docId]), [["games", other.id]]);
+    // The play sessions are in Postgres: the other game's go to the one that stays, and sync sees them as changed.
+    assert.deepEqual((await db().playSession.findMany({ where: { userId }, orderBy: { id: "asc" } })).map((x) => [x.id, x.gameId]).sort(), [[played.id, keep.id], [keptSession.id, keep.id]].sort());
+    assert.ok((await db().playSession.findUniqueOrThrow({ where: { id: played.id } })).updatedAt > new Date(0));
   }));
 
 test("a merge that fails part-way leaves both games, so nothing is lost and it can run again", () =>
@@ -459,12 +470,14 @@ test("Epic ownership: more than 500 rows save in batches, and saving again refre
 
 /* ----------------------------- account delete and move ----------------------------- */
 
-test("deleting an account removes its games, Epic ownership and tombstones with the account, and nobody else's", () =>
+test("deleting an account removes its games, play sessions, Epic ownership and tombstones with the account, and nobody else's", () =>
   withDb(async () => {
     const userId = await makeUser();
     const other = await makeUser();
-    await makeGame(userId);
-    await makeGame(other);
+    const own = await makeGame(userId);
+    const theirs = await makeGame(other);
+    await makeSession(userId, own.id);
+    await makeSession(other, theirs.id);
     await db().epicOwnership.create({ data: { id: newId(), userId, workspaceId: await workspaceIdFor(userId), catalogItemId: "c1" } });
     await db().epicOwnership.create({ data: { id: newId(), userId: other, workspaceId: await workspaceIdFor(other), catalogItemId: "c1" } });
     const gone = await makeGame(userId);
@@ -473,6 +486,8 @@ test("deleting an account removes its games, Epic ownership and tombstones with 
 
     await deleteAccountRows(userId);
     assert.equal(await db().game.count({ where: { userId } }), 0);
+    assert.equal(await db().playSession.count({ where: { userId } }), 0);
+    assert.equal(await db().playSession.count({ where: { userId: other } }), 1);
     assert.equal(await db().epicOwnership.count({ where: { userId } }), 0);
     assert.equal(await db().tombstone.count({ where: { userId } }), 0);
     assert.equal(await db().user.count({ where: { id: userId } }), 0);
@@ -480,13 +495,14 @@ test("deleting an account removes its games, Epic ownership and tombstones with 
     assert.equal(await db().epicOwnership.count({ where: { userId: other } }), 1);
   }));
 
-test("moving an account to another id takes its games, Epic ownership and tombstones along in one go", () =>
+test("moving an account to another id takes its games, play sessions, Epic ownership and tombstones along in one go", () =>
   withDb(async () => {
     const from = await makeUser();
     const to = newId();
     const workspaceId = await workspaceIdFor(from);
     const game = await makeGame(from, { title: "Mine" });
     await db().game.update({ where: { id: game.id }, data: { syncedUpdatedAt: new Date() } });
+    const session = await makeSession(from, game.id, { syncedUpdatedAt: new Date() });
     await db().epicOwnership.create({ data: { id: newId(), userId: from, workspaceId, catalogItemId: "c1" } });
     const gone = await makeGame(from);
     await db().game.deleteMany({ where: { id: gone.id } });
@@ -496,6 +512,10 @@ test("moving an account to another id takes its games, Epic ownership and tombst
     assert.equal(moved.userId, to);
     assert.equal(moved.workspaceId, workspaceId, "the workspace moves with its owner");
     assert.equal(moved.syncedUpdatedAt, null);
+    const movedSession = await db().playSession.findUniqueOrThrow({ where: { id: session.id } });
+    assert.equal(movedSession.userId, to);
+    assert.equal(movedSession.syncedUpdatedAt, null);
+    assert.equal(await db().playSession.count({ where: { userId: from } }), 0);
     assert.equal(await db().epicOwnership.count({ where: { userId: to } }), 1);
     assert.equal(await db().tombstone.count({ where: { userId: to } }), 1);
     assert.equal(await db().game.count({ where: { userId: from } }), 0);

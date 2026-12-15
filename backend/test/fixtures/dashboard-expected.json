@@ -1,0 +1,1333 @@
+{
+ "continuePlaying": [
+  {
+   "game": {
+    "_id": "000000000000000000000064",
+    "title": "Game 0",
+    "imageURL": "https://img/0.jpg",
+    "igdbId": null,
+    "progressStatus": "playing"
+   },
+   "lastPlayed": "2026-12-15T12:00:00.000Z",
+   "minutesPlayed": 2870
+  },
+  {
+   "game": {
+    "_id": "00000000000000000000006a",
+    "title": "Game 6",
+    "imageURL": "https://img/6.jpg",
+    "igdbId": null,
+    "progressStatus": "playing"
+   },
+   "lastPlayed": "2026-12-09T12:00:00.000Z",
+   "minutesPlayed": 1116
+  },
+  {
+   "game": {
+    "_id": "000000000000000000000065",
+    "title": "Game 1",
+    "imageURL": "https://img/1.jpg",
+    "igdbId": 1001,
+    "progressStatus": "paused"
+   },
+   "lastPlayed": "2026-12-14T12:00:00.000Z",
+   "minutesPlayed": 380
+  },
+  {
+   "game": {
+    "_id": "00000000000000000000006e",
+    "title": "Game 10",
+    "imageURL": "https://img/10.jpg",
+    "igdbId": 1010,
+    "progressStatus": "paused"
+   },
+   "lastPlayed": "2026-12-14T12:00:00.000Z",
+   "minutesPlayed": 390
+  }
+ ],
+ "playtime": {
+  "last7DaysMinutes": 982,
+  "last30DaysMinutes": 2795,
+  "totalMinutes": 10751,
+  "sessionsLast7Days": 16,
+  "daily": [
+   {
+    "date": "2026-12-09",
+    "minutes": 169
+   },
+   {
+    "date": "2026-12-10",
+    "minutes": 155
+   },
+   {
+    "date": "2026-12-11",
+    "minutes": 141
+   },
+   {
+    "date": "2026-12-12",
+    "minutes": 127
+   },
+   {
+    "date": "2026-12-13",
+    "minutes": 113
+   },
+   {
+    "date": "2026-12-14",
+    "minutes": 99
+   },
+   {
+    "date": "2026-12-15",
+    "minutes": 85
+   }
+  ],
+  "mostPlayed": [
+   {
+    "game": {
+     "_id": "000000000000000000000064",
+     "title": "Game 0",
+     "imageURL": "https://img/0.jpg",
+     "igdbId": null,
+     "progressStatus": "playing"
+    },
+    "minutesPlayed": 2870
+   },
+   {
+    "game": {
+     "_id": "000000000000000000000068",
+     "title": "Game 4",
+     "imageURL": "https://img/4.jpg",
+     "igdbId": 1004,
+     "progressStatus": "dropped"
+    },
+    "minutesPlayed": 1380
+   },
+   {
+    "game": {
+     "_id": "00000000000000000000006d",
+     "title": "Game 9",
+     "imageURL": "https://img/9.jpg",
+     "igdbId": null,
+     "progressStatus": "completed"
+    },
+    "minutesPlayed": 1197
+   },
+   {
+    "game": {
+     "_id": "00000000000000000000006a",
+     "title": "Game 6",
+     "imageURL": "https://img/6.jpg",
+     "igdbId": null,
+     "progressStatus": "playing"
+    },
+    "minutesPlayed": 1116
+   },
+   {
+    "game": {
+     "_id": "000000000000000000000067",
+     "title": "Game 3",
+     "imageURL": "https://img/3.jpg",
+     "igdbId": null,
+     "progressStatus": "completed"
+    },
+    "minutesPlayed": 1113
+   }
+  ],
+  "history": [
+   {
+    "date": "2024-10-06",
+    "games": [
+     {
+      "game": {
+       "_id": "000000000000000000000067",
+       "title": "Game 3",
+       "imageURL": "https://img/3.jpg",
+       "igdbId": null,
+       "progressStatus": "completed"
+      },
+      "minutes": 60
+     }
+    ]
+   },
+   {
+    "date": "2025-11-10",
+    "games": [
+     {
+      "game": {
+       "_id": "000000000000000000000066",
+       "title": "Game 2",
+       "imageURL": "https://img/2.jpg",
+       "igdbId": 1002,
+       "progressStatus": "plan"
+      },
+      "minutes": 120
+     }
+    ]
+   },
+   {
+    "date": "2026-03-08",
+    "games": [
+     {
+      "game": {
+       "_id": "000000000000000000000065",
+       "title": "Game 1",
+       "imageURL": "https://img/1.jpg",
+       "igdbId": 1001,
+       "progressStatus": "paused"
+      },
+      "minutes": 35
+     },
+     {
+      "game": {
+       "_id": "000000000000000000000064",
+       "title": "Game 0",
+       "imageURL": "https://img/0.jpg",
+       "igdbId": null,
+       "progressStatus": "playing"
+      },
+      "minutes": 25
+     }
+    ]
+   },
+   {
+    "date": "2026-10-16",
+    "games": [
+     {
+      "game": {
+       "_id": "00000000000000000000006a",
+       "title": "Game 6",
+       "imageURL": "https://img/6.jpg",
+       "igdbId": null,
+       "progressStatus": "playing"
+      },
+      "minutes": 90
+     }
+    ]
+   },
+   {
+    "date": "2026-11-01",
+    "games": [
+     {
+      "game": {
+       "_id": "00000000000000000000006c",
+       "title": "Game 8",
+       "imageURL": "https://img/8.jpg",
+       "igdbId": 1008,
+       "progressStatus": "plan"
+      },
+      "minutes": 58
+     },
+     {
+      "game": {
+       "_id": "000000000000000000000066",
+       "title": "Game 2",
+       "imageURL": "https://img/2.jpg",
+       "igdbId": 1002,
+       "progressStatus": "plan"
+      },
+      "minutes": 50
+     },
+     {
+      "game": {
+       "_id": "000000000000000000000064",
+       "title": "Game 0",
+       "imageURL": "https://img/0.jpg",
+       "igdbId": null,
+       "progressStatus": "playing"
+      },
+      "minutes": 45
+     }
+    ]
+   },
+   {
+    "date": "2026-11-02",
+    "games": [
+     {
+      "game": {
+       "_id": "00000000000000000000006b",
+       "title": "Game 7",
+       "imageURL": "https://img/7.jpg",
+       "igdbId": 1007,
+       "progressStatus": "plan"
+      },
+      "minutes": 51
+     }
+    ]
+   },
+   {
+    "date": "2026-11-03",
+    "games": [
+     {
+      "game": {
+       "_id": "00000000000000000000006a",
+       "title": "Game 6",
+       "imageURL": "https://img/6.jpg",
+       "igdbId": null,
+       "progressStatus": "playing"
+      },
+      "minutes": 44
+     }
+    ]
+   },
+   {
+    "date": "2026-11-04",
+    "games": [
+     {
+      "game": {
+       "_id": "000000000000000000000069",
+       "title": "Game 5",
+       "imageURL": "https://img/5.jpg",
+       "igdbId": 1005,
+       "progressStatus": "none"
+      },
+      "minutes": 37
+     }
+    ]
+   },
+   {
+    "date": "2026-11-05",
+    "games": [
+     {
+      "game": {
+       "_id": "000000000000000000000068",
+       "title": "Game 4",
+       "imageURL": "https://img/4.jpg",
+       "igdbId": 1004,
+       "progressStatus": "dropped"
+      },
+      "minutes": 30
+     }
+    ]
+   },
+   {
+    "date": "2026-11-06",
+    "games": [
+     {
+      "game": {
+       "_id": "000000000000000000000067",
+       "title": "Game 3",
+       "imageURL": "https://img/3.jpg",
+       "igdbId": null,
+       "progressStatus": "completed"
+      },
+      "minutes": 23
+     }
+    ]
+   },
+   {
+    "date": "2026-11-07",
+    "games": [
+     {
+      "game": {
+       "_id": "000000000000000000000066",
+       "title": "Game 2",
+       "imageURL": "https://img/2.jpg",
+       "igdbId": 1002,
+       "progressStatus": "plan"
+      },
+      "minutes": 106
+     }
+    ]
+   },
+   {
+    "date": "2026-11-08",
+    "games": [
+     {
+      "game": {
+       "_id": "000000000000000000000065",
+       "title": "Game 1",
+       "imageURL": "https://img/1.jpg",
+       "igdbId": 1001,
+       "progressStatus": "paused"
+      },
+      "minutes": 99
+     }
+    ]
+   },
+   {
+    "date": "2026-11-09",
+    "games": [
+     {
+      "game": {
+       "_id": "000000000000000000000064",
+       "title": "Game 0",
+       "imageURL": "https://img/0.jpg",
+       "igdbId": null,
+       "progressStatus": "playing"
+      },
+      "minutes": 92
+     }
+    ]
+   },
+   {
+    "date": "2026-11-10",
+    "games": [
+     {
+      "game": {
+       "_id": "00000000000000000000006f",
+       "title": "Game 11",
+       "imageURL": "https://img/11.jpg",
+       "igdbId": 1011,
+       "progressStatus": "none"
+      },
+      "minutes": 85
+     }
+    ]
+   },
+   {
+    "date": "2026-11-11",
+    "games": [
+     {
+      "game": {
+       "_id": "00000000000000000000006e",
+       "title": "Game 10",
+       "imageURL": "https://img/10.jpg",
+       "igdbId": 1010,
+       "progressStatus": "paused"
+      },
+      "minutes": 78
+     }
+    ]
+   },
+   {
+    "date": "2026-11-12",
+    "games": [
+     {
+      "game": {
+       "_id": "00000000000000000000006d",
+       "title": "Game 9",
+       "imageURL": "https://img/9.jpg",
+       "igdbId": null,
+       "progressStatus": "completed"
+      },
+      "minutes": 71
+     }
+    ]
+   },
+   {
+    "date": "2026-11-13",
+    "games": [
+     {
+      "game": {
+       "_id": "00000000000000000000006c",
+       "title": "Game 8",
+       "imageURL": "https://img/8.jpg",
+       "igdbId": 1008,
+       "progressStatus": "plan"
+      },
+      "minutes": 64
+     }
+    ]
+   },
+   {
+    "date": "2026-11-14",
+    "games": [
+     {
+      "game": {
+       "_id": "00000000000000000000006b",
+       "title": "Game 7",
+       "imageURL": "https://img/7.jpg",
+       "igdbId": 1007,
+       "progressStatus": "plan"
+      },
+      "minutes": 57
+     }
+    ]
+   },
+   {
+    "date": "2026-11-15",
+    "games": [
+     {
+      "game": {
+       "_id": "00000000000000000000006a",
+       "title": "Game 6",
+       "imageURL": "https://img/6.jpg",
+       "igdbId": null,
+       "progressStatus": "playing"
+      },
+      "minutes": 50
+     }
+    ]
+   },
+   {
+    "date": "2026-11-16",
+    "games": [
+     {
+      "game": {
+       "_id": "000000000000000000000069",
+       "title": "Game 5",
+       "imageURL": "https://img/5.jpg",
+       "igdbId": 1005,
+       "progressStatus": "none"
+      },
+      "minutes": 43
+     }
+    ]
+   },
+   {
+    "date": "2026-11-17",
+    "games": [
+     {
+      "game": {
+       "_id": "000000000000000000000068",
+       "title": "Game 4",
+       "imageURL": "https://img/4.jpg",
+       "igdbId": 1004,
+       "progressStatus": "dropped"
+      },
+      "minutes": 36
+     }
+    ]
+   },
+   {
+    "date": "2026-11-18",
+    "games": [
+     {
+      "game": {
+       "_id": "000000000000000000000067",
+       "title": "Game 3",
+       "imageURL": "https://img/3.jpg",
+       "igdbId": null,
+       "progressStatus": "completed"
+      },
+      "minutes": 29
+     }
+    ]
+   },
+   {
+    "date": "2026-11-19",
+    "games": [
+     {
+      "game": {
+       "_id": "000000000000000000000066",
+       "title": "Game 2",
+       "imageURL": "https://img/2.jpg",
+       "igdbId": 1002,
+       "progressStatus": "plan"
+      },
+      "minutes": 22
+     }
+    ]
+   },
+   {
+    "date": "2026-11-20",
+    "games": [
+     {
+      "game": {
+       "_id": "000000000000000000000065",
+       "title": "Game 1",
+       "imageURL": "https://img/1.jpg",
+       "igdbId": 1001,
+       "progressStatus": "paused"
+      },
+      "minutes": 105
+     }
+    ]
+   },
+   {
+    "date": "2026-11-21",
+    "games": [
+     {
+      "game": {
+       "_id": "000000000000000000000064",
+       "title": "Game 0",
+       "imageURL": "https://img/0.jpg",
+       "igdbId": null,
+       "progressStatus": "playing"
+      },
+      "minutes": 98
+     }
+    ]
+   },
+   {
+    "date": "2026-11-22",
+    "games": [
+     {
+      "game": {
+       "_id": "00000000000000000000006f",
+       "title": "Game 11",
+       "imageURL": "https://img/11.jpg",
+       "igdbId": 1011,
+       "progressStatus": "none"
+      },
+      "minutes": 91
+     }
+    ]
+   },
+   {
+    "date": "2026-11-23",
+    "games": [
+     {
+      "game": {
+       "_id": "00000000000000000000006e",
+       "title": "Game 10",
+       "imageURL": "https://img/10.jpg",
+       "igdbId": 1010,
+       "progressStatus": "paused"
+      },
+      "minutes": 84
+     }
+    ]
+   },
+   {
+    "date": "2026-11-24",
+    "games": [
+     {
+      "game": {
+       "_id": "00000000000000000000006d",
+       "title": "Game 9",
+       "imageURL": "https://img/9.jpg",
+       "igdbId": null,
+       "progressStatus": "completed"
+      },
+      "minutes": 77
+     }
+    ]
+   },
+   {
+    "date": "2026-11-25",
+    "games": [
+     {
+      "game": {
+       "_id": "00000000000000000000006c",
+       "title": "Game 8",
+       "imageURL": "https://img/8.jpg",
+       "igdbId": 1008,
+       "progressStatus": "plan"
+      },
+      "minutes": 70
+     }
+    ]
+   },
+   {
+    "date": "2026-11-26",
+    "games": [
+     {
+      "game": {
+       "_id": "00000000000000000000006b",
+       "title": "Game 7",
+       "imageURL": "https://img/7.jpg",
+       "igdbId": 1007,
+       "progressStatus": "plan"
+      },
+      "minutes": 63
+     }
+    ]
+   },
+   {
+    "date": "2026-11-27",
+    "games": [
+     {
+      "game": {
+       "_id": "00000000000000000000006a",
+       "title": "Game 6",
+       "imageURL": "https://img/6.jpg",
+       "igdbId": null,
+       "progressStatus": "playing"
+      },
+      "minutes": 56
+     }
+    ]
+   },
+   {
+    "date": "2026-11-28",
+    "games": [
+     {
+      "game": {
+       "_id": "000000000000000000000069",
+       "title": "Game 5",
+       "imageURL": "https://img/5.jpg",
+       "igdbId": 1005,
+       "progressStatus": "none"
+      },
+      "minutes": 49
+     }
+    ]
+   },
+   {
+    "date": "2026-11-29",
+    "games": [
+     {
+      "game": {
+       "_id": "000000000000000000000068",
+       "title": "Game 4",
+       "imageURL": "https://img/4.jpg",
+       "igdbId": 1004,
+       "progressStatus": "dropped"
+      },
+      "minutes": 42
+     }
+    ]
+   },
+   {
+    "date": "2026-11-30",
+    "games": [
+     {
+      "game": {
+       "_id": "000000000000000000000067",
+       "title": "Game 3",
+       "imageURL": "https://img/3.jpg",
+       "igdbId": null,
+       "progressStatus": "completed"
+      },
+      "minutes": 35
+     }
+    ]
+   },
+   {
+    "date": "2026-12-01",
+    "games": [
+     {
+      "game": {
+       "_id": "00000000000000000000006f",
+       "title": "Game 11",
+       "imageURL": "https://img/11.jpg",
+       "igdbId": 1011,
+       "progressStatus": "none"
+      },
+      "minutes": 73
+     },
+     {
+      "game": {
+       "_id": "000000000000000000000066",
+       "title": "Game 2",
+       "imageURL": "https://img/2.jpg",
+       "igdbId": 1002,
+       "progressStatus": "plan"
+      },
+      "minutes": 28
+     }
+    ]
+   },
+   {
+    "date": "2026-12-02",
+    "games": [
+     {
+      "game": {
+       "_id": "00000000000000000000006e",
+       "title": "Game 10",
+       "imageURL": "https://img/10.jpg",
+       "igdbId": 1010,
+       "progressStatus": "paused"
+      },
+      "minutes": 66
+     },
+     {
+      "game": {
+       "_id": "000000000000000000000065",
+       "title": "Game 1",
+       "imageURL": "https://img/1.jpg",
+       "igdbId": 1001,
+       "progressStatus": "paused"
+      },
+      "minutes": 21
+     }
+    ]
+   },
+   {
+    "date": "2026-12-03",
+    "games": [
+     {
+      "game": {
+       "_id": "000000000000000000000064",
+       "title": "Game 0",
+       "imageURL": "https://img/0.jpg",
+       "igdbId": null,
+       "progressStatus": "playing"
+      },
+      "minutes": 104
+     },
+     {
+      "game": {
+       "_id": "00000000000000000000006d",
+       "title": "Game 9",
+       "imageURL": "https://img/9.jpg",
+       "igdbId": null,
+       "progressStatus": "completed"
+      },
+      "minutes": 59
+     }
+    ]
+   },
+   {
+    "date": "2026-12-04",
+    "games": [
+     {
+      "game": {
+       "_id": "00000000000000000000006f",
+       "title": "Game 11",
+       "imageURL": "https://img/11.jpg",
+       "igdbId": 1011,
+       "progressStatus": "none"
+      },
+      "minutes": 97
+     },
+     {
+      "game": {
+       "_id": "00000000000000000000006c",
+       "title": "Game 8",
+       "imageURL": "https://img/8.jpg",
+       "igdbId": 1008,
+       "progressStatus": "plan"
+      },
+      "minutes": 52
+     }
+    ]
+   },
+   {
+    "date": "2026-12-05",
+    "games": [
+     {
+      "game": {
+       "_id": "00000000000000000000006e",
+       "title": "Game 10",
+       "imageURL": "https://img/10.jpg",
+       "igdbId": 1010,
+       "progressStatus": "paused"
+      },
+      "minutes": 90
+     },
+     {
+      "game": {
+       "_id": "00000000000000000000006b",
+       "title": "Game 7",
+       "imageURL": "https://img/7.jpg",
+       "igdbId": 1007,
+       "progressStatus": "plan"
+      },
+      "minutes": 45
+     }
+    ]
+   },
+   {
+    "date": "2026-12-06",
+    "games": [
+     {
+      "game": {
+       "_id": "00000000000000000000006d",
+       "title": "Game 9",
+       "imageURL": "https://img/9.jpg",
+       "igdbId": null,
+       "progressStatus": "completed"
+      },
+      "minutes": 83
+     },
+     {
+      "game": {
+       "_id": "00000000000000000000006a",
+       "title": "Game 6",
+       "imageURL": "https://img/6.jpg",
+       "igdbId": null,
+       "progressStatus": "playing"
+      },
+      "minutes": 38
+     }
+    ]
+   },
+   {
+    "date": "2026-12-07",
+    "games": [
+     {
+      "game": {
+       "_id": "00000000000000000000006c",
+       "title": "Game 8",
+       "imageURL": "https://img/8.jpg",
+       "igdbId": 1008,
+       "progressStatus": "plan"
+      },
+      "minutes": 76
+     },
+     {
+      "game": {
+       "_id": "000000000000000000000069",
+       "title": "Game 5",
+       "imageURL": "https://img/5.jpg",
+       "igdbId": 1005,
+       "progressStatus": "none"
+      },
+      "minutes": 31
+     }
+    ]
+   },
+   {
+    "date": "2026-12-08",
+    "games": [
+     {
+      "game": {
+       "_id": "00000000000000000000006b",
+       "title": "Game 7",
+       "imageURL": "https://img/7.jpg",
+       "igdbId": 1007,
+       "progressStatus": "plan"
+      },
+      "minutes": 69
+     },
+     {
+      "game": {
+       "_id": "000000000000000000000068",
+       "title": "Game 4",
+       "imageURL": "https://img/4.jpg",
+       "igdbId": 1004,
+       "progressStatus": "dropped"
+      },
+      "minutes": 24
+     }
+    ]
+   },
+   {
+    "date": "2026-12-09",
+    "games": [
+     {
+      "game": {
+       "_id": "000000000000000000000067",
+       "title": "Game 3",
+       "imageURL": "https://img/3.jpg",
+       "igdbId": null,
+       "progressStatus": "completed"
+      },
+      "minutes": 107
+     },
+     {
+      "game": {
+       "_id": "00000000000000000000006a",
+       "title": "Game 6",
+       "imageURL": "https://img/6.jpg",
+       "igdbId": null,
+       "progressStatus": "playing"
+      },
+      "minutes": 62
+     }
+    ]
+   },
+   {
+    "date": "2026-12-10",
+    "games": [
+     {
+      "game": {
+       "_id": "000000000000000000000066",
+       "title": "Game 2",
+       "imageURL": "https://img/2.jpg",
+       "igdbId": 1002,
+       "progressStatus": "plan"
+      },
+      "minutes": 100
+     },
+     {
+      "game": {
+       "_id": "000000000000000000000069",
+       "title": "Game 5",
+       "imageURL": "https://img/5.jpg",
+       "igdbId": 1005,
+       "progressStatus": "none"
+      },
+      "minutes": 55
+     }
+    ]
+   },
+   {
+    "date": "2026-12-11",
+    "games": [
+     {
+      "game": {
+       "_id": "000000000000000000000065",
+       "title": "Game 1",
+       "imageURL": "https://img/1.jpg",
+       "igdbId": 1001,
+       "progressStatus": "paused"
+      },
+      "minutes": 93
+     },
+     {
+      "game": {
+       "_id": "000000000000000000000068",
+       "title": "Game 4",
+       "imageURL": "https://img/4.jpg",
+       "igdbId": 1004,
+       "progressStatus": "dropped"
+      },
+      "minutes": 48
+     }
+    ]
+   },
+   {
+    "date": "2026-12-12",
+    "games": [
+     {
+      "game": {
+       "_id": "000000000000000000000064",
+       "title": "Game 0",
+       "imageURL": "https://img/0.jpg",
+       "igdbId": null,
+       "progressStatus": "playing"
+      },
+      "minutes": 86
+     },
+     {
+      "game": {
+       "_id": "000000000000000000000067",
+       "title": "Game 3",
+       "imageURL": "https://img/3.jpg",
+       "igdbId": null,
+       "progressStatus": "completed"
+      },
+      "minutes": 41
+     }
+    ]
+   },
+   {
+    "date": "2026-12-13",
+    "games": [
+     {
+      "game": {
+       "_id": "00000000000000000000006f",
+       "title": "Game 11",
+       "imageURL": "https://img/11.jpg",
+       "igdbId": 1011,
+       "progressStatus": "none"
+      },
+      "minutes": 79
+     },
+     {
+      "game": {
+       "_id": "000000000000000000000066",
+       "title": "Game 2",
+       "imageURL": "https://img/2.jpg",
+       "igdbId": 1002,
+       "progressStatus": "plan"
+      },
+      "minutes": 34
+     }
+    ]
+   },
+   {
+    "date": "2026-12-14",
+    "games": [
+     {
+      "game": {
+       "_id": "00000000000000000000006e",
+       "title": "Game 10",
+       "imageURL": "https://img/10.jpg",
+       "igdbId": 1010,
+       "progressStatus": "paused"
+      },
+      "minutes": 72
+     },
+     {
+      "game": {
+       "_id": "000000000000000000000065",
+       "title": "Game 1",
+       "imageURL": "https://img/1.jpg",
+       "igdbId": 1001,
+       "progressStatus": "paused"
+      },
+      "minutes": 27
+     }
+    ]
+   },
+   {
+    "date": "2026-12-15",
+    "games": [
+     {
+      "game": {
+       "_id": "00000000000000000000006d",
+       "title": "Game 9",
+       "imageURL": "https://img/9.jpg",
+       "igdbId": null,
+       "progressStatus": "completed"
+      },
+      "minutes": 65
+     },
+     {
+      "game": {
+       "_id": "000000000000000000000064",
+       "title": "Game 0",
+       "imageURL": "https://img/0.jpg",
+       "igdbId": null,
+       "progressStatus": "playing"
+      },
+      "minutes": 20
+     }
+    ]
+   }
+  ],
+  "loose": [
+   {
+    "period": "2025",
+    "precision": "year",
+    "games": [
+     {
+      "game": {
+       "_id": "000000000000000000000068",
+       "title": "Game 4",
+       "imageURL": "https://img/4.jpg",
+       "igdbId": 1004,
+       "progressStatus": "dropped"
+      },
+      "minutes": 600
+     }
+    ]
+   },
+   {
+    "period": "2026-11",
+    "precision": "month",
+    "games": [
+     {
+      "game": {
+       "_id": "000000000000000000000064",
+       "title": "Game 0",
+       "imageURL": "https://img/0.jpg",
+       "igdbId": null,
+       "progressStatus": "playing"
+      },
+      "minutes": 1800
+     }
+    ]
+   }
+  ],
+  "undated": [
+   {
+    "game": {
+     "_id": "00000000000000000000006d",
+     "title": "Game 9",
+     "imageURL": "https://img/9.jpg",
+     "igdbId": null,
+     "progressStatus": "completed"
+    },
+    "minutes": 842
+   },
+   {
+    "game": {
+     "_id": "000000000000000000000067",
+     "title": "Game 3",
+     "imageURL": "https://img/3.jpg",
+     "igdbId": null,
+     "progressStatus": "completed"
+    },
+    "minutes": 818
+   },
+   {
+    "game": {
+     "_id": "00000000000000000000006a",
+     "title": "Game 6",
+     "imageURL": "https://img/6.jpg",
+     "igdbId": null,
+     "progressStatus": "playing"
+    },
+    "minutes": 776
+   },
+   {
+    "game": {
+     "_id": "000000000000000000000064",
+     "title": "Game 0",
+     "imageURL": "https://img/0.jpg",
+     "igdbId": null,
+     "progressStatus": "playing"
+    },
+    "minutes": 600
+   },
+   {
+    "game": {
+     "_id": "000000000000000000000068",
+     "title": "Game 4",
+     "imageURL": "https://img/4.jpg",
+     "igdbId": 1004,
+     "progressStatus": "dropped"
+    },
+    "minutes": 600
+   },
+   {
+    "game": {
+     "_id": "00000000000000000000006c",
+     "title": "Game 8",
+     "imageURL": "https://img/8.jpg",
+     "igdbId": 1008,
+     "progressStatus": "plan"
+    },
+    "minutes": 600
+   }
+  ],
+  "minutesByGame": {
+   "000000000000000000000064": 2870,
+   "000000000000000000000065": 380,
+   "000000000000000000000066": 460,
+   "000000000000000000000067": 1113,
+   "000000000000000000000068": 1380,
+   "000000000000000000000069": 215,
+   "00000000000000000000006a": 1116,
+   "00000000000000000000006b": 285,
+   "00000000000000000000006c": 920,
+   "00000000000000000000006d": 1197,
+   "00000000000000000000006e": 390,
+   "00000000000000000000006f": 425
+  }
+ },
+ "backlog": {
+  "size": 5,
+  "byStatus": {
+   "none": 2,
+   "plan": 3,
+   "playing": 2,
+   "paused": 2,
+   "completed": 2,
+   "dropped": 1
+  },
+  "completedThisYear": 2,
+  "unsortedCount": 2,
+  "untouchedCount": 0,
+  "untouched": [],
+  "upNext": [
+   {
+    "game": {
+     "_id": "000000000000000000000065",
+     "title": "Game 1",
+     "imageURL": "https://img/1.jpg",
+     "igdbId": 1001,
+     "progressStatus": "paused"
+    },
+    "reason": "paused",
+    "minutesPlayed": 380,
+    "since": "2026-12-14T12:00:00.000Z"
+   },
+   {
+    "game": {
+     "_id": "00000000000000000000006e",
+     "title": "Game 10",
+     "imageURL": "https://img/10.jpg",
+     "igdbId": 1010,
+     "progressStatus": "paused"
+    },
+    "reason": "paused",
+    "minutesPlayed": 390,
+    "since": "2026-12-14T12:00:00.000Z"
+   },
+   {
+    "game": {
+     "_id": "00000000000000000000006c",
+     "title": "Game 8",
+     "imageURL": "https://img/8.jpg",
+     "igdbId": 1008,
+     "progressStatus": "plan"
+    },
+    "reason": "planned",
+    "minutesPlayed": 920,
+    "since": "2026-08-17T12:00:00.000Z"
+   },
+   {
+    "game": {
+     "_id": "000000000000000000000066",
+     "title": "Game 2",
+     "imageURL": "https://img/2.jpg",
+     "igdbId": 1002,
+     "progressStatus": "plan"
+    },
+    "reason": "planned",
+    "minutesPlayed": 460,
+    "since": "2026-09-16T12:00:00.000Z"
+   },
+   {
+    "game": {
+     "_id": "00000000000000000000006b",
+     "title": "Game 7",
+     "imageURL": "https://img/7.jpg",
+     "igdbId": 1007,
+     "progressStatus": "plan"
+    },
+    "reason": "planned",
+    "minutesPlayed": 285,
+    "since": "2026-10-06T12:00:00.000Z"
+   }
+  ]
+ },
+ "recentActivity": [
+  {
+   "_id": "00000000000000000000232e",
+   "type": "GAME_ADDED",
+   "message": "Added Game 1",
+   "createdAt": "2026-12-14T12:00:00.000Z",
+   "game": {
+    "_id": "000000000000000000000065",
+    "title": "Game 1",
+    "imageURL": "https://img/1.jpg",
+    "igdbId": 1001,
+    "progressStatus": "paused"
+   }
+  },
+  {
+   "_id": "00000000000000000000232d",
+   "type": "GAME_ADDED",
+   "message": "Added Game 8",
+   "createdAt": "2026-12-13T12:00:00.000Z",
+   "game": {
+    "_id": "00000000000000000000006c",
+    "title": "Game 8",
+    "imageURL": "https://img/8.jpg",
+    "igdbId": 1008,
+    "progressStatus": "plan"
+   }
+  },
+  {
+   "_id": "00000000000000000000232c",
+   "type": "STATUS_CHANGED",
+   "message": "Game 6 marked as playing",
+   "createdAt": "2026-12-12T12:00:00.000Z",
+   "game": {
+    "_id": "00000000000000000000006a",
+    "title": "Game 6",
+    "imageURL": "https://img/6.jpg",
+    "igdbId": null,
+    "progressStatus": "playing"
+   }
+  },
+  {
+   "_id": "000000000000000000002328",
+   "type": "STATUS_CHANGED",
+   "message": "Game 3 marked as completed",
+   "createdAt": "2026-12-05T12:00:00.000Z",
+   "game": {
+    "_id": "000000000000000000000067",
+    "title": "Game 3",
+    "imageURL": "https://img/3.jpg",
+    "igdbId": null,
+    "progressStatus": "completed"
+   }
+  },
+  {
+   "_id": "00000000000000000000232b",
+   "type": "STATUS_CHANGED",
+   "message": "Game 7 marked as plan to play",
+   "createdAt": "2026-10-06T12:00:00.000Z",
+   "game": {
+    "_id": "00000000000000000000006b",
+    "title": "Game 7",
+    "imageURL": "https://img/7.jpg",
+    "igdbId": 1007,
+    "progressStatus": "plan"
+   }
+  },
+  {
+   "_id": "00000000000000000000232a",
+   "type": "STATUS_CHANGED",
+   "message": "Game 2 marked as plan",
+   "createdAt": "2026-09-16T12:00:00.000Z",
+   "game": {
+    "_id": "000000000000000000000066",
+    "title": "Game 2",
+    "imageURL": "https://img/2.jpg",
+    "igdbId": 1002,
+    "progressStatus": "plan"
+   }
+  },
+  {
+   "_id": "000000000000000000002329",
+   "type": "STATUS_CHANGED",
+   "message": "Game 9 marked as completed",
+   "createdAt": "2026-02-18T12:00:00.000Z",
+   "game": {
+    "_id": "00000000000000000000006d",
+    "title": "Game 9",
+    "imageURL": "https://img/9.jpg",
+    "igdbId": null,
+    "progressStatus": "completed"
+   }
+  }
+ ]
+}

@@ -2,6 +2,7 @@ import { test, expect } from "../../fixtures/test";
 import { Api, MISSING_ID, json, registerUser } from "../../helpers/api";
 import { byName } from "../../fixtures/catalog.mjs";
 import { API_URL } from "../../env";
+import { pcSql } from "../../helpers/sql";
 
 const hades = byName("Hades");
 
@@ -155,6 +156,27 @@ test.describe("Play Session API (/play-session)", () => {
     const foreign = await other.addGame(hades);
     expect((await api.post(`/play-session/start/${foreign._id}`)).status()).toBe(404);
     expect((await json(await api.get("/play-session/recent"))).Data).toEqual([]);
+  });
+
+  test("a session is a row in the play_sessions table, with its owner's workspace, and the JSON keeps _id without id @positive", async ({ api }) => {
+    const game = await api.addGame(hades);
+    const { Data } = await json(await api.post(`/play-session/start/${game._id}`));
+    expect(Object.keys(Data)).toEqual(["_id", "userId", "gameId", "startedAt", "endedAt", "durationMinutes", "manual", "precision", "createdAt", "updatedAt"]);
+    const [row] = await pcSql(
+      `select s.user_id, s.game_id, s.workspace_id, u.personal_workspace_id from roninarc.play_sessions s join roninarc.users u on u.id = s.user_id where s.id = $1`,
+      [Data._id],
+    );
+    expect(row).toMatchObject({ user_id: Data.userId, game_id: game._id });
+    expect(row.workspace_id).toBe(row.personal_workspace_id);
+  });
+
+  test("removing a dated entry leaves a sync tombstone @positive", async ({ api }) => {
+    const game = await api.addGame(hades);
+    const added = (await json(await api.post(`/play-session/past/${game._id}`, { minutes: 30, when: "2024-02-03" }))).Data;
+    expect((await api.delete(`/play-session/past/${game._id}/${added._id}`)).status()).toBe(200);
+    const gone = await pcSql(`select coll from roninarc.tombstones where doc_id = $1`, [added._id]);
+    expect(gone).toEqual([{ coll: "playSessions" }]);
+    expect(await pcSql(`select 1 from roninarc.play_sessions where id = $1`, [added._id])).toEqual([]);
   });
 
   test("requires authentication @negative", async ({ anon }) => {

@@ -1,7 +1,7 @@
 import { test, expect } from "../../fixtures/test";
 import { byName } from "../../fixtures/catalog.mjs";
 import { open } from "../../helpers/ui";
-import { insertRaw, PC_DATABASE } from "../../helpers/db";
+import { insertPlaySession, PC_DATABASE } from "../../helpers/db";
 
 const daysAgo = (n: number) => {
   const d = new Date();
@@ -18,7 +18,7 @@ test.describe("Dashboard playtime by week and day", () => {
     const hades = await api.addGame(byName("Hades"));
     const celeste = await api.addGame(byName("Celeste"));
     const play = (g: any, n: number, minutes: number) =>
-      insertRaw(PC_DATABASE, "playsessions", { userId: g.userId, gameId: g._id, startedAt: daysAgo(n), endedAt: daysAgo(n), durationMinutes: minutes });
+      insertPlaySession(PC_DATABASE, { userId: g.userId, gameId: g._id, startedAt: daysAgo(n), endedAt: daysAgo(n), durationMinutes: minutes });
     await play(hades, 0, 60);
     await play(celeste, 1, 30);
     await play(celeste, 9, 45);
@@ -53,7 +53,7 @@ test.describe("Dashboard playtime by month and year", () => {
     const celeste = await api.addGame(byName("Celeste"));
     const playOn = (g: any, y: number, m: number, d: number, minutes: number) => {
       const at = new Date(y, m - 1, d, 12, 0, 0);
-      return insertRaw(PC_DATABASE, "playsessions", { userId: g.userId, gameId: g._id, startedAt: at, endedAt: at, durationMinutes: minutes });
+      return insertPlaySession(PC_DATABASE, { userId: g.userId, gameId: g._id, startedAt: at, endedAt: at, durationMinutes: minutes });
     };
     await playOn(hades, 2023, 12, 15, 60);
     await playOn(celeste, 2023, 12, 20, 30);

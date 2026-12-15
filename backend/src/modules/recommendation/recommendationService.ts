@@ -1,7 +1,6 @@
-import { Types } from "mongoose";
 import libraryServices from "../library/libraryServices";
 import { isStale, lastTouched } from "../library/backlog";
-import PlaySession from "../playSession/PlaySessionModel";
+import { db } from "../../db/client";
 import igdbService from "../igdb/igdbService";
 import RecommendationFeedback, { clearNotInterested, markNotInterested, type GameDbIds } from "./RecommendationFeedback";
 import {
@@ -102,13 +101,10 @@ function lengthPreference(query?: string): LengthPreference | undefined {
 async function loadSignals(userId: string): Promise<LibrarySignalGame[]> {
   const [library, minutes, touched] = await Promise.all([
     libraryServices.getUserLibrary(userId),
-    PlaySession.aggregate([
-      { $match: { userId: new Types.ObjectId(userId) } },
-      { $group: { _id: "$gameId", minutes: { $sum: "$durationMinutes" } } },
-    ]),
+    db().playSession.groupBy({ by: ["gameId"], where: { userId }, _sum: { durationMinutes: true } }),
     lastTouched(userId),
   ]);
-  const minutesByGame = new Map(minutes.map((m: any) => [String(m._id), m.minutes || 0]));
+  const minutesByGame = new Map(minutes.map((m) => [m.gameId, m._sum.durationMinutes || 0]));
 
   return library.map((g: any) => ({
     _id: String(g._id),

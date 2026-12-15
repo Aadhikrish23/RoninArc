@@ -2,7 +2,7 @@ import { isExact, lastPlayedAt, totalPlayedMinutes } from "../playSession/playTo
 import { Types } from "mongoose";
 
 import { userGameRows, withGame, withMongoId } from "../library/gameStore";
-import PlaySession from "../playSession/PlaySessionModel";
+import { userSessionRows } from "../playSession/playSessionStore";
 import Activity from "../activity/ActivityModel";
 import { isBacklog, lastTouched } from "../library/backlog";
 
@@ -85,7 +85,7 @@ const getOverview = async (userId: string, now = new Date()): Promise<DashboardO
 
   const [games, sessions, completions, activities, planned] = await Promise.all([
     userGameRows(userId).then((rows) => rows.map(withMongoId)),
-    PlaySession.find({ userId: uid }).lean(),
+    userSessionRows(userId),
     Activity.find({ userId: uid, type: "STATUS_CHANGED", message: / marked as completed$/i, createdAt: { $gte: yearStart } })
       .select("gameId")
       .lean(),

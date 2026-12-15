@@ -20,7 +20,7 @@ import Collection from "../collection/CollectionModel";
 import activityService from "../activity/activityService";
 import metadataEnrichmentService from "./metadataEnrichmentService";
 import { normalizeTitle } from "../providers/shared/matcher/matcher";
-import PlaySession from "../playSession/PlaySessionModel";
+import { gameSessionRows } from "../playSession/playSessionStore";
 import { lastPlayedAt, statusFromHours, totalPlayedMinutes } from "../playSession/playTotal";
 
 /** How long adding a game waits for its details before answering anyway. */
@@ -200,7 +200,7 @@ async function updateGame(
 
   // Typing in hours on a game with no status means it has been started.
   if (payload.priorMinutes !== undefined && payload.progressStatus === undefined) {
-    const sessions = await PlaySession.find({ userId, gameId: oldGame.id }).select("startedAt durationMinutes").lean();
+    const sessions = await gameSessionRows(userId, oldGame.id);
     const inferred = statusFromHours(oldGame, totalPlayedMinutes({ ...oldGame, priorMinutes: payload.priorMinutes }, sessions), lastPlayedAt(oldGame, sessions));
     if (inferred) payload.progressStatus = inferred;
   }

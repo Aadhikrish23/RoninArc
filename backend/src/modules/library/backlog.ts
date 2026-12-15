@@ -1,6 +1,6 @@
 import { Types } from "mongoose";
 import Activity from "../activity/ActivityModel";
-import PlaySession from "../playSession/PlaySessionModel";
+import { userSessionRows } from "../playSession/playSessionStore";
 import { isExact } from "../playSession/playTotal";
 
 /** A game you're "playing" but haven't touched for this long is backlog again. */
@@ -10,7 +10,7 @@ export const STALE_AFTER_DAYS = 30;
 export async function lastTouched(userId: string): Promise<Map<string, Date>> {
   const uid = new Types.ObjectId(userId);
   const [sessions, marked] = await Promise.all([
-    PlaySession.find({ userId: uid }).select("gameId startedAt precision").lean(),
+    userSessionRows(userId),
     Activity.find({ userId: uid, type: "STATUS_CHANGED", message: / marked as playing$/i }).select("gameId createdAt").lean(),
   ]);
   const latest = new Map<string, Date>();
@@ -18,7 +18,7 @@ export async function lastTouched(userId: string): Promise<Map<string, Date>> {
     const key = String(id);
     if (!latest.has(key) || at > latest.get(key)!) latest.set(key, at);
   };
-  for (const s of sessions as any[]) if (isExact(s)) note(s.gameId, s.startedAt);
+  for (const s of sessions) if (isExact(s)) note(s.gameId, s.startedAt);
   for (const a of marked as any[]) note(a.gameId, a.createdAt);
   return latest;
 }
