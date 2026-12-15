@@ -35,7 +35,7 @@
 .hh-plate b{display:block;font-size:18px;letter-spacing:0;text-transform:none;color:#fff}
 .hh-badge{position:absolute;top:10px;left:10px;padding:4px 10px;border-radius:3px;background:var(--edge);color:#111;font-size:11px;font-weight:800;letter-spacing:.12em;text-transform:uppercase}
 .hh-rear{transform:rotateY(180deg)}
-.hh-rear .hh-inner{padding:22px;display:flex;flex-direction:column;gap:14px;font-size:13px;line-height:1.45;color:#c9c9cf}
+.hh-rear .hh-inner{overflow-y:auto;padding:22px;display:flex;flex-direction:column;gap:14px;font-size:13px;line-height:1.45;color:#c9c9cf}
 .hh-rear .hh-name{color:#fff;font-size:19px;font-weight:700;line-height:1.15}
 .hh-rear small{display:block;font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:#85858d;margin-bottom:3px}
 .hh-note{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}

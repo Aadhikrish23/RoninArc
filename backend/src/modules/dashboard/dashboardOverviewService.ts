@@ -1,3 +1,4 @@
+import { totalPlayedMinutes } from "../playSession/playTotal";
 import { Types } from "mongoose";
 
 import LibraryGame from "../library/LibraryGame";
@@ -95,6 +96,15 @@ const getOverview = async (userId: string, now = new Date()): Promise<DashboardO
   }
   const gamesById = new Map(games.map((g) => [String(g._id), g]));
 
+  // Each game's total also counts time from before RoninArc (Steam's counter, or typed in).
+  const sessionsByGame = new Map<string, typeof sessions>();
+  for (const s of sessions) sessionsByGame.set(String(s.gameId), [...(sessionsByGame.get(String(s.gameId)) ?? []), s]);
+  for (const [id, g] of gamesById) {
+    const minutes = totalPlayedMinutes(g, sessionsByGame.get(id) ?? []);
+    if (!minutes) continue;
+    perGame.set(id, { minutes, lastPlayed: perGame.get(id)?.lastPlayed ?? null });
+  }
+
   const continuePlaying = games
     .filter((g) => g.progressStatus === "playing" || g.progressStatus === "paused")
     .map((g) => {
@@ -124,7 +134,7 @@ const getOverview = async (userId: string, now = new Date()): Promise<DashboardO
   let totalMinutes = 0;
   for (const s of sessions) {
     const minutes = s.durationMinutes || 0;
-    totalMinutes += minutes;
+    if (!gamesById.has(String(s.gameId))) totalMinutes += minutes; // a removed game: only its sessions are known
     if (s.startedAt >= monthAgo) last30DaysMinutes += minutes;
     if (s.startedAt >= weekAgo) {
       last7DaysMinutes += minutes;
@@ -133,6 +143,7 @@ const getOverview = async (userId: string, now = new Date()): Promise<DashboardO
     const idx = dailyIndex.get(dayKey(s.startedAt));
     if (idx !== undefined) daily[idx].minutes += minutes;
   }
+  for (const [id, v] of perGame) if (gamesById.has(id)) totalMinutes += v.minutes;
   const mostPlayed = [...perGame.entries()]
     .filter(([id, v]) => v.minutes > 0 && gamesById.has(id))
     .sort((a, b) => b[1].minutes - a[1].minutes)

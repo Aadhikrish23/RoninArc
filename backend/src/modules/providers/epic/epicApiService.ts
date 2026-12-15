@@ -94,7 +94,20 @@ const getLibraryItems = async (
 
   return response.data;
 };
+/**
+ * Seconds played per game, as the Epic launcher shows it. Not a documented API: callers must
+ * treat any failure as "Epic didn't say".
+ */
+const getPlaytime = async (accessToken: string, accountId: string): Promise<Array<{ artifactId: string; totalTime: number }>> => {
+  const response = await axios.get(
+    `${EPIC_ENDPOINTS.LIBRARY}/library/api/public/playtime/account/${encodeURIComponent(accountId)}/all`,
+    { headers: { Authorization: `bearer ${accessToken}` }, timeout: 10000 },
+  );
+  return Array.isArray(response.data) ? response.data : [];
+};
+
 export default {
+  getPlaytime,
   verifyToken,
   refreshAccessToken,getCatalogItem,getLibraryItems
 };

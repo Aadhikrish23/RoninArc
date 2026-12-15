@@ -25,7 +25,7 @@ test.describe("Launch button", () => {
     const g = await api.addGame(byName(GAME));
     await emulateDesktop(page, { exePath: EXE });
     await open(page, `/library/game/${byName(GAME).id}`);
-    await page.getByRole("button", { name: "Launch", exact: true }).click();
+    await page.getByRole("button", { name: "Set location", exact: true }).click();
     await expect(dialog(page)).toContainText("Choose the executable file for this game.");
     await expect(dialog(page).getByRole("alert")).toHaveCount(0);
     await dialog(page).getByRole("button", { name: "Edit" }).click();
@@ -45,7 +45,7 @@ test.describe("Launch button", () => {
     await api.addGame(byName(GAME), { exePath: EXE });
     await emulateDesktop(page, { missingPaths: [EXE] });
     await open(page, `/library/game/${byName(GAME).id}`);
-    await page.getByRole("button", { name: "Launch", exact: true }).click();
+    await page.getByRole("button", { name: "Locate game", exact: true }).click();
     await expect(dialog(page).getByRole("alert")).toContainText("The path may have changed. Check it and update it.");
     await expect(dialog(page).getByPlaceholder("No path selected")).toHaveValue(EXE);
     expect(await launched(page)).toEqual([]);
@@ -82,5 +82,21 @@ test.describe("Launch button", () => {
     await open(page, `/library/game/${byName(GAME).id}`);
     await expect(page.getByRole("button", { name: "Launch", exact: true })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Change launch path" })).toHaveCount(0);
+  });
+});
+
+test.describe("Picking a game's folder", () => {
+  test("offers the programs found and saves the one you choose @positive", async ({ authedPage: page, api }) => {
+    const celeste = byName("Celeste");
+    const g = await api.addGame(celeste);
+    await emulateDesktop(page);
+    await page.addInitScript(() => {
+      (window as any).electronAPI.selectGameFolder = async () => ({ best: null, others: ["D:\\Games\\Celeste\\a.exe", "D:\\Games\\Celeste\\b.exe"] });
+    });
+    await open(page, `/library/game/${celeste.id}`);
+    await page.getByRole("button", { name: "Set location" }).click();
+    await page.getByRole("button", { name: "Pick the game's folder" }).click();
+    await page.getByRole("button", { name: /b\.exe$/ }).click();
+    await expect.poll(async () => (await (await api.get(`/game/${g._id}`)).json()).Data.exePath).toBe("D:\\Games\\Celeste\\b.exe");
   });
 });

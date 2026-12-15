@@ -1,4 +1,5 @@
 import { canLaunchGames } from "../../../shared/utils/runtime";
+import { isInstalled } from "../utils/launch";
 import {
   Box,
   HStack,
@@ -7,12 +8,10 @@ import {
   VStack,
   Tag,
   TagLabel,
-  Button,
   Badge,
   useColorModeValue,
   Select,
 } from "@chakra-ui/react";
-import { FiPlay } from "react-icons/fi";
 import type { Game, Status } from "../types/library";
 import { useNavigate } from "react-router-dom";
 import { PROVIDER_CONFIGS } from "../../providers/constants/providers";
@@ -20,8 +19,7 @@ import type { ProviderId } from "../../providers/types/provider";
 import { memo } from "react";
 import { PLACEHOLDER_IMAGE } from "../../../shared/utils/placeholderImage";
 import RatingText from "../../../shared/components/RatingText";
-import { getGamePages } from "../utils/launch";
-import { GamePageButtons } from "./GamePageButton";
+import LaunchButton from "./LaunchButton";
 
 interface GameListRowProps {
   game: Game;
@@ -61,10 +59,7 @@ function GameListRow({
 
   const isProviderGame =
     game.providers && Object.keys(game.providers).length > 0;
-  const isInstalled =
-    isProviderGame &&
-    Object.values(game.providers || {}).some((p) => p.installed === true);
-  const gamePages = getGamePages(game);
+  const installed = isInstalled(game);
 
   const handleRowClick = () => {
     const detailId = game.igdbId ? String(game.igdbId) : game._id;
@@ -125,12 +120,12 @@ function GameListRow({
 
               {isProviderGame && (
                 <Badge
-                  colorScheme={isInstalled ? "green" : "gray"}
+                  colorScheme={installed ? "green" : "gray"}
                   borderRadius="full"
                   px={2}
                   py={0.5}
                 >
-                  {isInstalled ? "Installed" : "Not installed"}
+                  {installed ? "Installed" : "Not installed"}
                 </Badge>
               )}
 
@@ -190,31 +185,9 @@ function GameListRow({
           </Select>
 
           {/* Launch button */}
-          {canLaunchGames() && (gamePages.length ? (
-            <GamePageButtons pages={gamePages} size="sm" fontSize="xs" borderRadius="md" />
-          ) : (
-            <Button
-              colorScheme={
-                isRunning
-                  ? "green"
-                  : isProviderGame && !isInstalled
-                    ? "gray"
-                    : "purple"
-              }
-              leftIcon={<FiPlay />}
-              size="sm"
-              isDisabled={isRunning || (isProviderGame && !isInstalled)}
-              onClick={() => onLaunch(game)}
-              fontSize="xs"
-              borderRadius="md"
-            >
-              {isRunning
-                ? "Running"
-                : isProviderGame && !isInstalled
-                  ? "Not installed"
-                  : "Launch"}
-            </Button>
-          ))}
+          {canLaunchGames() && (
+            <LaunchButton game={game} isRunning={isRunning} onLaunch={() => onLaunch(game)} size="sm" fontSize="xs" borderRadius="md" />
+          )}
         </HStack>
       </HStack>
     </Box>

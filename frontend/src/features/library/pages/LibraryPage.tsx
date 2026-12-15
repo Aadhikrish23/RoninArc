@@ -32,9 +32,9 @@ import HorizontalSection from "../components/HorizontalSection";
 import GameCarousel from "../components/GameCarousel";
 import CollectionCarousel from "../components/CollectionCarousel";
 import { useLaunchGame } from "../hooks/useLaunchGame";
+import AddOwnGame from "../components/AddOwnGame";
 import RecommendedStrip from "../../recommendations/components/RecommendedStrip";
 import LoadError from "../../../shared/components/LoadError";
-import { FiPlus } from "react-icons/fi";
 
 function LibraryPage() {
   const {
@@ -75,24 +75,17 @@ function LibraryPage() {
       const report = await refreshInstallations();
       await fetchLibrary();
 
-      const steamReport = report?.steam || {
-        scanned: 0,
-        updated: 0,
-        installed: 0,
-        removed: 0,
-      };
-      const epicReport = report?.epic || {
-        scanned: 0,
-        updated: 0,
-        installed: 0,
-        removed: 0,
-      };
+      const installed = (report?.steam?.installed ?? 0) + (report?.epic?.installed ?? 0);
+      const removed = (report?.steam?.removed ?? 0) + (report?.epic?.removed ?? 0);
+      const games = (n: number) => `${n} ${n === 1 ? "game" : "games"}`;
 
       toast({
         title: "Rescan complete",
-        description: `Steam: Scanned ${steamReport.scanned}, Installed ${steamReport.installed}, Removed ${steamReport.removed}. Epic: Scanned ${epicReport.scanned}, Installed ${epicReport.installed}, Removed ${epicReport.removed}.`,
+        description:
+          `${installed ? `${games(installed)} installed on this PC` : "No Steam or Epic games installed on this PC"}` +
+          `${removed ? `, ${removed} removed` : ""}.`,
         status: "success",
-        duration: 5000,
+        duration: 4000,
         isClosable: true,
       });
     } catch (err: any) {
@@ -235,6 +228,8 @@ function LibraryPage() {
             onLaunchGame={launchGame}
             onBack={handleBackToLibrary}
           />
+          {/* Outside the results, which are replaced while a search runs: the dialog must stay open. */}
+          <AddOwnGame suggestedName={searchText} onAdded={() => void performSearch({ silent: true })} />
           </>
         ) : (
           <>
@@ -310,38 +305,15 @@ function LibraryPage() {
                 )}
 
                 <VStack align="stretch" spacing={4} w="100%" mb={8}>
-                  <Flex justify="space-between" align="center">
-                    <Heading size="md" fontWeight="bold">
-                      Collections
-                    </Heading>
-                    <Button
-                      size="sm"
-                      colorScheme="purple"
-                      variant="outline"
-                      onClick={openCollectionModal}
-                      leftIcon={<FiPlus />}
-                    >
-                      New collection
-                    </Button>
-                  </Flex>
-                  <Box
-                    overflowX="auto"
-                    py={2}
-                    px={1}
-                    sx={{
-                      "&::-webkit-scrollbar": {
-                        display: "none",
-                      },
-                      msOverflowStyle: "none",
-                      scrollbarWidth: "none",
-                    }}
-                  >
-                    <CollectionCarousel
-                      collections={collections}
-                      onDelete={deleteCollectionHandler}
-                      onRemoveGame={removeGameFromCollection}
-                    />
-                  </Box>
+                  <Heading size="md" fontWeight="bold">
+                    Collections
+                  </Heading>
+                  <CollectionCarousel
+                    collections={collections}
+                    onDelete={deleteCollectionHandler}
+                    onRemoveGame={removeGameFromCollection}
+                    onCreate={openCollectionModal}
+                  />
                 </VStack>
 
                 {recentlyAddedGames.length > 0 && (

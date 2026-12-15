@@ -24,8 +24,10 @@ declare global {
   interface Window {
     electronAPI?: {
       selectExePath: () => Promise<string | null>;
+      /** Pick a game's folder; `best` is its program when that's clear, else choose from `others`. */
+      selectGameFolder?: (title: string) => Promise<{ best: string | null; others: string[] } | null>;
 
-      launchGame: (gameId: string, exePath: string) => Promise<boolean>;
+      launchGame: (gameId: string, exePath: string) => Promise<boolean | "refused" | "cancelled">;
 
       /** Does the saved launch path still exist? (Launcher links count as existing.) */
       pathExists?: (path: string) => Promise<boolean>;

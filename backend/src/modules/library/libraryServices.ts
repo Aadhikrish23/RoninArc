@@ -17,6 +17,7 @@ import Note from "../notes/Notemodel";
 import Collection from "../collection/CollectionModel";
 import activityService from "../activity/activityService";
 import metadataEnrichmentService from "./metadataEnrichmentService";
+import { normalizeTitle } from "../providers/shared/matcher/matcher";
 
 /** How long adding a game waits for its details before answering anyway. */
 const ENRICH_WAIT_MS = 4000;
@@ -32,6 +33,9 @@ async function addGameToLibrary(
     imageURL?: string;
     exePath?: string;
     progressStatus: string;
+    custom: boolean;
+    /** Set once the user has said they really want a second entry with the same title. */
+    allowDuplicate: boolean;
   }>
 ) {
   const title = payload.title?.trim();
@@ -49,6 +53,13 @@ async function addGameToLibrary(
     );
   }
 
+  if (!payload.allowDuplicate && title) {
+    const wanted = normalizeTitle(title);
+    const owned = await gameLibrarymodel.find({ userId }).select("title").lean();
+    const twin = wanted ? owned.find((g) => normalizeTitle(g.title) === wanted) : undefined;
+    if (twin) throw new AppError(`You already have ${twin.title} in your library`, 409);
+  }
+
   const artworkSources: Record<string, string> = {};
   if (payload.imageURL) {
     artworkSources["manual"] = payload.imageURL;
@@ -59,6 +70,7 @@ async function addGameToLibrary(
       userId: userId,
       rawgId: payload.rawgId,
       igdbId: payload.igdbId,
+      custom: payload.custom,
       title: payload.title,
       description: payload.description,
       tags: payload.tags,
@@ -78,6 +90,7 @@ async function addGameToLibrary(
   );
 
   // Its tags, length and ratings, straight away if the database is quick; otherwise they follow.
+  if (data.custom) return data.toObject(); // nothing to look up
   const enriched = await Promise.race([
     metadataEnrichmentService.enrichGame(userId, String(data._id)).catch(() => undefined),
     new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), ENRICH_WAIT_MS)),

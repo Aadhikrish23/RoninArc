@@ -1,3 +1,4 @@
+import { watchPixelRatio } from "../../../shared/utils/watchPixelRatio";
 /* The two pictures behind log in and sign up, painted on canvas. */
 
 let W = 0, H = 0, O = 0, narrow = false, t = 0;
@@ -422,6 +423,7 @@ export function createAuthScene(stage: HTMLElement, cvIn: HTMLCanvasElement, cvU
   observer.observe(stage);
   still.addEventListener("change", run);
   layout();
+  const stopPixelWatch = watchPixelRatio(resized);
   run();
 
   return {
@@ -435,6 +437,7 @@ export function createAuthScene(stage: HTMLElement, cvIn: HTMLCanvasElement, cvU
       gust = Math.min(1, gust + amount);
     },
     dispose() {
+      stopPixelWatch();
       cancelAnimationFrame(frameId);
       observer.disconnect();
       still.removeEventListener("change", run);

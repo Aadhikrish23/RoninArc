@@ -19,12 +19,13 @@ import {
   Divider,
 } from "@chakra-ui/react";
 
-import { FiPlay, FiPlus, FiTrash2 } from "react-icons/fi";
+import { FiPlus, FiTrash2 } from "react-icons/fi";
 import { ChevronDownIcon } from "@chakra-ui/icons";
 import { useState } from "react";
 import RatingText from "../../../shared/components/RatingText";
 import { getGamePages } from "../utils/launch";
-import { GamePageButtons } from "./GamePageButton";
+import LaunchButton from "./LaunchButton";
+import PriorHours from "./PriorHours";
 import CreateCollectionModal from "../../collections/components/CreateCollectionModal";
 import { useCollection } from "../../collections/context/CollectionContext";
 
@@ -139,9 +140,6 @@ export default function UserGameStats({
     (c) => !c.gameIds.some((g) => g._id === game._id)
   );
 
-  const isProviderGame = game.providers && Object.keys(game.providers).length > 0;
-  const isInstalled = isProviderGame && Object.values(game.providers || {}).some((p: any) => p.installed === true);
-  const gamePages = getGamePages(game);
 
   return (
     <Box
@@ -243,6 +241,7 @@ export default function UserGameStats({
         </Box>
 
         {/* Playtime */}
+        <Box>
         {playtimeHours > 0 || lastPlayed ? (
           <HStack justify="space-between" spacing={4}>
             <Box>
@@ -266,6 +265,8 @@ export default function UserGameStats({
             </Text>
           </Box>
         )}
+          <PriorHours key={game._id} game={game} />
+        </Box>
 
         {/* COLLECTIONS */}
         <Box>
@@ -339,33 +340,9 @@ export default function UserGameStats({
         <Divider my={2} />
 
         {/* LAUNCH */}
-       {canLaunchGames() && (gamePages.length ? (
-         <GamePageButtons pages={gamePages} />
-       ) : (
-         <Button
-            colorScheme={
-              isRunning
-                ? "green"
-                : isProviderGame && !isInstalled
-                  ? "gray"
-                  : "purple"
-            }
-            leftIcon={<FiPlay />}
-            isDisabled={isRunning || (isProviderGame && !isInstalled)}
-            onClick={(e) => {
-              e.stopPropagation();
-              onLaunch();
-            }}
-          >
-            {isRunning
-              ? "Running"
-              : isProviderGame && !isInstalled
-                ? "Not installed"
-                : "Launch"}
-          </Button>
-       ))}
+       {canLaunchGames() && <LaunchButton game={game} isRunning={isRunning} onLaunch={onLaunch} />}
 
-        {canLaunchGames() && !gamePages.length && onChangeLaunchPath && (
+        {canLaunchGames() && !getGamePages(game).length && onChangeLaunchPath && (
           <Button variant="link" size="xs" colorScheme="gray" alignSelf="flex-start" onClick={onChangeLaunchPath}>
             Change launch path
           </Button>

@@ -14,6 +14,7 @@ import type { Game } from "../library/types/library";
 import { canLaunchGames } from "../../shared/utils/runtime";
 import { bannerImage, coverImage, PLACEHOLDER_IMAGE } from "../../shared/utils/placeholderImage";
 import LoadError from "../../shared/components/LoadError";
+import { watchPixelRatio } from "../../shared/utils/watchPixelRatio";
 import { createPlayerScene, type CardRect, type DiscGame, type PlayerScene } from "./playerScene";
 import "./HallHome.css";
 
@@ -104,7 +105,7 @@ export default function HallHome() {
   const playingId = useRef<string | null>(null);
   const starting = useRef(false);
 
-  const [size, setSize] = useState({ w: 0, h: 0 });
+  const [size, setSize] = useState({ w: 0, h: 0, d: 1 });
   const [phase, setPhase] = useState<Phase>("idle");
   const [caseShown, setCaseShown] = useState(false);
   const [heroId, setHeroId] = useState<string | null>(null);
@@ -153,8 +154,7 @@ export default function HallHome() {
   // "Game details": the card turns over and grows until it fills the screen, and the page opens out of it.
   const openDetails = async (g: Game) => {
     if (opening) return;
-    if (!g.igdbId) return void navigate("/library");
-    const path = `/library/game/${g.igdbId}`;
+    const path = `/library/game/${g.igdbId ?? g._id}`;
     const el = fx.current, box = stage.current;
     if (!el || !box || phase !== "idle" || spot.compact || reducedMotion()) return void navigate(path);
     setOpening(true);
@@ -177,12 +177,17 @@ export default function HallHome() {
     const measure = () => {
       const w = el.clientWidth, h = el.clientHeight;
       // A minimised window reports nothing: keep the last layout.
-      if (w && h) setSize((s) => (s.w === w && s.h === h ? s : { w, h }));
+      const d = window.devicePixelRatio;
+      if (w && h) setSize((s) => (s.w === w && s.h === h && s.d === d ? s : { w, h, d }));
     };
     measure();
     const watch = new ResizeObserver(measure);
     watch.observe(el);
-    return () => watch.disconnect();
+    const stopPixelWatch = watchPixelRatio(measure);
+    return () => {
+      watch.disconnect();
+      stopPixelWatch();
+    };
   }, [failed]);
 
   useEffect(() => {

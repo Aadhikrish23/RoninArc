@@ -1,3 +1,4 @@
+import { mergeGames } from "./mergeGames";
 import libraryServices from "./libraryServices";
 import type { Request, Response, NextFunction } from "express";
 import AppError from "../../shared/errors/AppError";
@@ -23,7 +24,8 @@ const addGame = async (req: Request, res: Response, next: NextFunction) => {
     let exePath = req.body.exePath;
     let status = req.body.progressStatus;
 
-    if (typeof igdbId !== "number" || Number.isNaN(igdbId)) {
+    const custom = req.body.custom === true;
+    if (!custom && (typeof igdbId !== "number" || Number.isNaN(igdbId))) {
       return next(new AppError("Valid igdbId is required", 400));
     }
     if (typeof title !== "string" || !title || title.trim() === "") {
@@ -54,7 +56,8 @@ const addGame = async (req: Request, res: Response, next: NextFunction) => {
       }
     }
     const payload = {
-      igdbId,
+      igdbId: custom ? undefined : igdbId,
+      custom,
       title: title.trim(),
       
       description: description !== undefined ? description.trim() : undefined,
@@ -62,6 +65,7 @@ const addGame = async (req: Request, res: Response, next: NextFunction) => {
       imageURL: imageURL !== undefined ? imageURL.trim() : undefined,
       exePath: exePath !== undefined ? exePath.trim() : undefined,
       progressStatus: status !== undefined ? status.trim() : "plan",
+      allowDuplicate: req.body.allowDuplicate === true,
     };
     const data = await libraryServices.addGameToLibrary(userId, payload);
 
@@ -171,7 +175,13 @@ const updateGame = async (req: Request, res: Response, next: NextFunction) => {
       return next(new AppError("Invalid Tags", 400));
     }
 
+    const priorMinutes = req.body.priorMinutes;
+    if (priorMinutes !== undefined && (!Number.isInteger(priorMinutes) || priorMinutes < 0 || priorMinutes > 6_000_000)) {
+      return next(new AppError("Hours already played must be between 0 and 100000", 400));
+    }
+
     let updates = <any>{};
+    if (priorMinutes !== undefined) updates["priorMinutes"] = priorMinutes;
     if (Array.isArray(tags)) {
       updates["tags"] = tags;
     }
@@ -212,6 +222,19 @@ const deleteGame = async (req: Request, res: Response, next: NextFunction) => {
     next(error);
   }
 };
+const mergeGame = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { gameid } = req.params;
+    const otherId = req.body?.otherId;
+    if (!mongoose.Types.ObjectId.isValid(gameid) || typeof otherId !== "string" || !mongoose.Types.ObjectId.isValid(otherId)) {
+      return next(new AppError("Invalid game id", 400));
+    }
+    const data = await mergeGames(req.user.id, gameid as string, otherId);
+    return res.status(200).json({ Status: "Success", Data: data });
+  } catch (error) {
+    next(error);
+  }
+};
 const enrichGame = async (
   req: Request,
   res: Response,
@@ -245,5 +268,6 @@ export default {
   updateGame,
   deleteGame,
   filterGames,
-  enrichGame
+  enrichGame,
+  mergeGame
 };

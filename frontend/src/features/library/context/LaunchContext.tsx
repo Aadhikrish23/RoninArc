@@ -22,6 +22,10 @@ const PATH_CHANGED =
 
 /** The desktop app reported that the game didn't start. */
 class LaunchFailed extends Error {}
+class LaunchRefused extends Error {}
+class LaunchCancelled extends Error {}
+
+const NOT_A_GAME = "RoninArc won't run that program as a game. Pick the game's own .exe file.";
 
 interface LaunchContextValue {
   /**
@@ -101,7 +105,11 @@ export function LaunchProvider({ children }: { children: ReactNode }) {
       setRunning(target._id, true);
       try {
         // false = the app couldn't start it (file gone, blocked): no "Launching" toast, no play session.
-        if ((await window.electronAPI?.launchGame(target._id, path)) === false) throw new LaunchFailed();
+        // "refused" = not a program RoninArc will run; "cancelled" = you said no when asked.
+        const started: unknown = await window.electronAPI?.launchGame(target._id, path);
+        if (started === false) throw new LaunchFailed();
+        if (started === "refused") throw new LaunchRefused();
+        if (started === "cancelled") throw new LaunchCancelled();
       } catch (err) {
         await endSession(target._id).catch(() => {});
         setRunning(target._id, false);
@@ -139,7 +147,10 @@ export function LaunchProvider({ children }: { children: ReactNode }) {
         await startLaunch(target, resolved.path);
         return true;
       } catch (err) {
-        if (err instanceof LaunchFailed) {
+        if (err instanceof LaunchCancelled) return false;
+        if (err instanceof LaunchRefused) {
+          openLaunchModal(target, NOT_A_GAME);
+        } else if (err instanceof LaunchFailed) {
           openLaunchModal(target, PATH_CHANGED);
         } else {
           console.error(err);
@@ -177,11 +188,29 @@ export function LaunchProvider({ children }: { children: ReactNode }) {
     if (!game) return;
     const selected = await window.electronAPI?.selectExePath();
     if (!selected) return;
+    await saveLaunchPath(selected);
+  };
+
+  const [choices, setChoices] = useState<string[]>([]);
+
+  const saveLaunchPath = async (selected: string) => {
+    if (!game) return;
+    setChoices([]);
     await libraryApi.updateGame(game._id, { exePath: selected });
+    eventBus.publish("library.updated"); // the buttons behind this dialog say "Set location" until they reload
     setLaunchPath(selected);
     setNotice("");
     setGame({ ...game, exePath: selected });
     toast({ title: "Launch path updated", status: "success" });
+  };
+
+  const handlePickFolder = async () => {
+    if (!game) return;
+    const found = await window.electronAPI?.selectGameFolder?.(game.title);
+    if (!found) return;
+    if (found.best) await saveLaunchPath(found.best);
+    else if (found.others.length) setChoices(found.others);
+    else toast({ title: "No game program found in that folder", description: "Pick the .exe file yourself.", status: "warning" });
   };
 
   const handleLaunchGame = async () => {
@@ -194,6 +223,11 @@ export function LaunchProvider({ children }: { children: ReactNode }) {
       await startLaunch(game, launchPath);
       closeLaunchModal();
     } catch (err) {
+      if (err instanceof LaunchCancelled) return;
+      if (err instanceof LaunchRefused) {
+        setNotice(NOT_A_GAME);
+        return;
+      }
       if (err instanceof LaunchFailed) {
         setNotice(PATH_CHANGED);
         return;
@@ -217,6 +251,9 @@ export function LaunchProvider({ children }: { children: ReactNode }) {
         notice={notice}
         onClose={closeLaunchModal}
         onEditPath={handlePickExePath}
+        onPickFolder={window.electronAPI?.selectGameFolder ? handlePickFolder : undefined}
+        choices={choices}
+        onChoose={(path) => void saveLaunchPath(path)}
         onLaunch={handleLaunchGame}
         onLaunchLauncher={handleLaunchLauncher}
       />

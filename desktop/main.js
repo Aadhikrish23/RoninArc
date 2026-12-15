@@ -1,5 +1,5 @@
 // desktop/main.js
-const { app, BrowserWindow, ipcMain, dialog, shell, session, net } = require("electron");
+const { app, BrowserWindow, ipcMain, dialog, shell, session, net, Menu } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
 const { spawn, exec } = require("node:child_process");
@@ -13,6 +13,9 @@ const keygate = require("./services/keygate");
 const { setupUpdates, loadCloudUrl, loadSentryDsn } = require("./services/updates");
 const { createCrashReporter } = require("./services/crashReporter");
 const ipcGuards = require("./services/ipcGuards");
+const launchPolicy = require("./services/launchPolicy");
+const { findGameExe } = require("./services/exeFinder");
+const windowFit = require("./services/windowFit");
 
 const DEV_SERVER_URL = "http://localhost:5173";
 const isDev = !app.isPackaged;
@@ -280,15 +283,9 @@ app.on("web-contents-created", (_event, contents) => {
 });
 
 function createMainWindow() {
-  // One fixed size: the screens are laid out for 1280x720, so the window can't be resized, maximised or made
-  // full screen. A screen smaller than that gets the largest size that fits.
   const { workAreaSize } = require("electron").screen.getPrimaryDisplay();
   const win = new BrowserWindow({
-    width: Math.min(1280, workAreaSize.width),
-    height: Math.min(720, workAreaSize.height),
-    resizable: false,
-    maximizable: false,
-    fullscreenable: false,
+    ...windowFit.windowSize(workAreaSize),
     title: "RoninArc",
     // Title bar in the app's red, not the Windows accent colour.
     accentColor: "#e5322d",
@@ -301,6 +298,10 @@ function createMainWindow() {
       preload: path.join(__dirname, "preload.js"),
     },
   });
+
+  windowFit.keepFitted(win);
+  // No hidden menu in the installed app: its Ctrl +/- would fight the fit above.
+  if (app.isPackaged) Menu.setApplicationMenu(null);
 
   // New windows: never created. A web link opens in the user's browser, a Steam or Epic launcher
   // link goes to that launcher, anything else is dropped.
@@ -375,8 +376,55 @@ handleTrusted("select-exe-path", async () => {
     return null;
   }
 
-  return filePaths[0];
+  const picked = filePaths[0];
+  const reason = await whyNotAGame(picked);
+  if (reason) {
+    await dialog.showMessageBox({ type: "warning", title: "Can't use that file", message: reason, detail: picked, buttons: ["OK"] });
+    return null;
+  }
+  approvals().add(picked); // chosen by hand, in this dialog
+  return picked;
 });
+
+// Pick the game's folder instead: the program is found, or the likeliest ones are offered.
+handleTrusted("select-game-folder", async (_event, title) => {
+  const { canceled, filePaths } = await dialog.showOpenDialog({ title: "Pick the game's folder", properties: ["openDirectory"] });
+  if (canceled || !filePaths[0]) return null;
+  const found = findGameExe(filePaths[0], typeof title === "string" ? title.slice(0, 200) : "", { ownDirs: ownDirs() });
+  // From a folder the user just picked by hand, so these aren't asked about again.
+  for (const file of found.others) approvals().add(file);
+  return found;
+});
+
+const ownDirs = () => [app.getPath("userData"), ...(app.isPackaged ? [path.dirname(process.execPath)] : [])];
+
+let approvalStore;
+const approvals = () => (approvalStore ??= launchPolicy.createApprovals(path.join(app.getPath("userData"), "approved-games.json")));
+
+/** Why a file can't be run as a game, or null. */
+async function whyNotAGame(file) {
+  return launchPolicy.blockedReason(file, { ownDirs: ownDirs(), details: await launchPolicy.readDetails(file) });
+}
+
+/** A program RoninArc hasn't seen chosen on this PC (an older or synced path) is confirmed once. */
+async function confirmUnfamiliar(file) {
+  if (launchPolicy.inStoreLibrary(file) || approvals().has(file)) return true;
+  const { response } = await dialog.showMessageBox(BrowserWindow.getAllWindows()[0], {
+    type: "question",
+    title: "Run this program?",
+    message: "RoninArc hasn't run this program on this PC before. Run it only if it is your game.",
+    detail: file,
+    buttons: ["Cancel", "Run it"],
+    defaultId: 0,
+    cancelId: 0,
+  });
+  if (response !== 1) return false;
+  approvals().add(file);
+  return true;
+}
+/** A window height that still fits the screen. */
+const fitHeight = (wanted) => Math.min(wanted, require("electron").screen.getPrimaryDisplay().workAreaSize.height);
+
 function getProcessList() {
   return new Promise((resolve) => {
     exec("tasklist /fo csv /nh", (error, stdout) => {
@@ -462,6 +510,15 @@ handleTrusted("launch-game", async (_event, gameId, exePath) => {
     if (target.kind !== "uri" && !fs.existsSync(exePath)) {
       debugLog("[launch-game] file not found:", String(exePath).slice(0, 200));
       return false;
+    }
+
+    if (target.kind !== "uri") {
+      const reason = await whyNotAGame(exePath);
+      if (reason) {
+        debugLog("[launch-game] refused:", reason, "-", String(exePath).slice(0, 200));
+        return "refused";
+      }
+      if (!(await confirmUnfamiliar(exePath))) return "cancelled";
     }
 
     const before = await gameTracker.listProcesses();
@@ -683,7 +740,7 @@ function readSteamLicenseNames() {
     };
     const win = new BrowserWindow({
       width: 560,
-      height: 720,
+      height: fitHeight(720),
       title: "Steam store — Sign in to import all your games",
       show: false,
       webPreferences: { contextIsolation: true, nodeIntegration: false },
@@ -798,7 +855,7 @@ handleTrusted("epic:login", async (_event, loginUrl) => {
     // ── Child BrowserWindow ────────────────────────────────────────────
     const authWindow = new BrowserWindow({
       width:  560,
-      height: 700,
+      height: fitHeight(700),
       title:  "Epic Games — Sign In",
       show:   true,
       webPreferences: {

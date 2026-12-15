@@ -6,6 +6,7 @@ import { useAuth } from "../../auth/context/AuthContext";
 import libraryApi from "../api/libraryApi";
 import type { Game, Status, AddGamePayload, UpdateGamePayload } from "../types/library";
 import ClearedToast from "../components/ClearedToast";
+import DuplicateDialog from "../components/DuplicateDialog";
 import { eventBus } from "../../../shared/events/EventBus";
 
 export interface LibraryContextType {
@@ -75,8 +76,23 @@ const fetchLibrary = useCallback(async () => {
     setGames((prev) => prev.map((g) => (g._id === updated._id ? updated : g)));
   }, []);
 
+  // The server refused a title you already have: ask before making a second entry.
+  const [duplicate, setDuplicate] = useState<{ message: string; answer: (addAnyway: boolean) => void } | null>(null);
+
   const addGame = async (payload: AddGamePayload): Promise<Game> => {
-    const created = await libraryApi.addGame(payload);
+    let created: Game;
+    try {
+      created = await libraryApi.addGame(payload);
+    } catch (err: any) {
+      const message: string = err?.response?.data?.error ?? "";
+      if (err?.response?.status !== 409 || !message.startsWith("You already have")) throw err;
+      const addAnyway = await new Promise<boolean>((answer) => setDuplicate({ message, answer }));
+      setDuplicate(null);
+      const title = payload.title.trim().toLowerCase();
+      const existing = games.find((g) => g.title.trim().toLowerCase() === title) ?? games[0];
+      if (!addAnyway) return existing;
+      created = await libraryApi.addGame({ ...payload, allowDuplicate: true });
+    }
     setGames((prev) => [...prev, created]);
     toast({
       title: `Added ${created.title} to your library`,
@@ -154,6 +170,7 @@ const updateStatus = async (
       }}
     >
       {children}
+      {duplicate && <DuplicateDialog message={duplicate.message} onAnswer={duplicate.answer} />}
     </LibraryContext.Provider>
   );
 }

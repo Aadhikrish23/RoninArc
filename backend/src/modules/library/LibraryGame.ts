@@ -44,6 +44,10 @@ export interface IGameLibrary extends mongoose.Document {
   imageURL?: string;
   developer?: string;
   exePath: string;
+  /** Minutes played before RoninArc, as typed in by the user. */
+  priorMinutes?: number;
+  /** Added by name because the game database doesn't have it: never matched to a database entry. */
+  custom?: boolean;
   progressStatus: string;
 
   // Multi-provider ownership
@@ -124,6 +128,14 @@ const gameLibraryschema = new mongoose.Schema<IGameLibrary>(
     exePath: {
       type: String,
       default: "",
+    },
+    custom: {
+      type: Boolean,
+      default: false,
+    },
+    priorMinutes: {
+      type: Number,
+      default: 0,
     },
     progressStatus: {
       type: String,

@@ -1,4 +1,5 @@
 import { GameGridSkeleton } from "../../../shared/components/Skeletons";
+import { isInstalled } from "../utils/launch";
 import {
   Box,
   Heading,
@@ -125,15 +126,11 @@ export default function BrowsePage() {
         (selectedOwnership === "manual" && !isOwned);
 
       // 4. Installation
-      const isInstalled =
-        isOwned &&
-        Object.values(game.providers || {}).some(
-          (p: any) => p.installed === true,
-        );
+      const installed = isInstalled(game);
       const matchInstallation =
         selectedInstallation === "all" ||
-        (selectedInstallation === "installed" && isInstalled) ||
-        (selectedInstallation === "uninstalled" && !isInstalled);
+        (selectedInstallation === "installed" && installed) ||
+        (selectedInstallation === "uninstalled" && !installed);
 
       return (
         matchProgress && matchSearch && matchOwnership && matchInstallation

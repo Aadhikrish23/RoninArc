@@ -95,9 +95,11 @@ export const librarySchemas: Record<string, Schema> = {
   },
   AddGameRequest: {
     type: "object",
-    required: ["igdbId", "title", "tags"],
+    required: ["title", "tags"],
     properties: {
-      igdbId: { type: "integer", description: "IGDB id. A user can own each IGDB id once." },
+      igdbId: { type: "integer", description: "IGDB id, required unless `custom`. A user can own each IGDB id once." },
+      custom: { type: "boolean", description: "A game IGDB doesn't have, added by name." },
+      allowDuplicate: { type: "boolean", description: "Add even though a game with this title is already there." },
       title: { type: "string", minLength: 1 },
       tags: { type: "array", items: { type: "string" } },
       description: { type: "string" },
@@ -113,6 +115,7 @@ export const librarySchemas: Record<string, Schema> = {
       progressStatus: ref("ProgressStatus"),
       tags: { type: "array", items: { type: "string" } },
       exePath: { type: "string" },
+      priorMinutes: { type: "integer", minimum: 0, description: "Minutes played before RoninArc." },
     },
   },
   GameSearchResult: {
@@ -363,6 +366,7 @@ export const libraryPaths = {
           "Game already exists",
         ),
         401: responses.unauthorized,
+        409: appError("Another entry has the same title. Send allowDuplicate to add a second one anyway.", "You already have Hades in your library"),
       },
     },
   },
@@ -420,6 +424,22 @@ export const libraryPaths = {
         400: appError("Malformed id.", "invalid game id"),
         401: responses.unauthorized,
         404: appError("Not in this user's library.", "no value found"),
+      },
+    },
+  },
+  "/game/{gameid}/merge": {
+    post: {
+      tags: libTags,
+      summary: "Merge two entries of the same game",
+      description: "Moves the other entry's store links, location, play time, notes and collections into this one, then deletes it.",
+      security: bearerAuth,
+      parameters: [gameId],
+      requestBody: jsonBody({ type: "object", required: ["otherId"], properties: { otherId: { type: "string" } } }, { otherId: "665f1c2ab1e4a3d2c0f00001" }),
+      responses: {
+        200: ok("The merged game.", ref("LibraryGame")),
+        400: appError("Malformed or identical ids.", "Invalid game id"),
+        401: responses.unauthorized,
+        404: appError("Not in this user's library.", "Game not found"),
       },
     },
   },

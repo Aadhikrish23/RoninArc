@@ -36,6 +36,8 @@ export interface Game {
     namespace?: string;
     appName?: string;
     productSlug?: string;
+    /** What the store's own counter showed at the last sync. */
+    playtimeMinutes?: number;
     syncedAt: string;
   }>;
 
@@ -46,6 +48,8 @@ export interface Game {
   criticScore?: number | null;
   website?: string;
   playtime?: number;
+  /** Minutes played before RoninArc, typed in by you. */
+  priorMinutes?: number;
   developers?: string[];
   publishers?: string[];
 
@@ -62,7 +66,11 @@ export interface SearchResponse {
 
 
 export interface AddGamePayload {
-  igdbId: number;
+  /** You were told you have this title already and want a second entry. */
+  allowDuplicate?: boolean;
+  /** A game the database doesn't have, added by name. */
+  custom?: boolean;
+  igdbId?: number;
   title: string;
   description: string;
   imageURL: string;
@@ -71,6 +79,7 @@ export interface AddGamePayload {
   progressStatus?: Status;
 }
 export interface UpdateGamePayload {
+  priorMinutes?: number;
   title?: string;
   description?: string;
   imageURL?: string;

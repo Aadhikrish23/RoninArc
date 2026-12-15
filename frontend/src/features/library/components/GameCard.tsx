@@ -15,7 +15,6 @@ import {
   VisuallyHidden,
 } from "@chakra-ui/react";
 
-import { FiPlay } from "react-icons/fi";
 import type { Game, Status } from "../types/library";
 import { useNavigate } from "react-router-dom";
 import { PROVIDER_CONFIGS } from "../../providers/constants/providers";
@@ -24,8 +23,7 @@ import { memo, useState } from "react";
 import { PLACEHOLDER_IMAGE } from "../../../shared/utils/placeholderImage";
 import RatingText from "../../../shared/components/RatingText";
 import { coverImage } from "../../../shared/utils/placeholderImage";
-import { getGamePages } from "../utils/launch";
-import { GamePageButtons } from "./GamePageButton";
+import LaunchButton from "./LaunchButton";
 
 interface GameCardProps {
   game: Game;
@@ -72,12 +70,6 @@ function GameCard({
   const coverBg = useColorModeValue("gray.200", "gray.700");
   const navigate = useNavigate();
 
-  const isProviderGame =
-    game.providers && Object.keys(game.providers).length > 0;
-  const isInstalled =
-    isProviderGame &&
-    Object.values(game.providers || {}).some((p) => p.installed === true);
-  const gamePages = getGamePages(game);
 
   const handleCardClick = () => {
     const detailId = game.igdbId ? String(game.igdbId) : game._id;
@@ -246,31 +238,7 @@ function GameCard({
           )}
         </Box>
 
-        {canLaunchGames() && (gamePages.length ? (
-          <GamePageButtons pages={gamePages} />
-        ) : (
-          <Button
-            colorScheme={
-              isRunning
-                ? "green"
-                : isProviderGame && !isInstalled
-                  ? "gray"
-                  : "purple"
-            }
-            leftIcon={<FiPlay />}
-            isDisabled={isRunning || (isProviderGame && !isInstalled)}
-            onClick={(e) => {
-              e.stopPropagation();
-              onLaunch(game);
-            }}
-          >
-            {isRunning
-              ? "Running"
-              : isProviderGame && !isInstalled
-                ? "Not installed"
-                : "Launch"}
-          </Button>
-        ))}
+        {canLaunchGames() && <LaunchButton game={game} isRunning={isRunning} onLaunch={() => onLaunch(game)} />}
         {footer}
       </VStack>
     </Box>

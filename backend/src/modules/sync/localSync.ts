@@ -114,7 +114,11 @@ async function applyRemote(coll: SyncedCollection, wire: any) {
   if (!local && (await Tombstone.exists({ coll: coll.name, docId: remote._id, pushed: false, deletedAt: { $gte: effective } }))) return;
 
   const next: any = { ...remote, updatedAt: effective, _syncedUpdatedAt: effective };
-  for (const f of coll.localOnly ?? []) if (local && local[f] !== undefined) next[f] = local[f];
+  // Fields that belong to this PC (the game's location) are never taken from the cloud.
+  for (const f of coll.localOnly ?? []) {
+    delete next[f];
+    if (local && local[f] !== undefined) next[f] = local[f];
+  }
 
   try {
     await raw.replaceOne({ _id: next._id }, next, { upsert: true });

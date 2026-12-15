@@ -26,6 +26,7 @@ import GameStats from "../components/GameStats";
 import GameScreenshots from "../components/GameScreenshots";
 import { useLibrary } from "../hooks/useLibrary";
 import UserGameStats from "../components/UserGameStats";
+import DuplicateNotice from "../components/DuplicateNotice";
 import { useEffect, useState, useRef, useCallback } from "react";
 import type { Status } from "../types/library";
 import { eventBus } from "../../../shared/events/EventBus";
@@ -258,6 +259,7 @@ export default function GameDetailsPage() {
       </Flex>
       {/* Hero */}
       <GameDetailHero game={game} />
+      {libraryGame && <DuplicateNotice game={libraryGame} />}
       <UserGameStats
     game={libraryGame}
     onReview={handleReviewClick}

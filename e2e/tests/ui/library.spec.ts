@@ -103,11 +103,11 @@ test.describe("Library home page", () => {
     await api.addGame(byName("Celeste"), { progressStatus: "playing" });
     await open(page, "/library");
     await expect(section(page, "Continue playing").getByText("Celeste")).toBeVisible();
-    await expect(page.getByRole("button", { name: /^(Launch|Running|Not installed)$/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^(Launch|Running|Not installed|Set location|Locate game)$/ })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Rescan PC Games" })).toHaveCount(0);
     await open(page, `/library/game/${byName("Celeste").id}`);
     await expect(page.getByRole("heading", { name: "Celeste", level: 1 })).toBeVisible();
-    await expect(page.getByRole("button", { name: /^(Launch|Running|Not installed)$/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^(Launch|Running|Not installed|Set location|Locate game)$/ })).toHaveCount(0);
   });
 
   test.describe("a game you own but don't have on this PC", () => {
@@ -185,7 +185,7 @@ test.describe("Library home page", () => {
       await api.addGame(byName("Celeste"));
       await emulateDesktop(page);
       await open(page, "/library/browse");
-      await expect(page.getByRole("button", { name: "Launch" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Set location" })).toBeVisible();
       await expect(page.getByRole("button", { name: /^Open in/ })).toHaveCount(0);
     });
 
@@ -230,7 +230,7 @@ test.describe("Library home page", () => {
     await api.addGame(byName("Celeste"));
     await emulateDesktop(page);
     await open(page, "/library");
-    await section(page, "Recently added").getByRole("button", { name: "Launch" }).click();
+    await section(page, "Recently added").getByRole("button", { name: "Set location" }).click();
     const dialog = page.getByRole("dialog", { name: "Launch Celeste" });
     await expect(dialog).toContainText("Choose the executable file for this game.");
     await expect(dialog.getByRole("button", { name: "Launch" })).toBeDisabled();
@@ -242,7 +242,7 @@ test.describe("Library home page", () => {
     const g = await api.addGame(byName("Celeste"));
     await emulateDesktop(page, { exePath: "C:\\Games\\Celeste\\Celeste.exe" });
     await open(page, "/library");
-    await section(page, "Recently added").getByRole("button", { name: "Launch" }).click();
+    await section(page, "Recently added").getByRole("button", { name: "Set location" }).click();
     const dialog = page.getByRole("dialog", { name: "Launch Celeste" });
     await dialog.getByRole("button", { name: "Edit" }).click();
     await dialog.getByRole("button", { name: "Launch" }).click();
@@ -255,7 +255,7 @@ test.describe("Library home page", () => {
     await emulateDesktop(page);
     await open(page, "/library");
     await page.getByRole("button", { name: "Rescan PC Games" }).click();
-    await expectToast(page, "Rescan complete", "Steam: Scanned 0, Installed 0, Removed 0. Epic: Scanned 0, Installed 0, Removed 0.");
+    await expectToast(page, "Rescan complete", "No Steam or Epic games installed on this PC.");
   });
 
   test("'View all games' opens the browse page @positive", async ({ authedPage: page, api }) => {
@@ -291,7 +291,7 @@ test.describe("game database search from the library", () => {
     await search.press("Enter");
     await expect(page.getByRole("heading", { name: "Discover games (1)" })).toBeVisible();
 
-    await page.getByRole("button", { name: "Add" }).click();
+    await page.getByRole("button", { name: "Add", exact: true }).click();
     // A toast, not a blocking dialog; the result moves to "In your library" in place.
     await expectToast(page, "Added Hollow Knight to your library");
     await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -308,7 +308,7 @@ test.describe("game database search from the library", () => {
     await search.fill("Hades");
     await search.press("Enter");
     await expect(page.getByRole("heading", { name: /Discover Games/ })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Add" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Add", exact: true })).toHaveCount(0);
     await expect(page.getByText("Hades").first()).toBeVisible();
   });
 
@@ -334,6 +334,6 @@ test.describe("game database search from the library", () => {
     await search.fill("qqqq no such game");
     await search.press("Enter");
     await expect(page.getByText("Search results")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Add" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Add", exact: true })).toHaveCount(0);
   });
 });

@@ -427,6 +427,7 @@ export function createPlayerScene(canvas: HTMLCanvasElement, reducedMotion: bool
 
   return {
     layout(width, height, card) {
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
       reset();
       W = width; H = height;
       renderer.setSize(W, H, false);

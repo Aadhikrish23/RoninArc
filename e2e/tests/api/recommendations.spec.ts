@@ -136,7 +136,7 @@ test.describe("Recommendations API (/recommendations)", () => {
 
     test("the same game imported twice is suggested once @negative", async ({ api }) => {
       await api.addGame(byName("Celeste"), { igdbId: 7101 });
-      await api.addGame(byName("Celeste"), { igdbId: 7102 });
+      await api.addGame(byName("Celeste"), { igdbId: 7102, allowDuplicate: true });
       const { body } = await get(api, { type: "backlog" });
       expect(titles(body.Data.backlog)).toEqual(["Celeste"]);
     });

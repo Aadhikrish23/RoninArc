@@ -31,6 +31,14 @@ interface LaunchModalProps {
 
   onLaunch: () => void;
 
+  /** Pick the game's folder instead of its .exe. */
+  onPickFolder?: () => void;
+
+  /** Programs found in the picked folder, when it isn't clear which one is the game. */
+  choices?: string[];
+
+  onChoose?: (path: string) => void;
+
   onLaunchLauncher?: (uri: string) => void;
 }
 
@@ -41,6 +49,9 @@ export default function LaunchModal({
   onClose,
   onEditPath,
   onLaunch,
+  onPickFolder,
+  choices = [],
+  onChoose,
 }: LaunchModalProps) {
   if (!game) return null;
 
@@ -75,8 +86,7 @@ export default function LaunchModal({
               fontSize="sm"
               color="ink.mute"
             >
-              Choose the executable file for
-              this game.
+              {onPickFolder ? "Pick the game's folder and RoninArc finds the program, or pick the .exe yourself." : "Choose the executable file for this game."}
             </Text>
 
             <HStack>
@@ -93,6 +103,23 @@ export default function LaunchModal({
                 Edit
               </Button>
             </HStack>
+
+            {onPickFolder && (
+              <Button size="sm" variant="outline" alignSelf="flex-start" onClick={onPickFolder}>
+                Pick the game's folder
+              </Button>
+            )}
+
+            {choices.length > 0 && (
+              <VStack align="stretch" spacing={1} role="group" aria-label="Programs found">
+                <Text fontSize="sm">Which one is the game?</Text>
+                {choices.map((path) => (
+                  <Button key={path} size="sm" variant="ghost" justifyContent="flex-start" title={path} onClick={() => onChoose?.(path)}>
+                    <Text noOfLines={1} fontWeight={400}>{path.split(/[\\/]/).slice(-3).join("\\")}</Text>
+                  </Button>
+                ))}
+              </VStack>
+            )}
 
             {launchPath && (
               <Text

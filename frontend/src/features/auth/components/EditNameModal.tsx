@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type RefObject } from "react";
 import { Button, FormControl, FormLabel, Input, Modal, ModalBody, ModalCloseButton, ModalContent, ModalFooter, ModalHeader, ModalOverlay, Text, useToast } from "@chakra-ui/react";
 
 import authApi from "../api/authApi";
@@ -6,7 +6,7 @@ import { useAuth } from "../context/AuthContext";
 import { getErrorMessage } from "../../../shared/utils/error";
 
 /** Change the name RoninArc calls you. Your sign-in email stays the same. */
-export default function EditNameModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
+export default function EditNameModal({ isOpen, onClose, finalFocusRef }: { isOpen: boolean; onClose: () => void; finalFocusRef?: RefObject<HTMLButtonElement | null> }) {
   const { user, updateUser } = useAuth();
   const toast = useToast();
   const [name, setName] = useState(user?.name ?? "");
@@ -31,7 +31,7 @@ export default function EditNameModal({ isOpen, onClose }: { isOpen: boolean; on
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} isCentered>
+    <Modal isOpen={isOpen} onClose={onClose} isCentered finalFocusRef={finalFocusRef}>
       <ModalOverlay />
       <ModalContent borderRadius="xl" mx={4}>
         <ModalHeader>Edit your name</ModalHeader>

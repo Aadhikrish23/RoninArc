@@ -15,7 +15,7 @@ import {
   Text,
   useColorMode,
 } from "@chakra-ui/react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { FiMoon, FiSun } from "react-icons/fi";
 import { useLocation, useNavigate } from "react-router-dom";
 
@@ -53,6 +53,8 @@ function Navbar() {
   const { colorMode, setColorMode } = useColorMode();
   const [editingName, setEditingName] = useState(false);
   const displayName = user?.name || "Player";
+  // The dialog opens from a menu item that is gone when it closes; without this, focus lands on the logo.
+  const accountButton = useRef<HTMLButtonElement>(null);
 
   const section: Section | null = pathname === "/" ? "home"
     : pathname.startsWith("/dashboard") ? "dashboard"
@@ -80,7 +82,7 @@ function Navbar() {
         </Box>
 
         <Menu placement="bottom-end">
-          <MenuButton as={Button} variant="ghost" size="sm" ml="auto" px={2} color="ink" aria-label="Account menu" _hover={{ bg: "hover" }} _active={{ bg: "hover" }}>
+          <MenuButton as={Button} ref={accountButton} variant="ghost" size="sm" ml="auto" px={2} color="ink" aria-label="Account menu" _hover={{ bg: "hover" }} _active={{ bg: "hover" }}>
             <HStack spacing={2}>
               <Avatar size="xs" name={displayName} bg="#d62a26" color="white" />
               <Text fontSize="sm" display={{ base: "none", md: "block" }}>{displayName}</Text>
@@ -110,7 +112,7 @@ function Navbar() {
           </MenuList>
         </Menu>
       </Flex>
-      {editingName && <EditNameModal isOpen onClose={() => setEditingName(false)} />}
+      {editingName && <EditNameModal isOpen onClose={() => setEditingName(false)} finalFocusRef={accountButton} />}
     </Box>
   );
 }

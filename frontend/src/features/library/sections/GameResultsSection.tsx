@@ -18,8 +18,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { PLACEHOLDER_IMAGE } from "../../../shared/utils/placeholderImage";
 import RatingText from "../../../shared/components/RatingText";
-import { getGamePages } from "../utils/launch";
-import { GamePageButtons } from "../components/GamePageButton";
+import LaunchButton from "../components/LaunchButton";
 import { useColorModeValue } from "@chakra-ui/react";
 
 interface Props {
@@ -55,10 +54,6 @@ export default function GameResultsSection({
   };
 
   const renderOwnedGrid = (game: Game) => {
-    const isOwned = game.providers && Object.keys(game.providers).length > 0;
-    const isInstalled = isOwned && Object.values(game.providers || {}).some((p: any) => p.installed === true);
-    const disableLaunch = isOwned && !isInstalled;
-    const gamePages = getGamePages(game);
 
     return (
       <Box
@@ -86,32 +81,13 @@ export default function GameResultsSection({
           <Text color="ink.mute" fontSize="sm" noOfLines={1}>
             {game.tags.join(", ")}
           </Text>
-          {canLaunchGames() && (gamePages.length ? (
-            <GamePageButtons pages={gamePages} mt={3} w="100%" />
-          ) : (
-            <Button
-              mt={3}
-              w="100%"
-              colorScheme={disableLaunch ? "gray" : "purple"}
-              isDisabled={disableLaunch}
-              onClick={(e) => {
-                e.stopPropagation();
-                onLaunchGame(game);
-              }}
-            >
-              {disableLaunch ? "Not installed" : "Launch"}
-            </Button>
-          ))}
+          {canLaunchGames() && <LaunchButton game={game} onLaunch={() => onLaunchGame(game)} mt={3} w="100%" />}
         </Box>
       </Box>
     );
   };
 
   const renderOwnedList = (game: Game) => {
-    const isOwned = game.providers && Object.keys(game.providers).length > 0;
-    const isInstalled = isOwned && Object.values(game.providers || {}).some((p: any) => p.installed === true);
-    const disableLaunch = isOwned && !isInstalled;
-    const gamePages = getGamePages(game);
 
     return (
       <Flex
@@ -152,20 +128,7 @@ export default function GameResultsSection({
             </Text>
           )}
         </Box>
-        {canLaunchGames() && (gamePages.length ? (
-          <GamePageButtons pages={gamePages} />
-        ) : (
-          <Button
-            colorScheme={disableLaunch ? "gray" : "purple"}
-            isDisabled={disableLaunch}
-            onClick={(e) => {
-              e.stopPropagation();
-              onLaunchGame(game);
-            }}
-          >
-            {disableLaunch ? "Not installed" : "Launch"}
-          </Button>
-        ))}
+        {canLaunchGames() && <LaunchButton game={game} onLaunch={() => onLaunchGame(game)} />}
       </Flex>
     );
   };

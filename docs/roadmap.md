@@ -1,6 +1,6 @@
 # RoninArc roadmap
 
-Current release: **2.0.8**, on [GitHub releases](https://github.com/Aadhikrish23/RoninArc/releases).
+Current release: **2.1.0**, on [GitHub releases](https://github.com/Aadhikrish23/RoninArc/releases).
 
 ## Done
 
@@ -91,6 +91,16 @@ Current release: **2.0.8**, on [GitHub releases](https://github.com/Aadhikrish23
 - **The AI fallback chain had been dead since 2026-11-18**, when NVIDIA retired both fallback models. The client now logs every model failure in production too, drops a retired model (HTTP 404/410) until restart, and still reports a clear error if none are left.
 - "Read me my notes" is always a library lookup, whichever step the model plans.
 - **`backend/scripts/ai-model-eval.cjs`** replays a real prompt from an app log with 24 varied messages and scores each model, so model changes are judged before they ship (the test suite uses a stand-in model and cannot).
+
+### Done in 2.1.0 (2026-12-15)
+- **Time played from before RoninArc:** Steam's and Epic's own hours are imported on sync (Epic's source is undocumented, so it is best-effort), and a game page has "Add hours played before" for anything else. Totals never count a session twice.
+- **Pick a game's folder** instead of its .exe: the program is found, or the likeliest are offered to choose from.
+- **Games the database doesn't have** can be added by name ("Add it yourself" in search), with a standard cover.
+- **Same title twice:** adding one asks first; two entries already there can be merged from the game page.
+- **Safer launching:** installers, uninstallers, Windows tools and RoninArc's own files are refused as a game, when picked and when launched; unfamiliar programs are confirmed once; a location arriving through cloud sync is ignored.
+- **The window scales to the screen** (resizable again): the app is laid out for 1280x720 and zoomed to fit, so small laptops show nothing cut off and large monitors show the same layout bigger.
+- The launch button says what it does: Launch, Set location, or Locate game; a location you chose beats "Open in Steam/Epic".
+- Rescan reports in one short line; collections are compact tiles; focus returns to the account button after Edit name instead of lighting up the logo.
 
 ### Done in 2.0.8 (2026-12-12)
 - Log in and sign up forms on frosted glass; no red underline on their links.

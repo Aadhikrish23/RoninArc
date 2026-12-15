@@ -17,6 +17,10 @@ const getGameById = async (id: string): Promise<Game> => {
   return gameData.data.Data;
 };
 
+const mergeGame = async (keepId: string, otherId: string): Promise<void> => {
+  await api.post(`/game/${keepId}/merge`, { otherId });
+};
+
 const addGame = async (payload: AddGamePayload): Promise<Game> => {
   const gamedata = await api.post<{ Status: string; Data: Game }>(
     "/game/add",
@@ -65,6 +69,7 @@ export default {
   getUserLibrary,
   getGameById,
   addGame,
+  mergeGame,
   updateGame,
   deleteGame,
   searchGames,

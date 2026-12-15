@@ -105,7 +105,10 @@ function fieldsFor(game: any, details: GameDetails) {
   return set;
 }
 
-async function enrich(games: any[]) {
+async function enrich(all: any[]) {
+  // Games you added yourself are yours as typed: matching could turn them into some other game.
+  const games = all.filter((g) => !g.custom);
+  if (!games.length) return;
   const matched = await matchGames(games);
   const details = new Map((await igdbService.detailsFor([...matched.values()])).map((d) => [d.id, d]));
   const writes = games.map((game) => {

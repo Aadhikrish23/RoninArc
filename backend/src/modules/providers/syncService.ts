@@ -14,6 +14,8 @@ export interface SyncGameInput {
   developer?: string;
   tags?: string[];
   installed?: boolean;
+  /** Steam only: the minutes its own counter shows. 0 when the profile hides it. */
+  playtimeMinutes?: number;
   installPath?: string;
   manifestId?: string;
   executable?: string;
@@ -160,7 +162,17 @@ export async function syncProviderGames({
     const appName = game.appName || existingProvider?.appName;
     const productSlug = game.productSlug || existingProvider?.productSlug;
 
+    // Steam's counter only grows. Remember when it last moved, so later sessions can be added to it.
+    const storedMinutes = existingProvider?.playtimeMinutes ?? 0;
+    const moved = (game.playtimeMinutes ?? 0) > storedMinutes;
+    const playtime = moved
+      ? { playtimeMinutes: game.playtimeMinutes, playtimeSyncedAt: new Date() }
+      : storedMinutes
+        ? { playtimeMinutes: storedMinutes, playtimeSyncedAt: existingProvider?.playtimeSyncedAt }
+        : {};
+
     const providerOwnershipInfo = {
+      ...playtime,
       ...(namespace ? { namespace } : {}),
       ...(appName ? { appName } : {}),
       ...(productSlug ? { productSlug } : {}),
@@ -308,7 +320,8 @@ export async function syncProviderGames({
           (game.progressStatus === "none" ||
             game.progressStatus === "plan") &&
           !reviewExists &&
-          !game.exePath
+          !game.exePath &&
+          !game.priorMinutes
         ) {
           await gameLibrarymodel.deleteOne({ _id: game._id });
           console.log(
@@ -361,7 +374,7 @@ export async function syncProviderGames({
 /**
  * Epic Games specific synchronization wrapper.
  */
-export async function syncEpicGames(userId: string, localGames: any[] = []) {
+export async function syncEpicGames(userId: string, localGames: any[] = [], playtime = new Map<string, number>()) {
     console.log("========== ENTERED syncEpicGames ==========");
   const epicGames = await EpicOwnership.find({ userId, owned: true });
   console.log("Epic games found:", epicGames.length);
@@ -385,6 +398,7 @@ export async function syncEpicGames(userId: string, localGames: any[] = []) {
       manifestId: local?.epicId || undefined,
       executable: local?.executable || undefined,
       launcher: "epic",
+      playtimeMinutes: playtime.get(g.appName ?? ""),
       namespace: g.namespace || undefined,
       appName: g.appName || undefined,
       productSlug: g.productSlug || undefined,

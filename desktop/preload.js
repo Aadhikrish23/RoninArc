@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
   selectExePath: async () => {
     return await ipcRenderer.invoke("select-exe-path");
   },
+  selectGameFolder: (title) => ipcRenderer.invoke("select-game-folder", title),
   launchGame: async (gameId, exePath) => {
     return await ipcRenderer.invoke("launch-game", gameId, exePath);
   },

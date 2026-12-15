@@ -202,7 +202,7 @@ test.describe("AI chat API (/ai/chat)", () => {
     test("'create a collection called X and add all the X games' fills it with that series @positive", async ({ api }) => {
       const base = byName("Hades");
       const titles = ["God of War", "God of War II", "God of War III", "God of War Ragnarök"];
-      for (const [i, title] of titles.entries()) await api.addGame(base, { title, igdbId: 990000 + i });
+      for (const [i, title] of titles.entries()) await api.addGame(base, { title, igdbId: 990000 + i, allowDuplicate: true });
       await api.addGame(byName("Celeste"));
       const { status, body } = await chat(
         api,
@@ -224,7 +224,7 @@ test.describe("AI chat API (/ai/chat)", () => {
       const base = byName("Hades");
       const titles = ["God of War", "God of War", "God of War II", "God of War III", "God of War Ragnarök"];
       const ids: string[] = [];
-      for (const [i, title] of titles.entries()) ids.push((await api.addGame(base, { title, igdbId: 990100 + i }))._id);
+      for (const [i, title] of titles.entries()) ids.push((await api.addGame(base, { title, igdbId: 990100 + i, allowDuplicate: true }))._id);
       await api.addGame(byName("Celeste"));
       await api.post("/collection", { name: "God of War" });
       const { status, body } = await chat(api, "put all my god of war games in the god of war collection");

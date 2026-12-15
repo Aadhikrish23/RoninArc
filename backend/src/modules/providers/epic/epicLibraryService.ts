@@ -1,6 +1,7 @@
 import epicApiService from "./epicApiService";
 import EpicOwnership from "./models/EpicOwnership";
 import epicAuthService from "./epicAuthService";
+import User from "../../auth/models/User";
 
 const METADATA_REQUESTS_AT_ONCE = 6;
 
@@ -154,6 +155,20 @@ const syncMetadata = async (userId: string) => {
     updated,
   };
 };
+/** Minutes played by appName. Empty when Epic won't say: time played is a bonus, never a reason to fail a sync. */
+const getPlaytimeMinutes = async (userId: string): Promise<Map<string, number>> => {
+  try {
+    const accessToken = await epicAuthService.getValidAccessToken(userId);
+    const accountId = (await User.findById(userId))?.providers?.epic?.epicAccountId;
+    if (!accountId) return new Map();
+    const rows = await epicApiService.getPlaytime(accessToken, accountId);
+    return new Map(rows.filter((r) => r.totalTime > 0).map((r) => [r.artifactId, Math.round(r.totalTime / 60)]));
+  } catch (error) {
+    console.log("[EpicLibraryService] Playtime not available:", error instanceof Error ? error.message : "unknown error");
+    return new Map();
+  }
+};
+
 const debugLibrary = async (userId: string) => {
   const accessToken = await epicAuthService.getValidAccessToken(userId);
 
@@ -167,5 +182,6 @@ const debugLibrary = async (userId: string) => {
 export default {
   syncLibrary,
   syncMetadata,
+  getPlaytimeMinutes,
   debugLibrary,
 };

@@ -98,7 +98,8 @@ export interface GamePage {
  */
 export function getGamePages(game: Game): GamePage[] {
   const providers = Object.entries(game.providers || {});
-  if (providers.some(([, data]) => data.installed === true)) return [];
+  // A location you chose yourself wins over the store: that is how you start it.
+  if (game.exePath || providers.some(([, data]) => data.installed === true)) return [];
 
   return providers.flatMap(([key, data]) =>
     LAUNCHERS_WITH_GAME_PAGES.includes(key) && data.providerGameId

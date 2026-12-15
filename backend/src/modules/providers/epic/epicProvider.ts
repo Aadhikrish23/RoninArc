@@ -33,7 +33,7 @@ class EpicProvider implements GameProvider {
 
     const libraryResult = await epicLibraryService.syncLibrary(userId);
     const metadataResult = await epicLibraryService.syncMetadata(userId);
-    await syncService.syncEpicGames(userId, localGames);
+    await syncService.syncEpicGames(userId, localGames, await epicLibraryService.getPlaytimeMinutes(userId));
 
     await User.findByIdAndUpdate(userId, {
       $set: {
@@ -57,7 +57,7 @@ class EpicProvider implements GameProvider {
     const { localGames = [] } = body;
     const libraryResult = await epicLibraryService.syncLibrary(userId);
     const metadataResult = await epicLibraryService.syncMetadata(userId);
-    await syncService.syncEpicGames(userId, localGames);
+    await syncService.syncEpicGames(userId, localGames, await epicLibraryService.getPlaytimeMinutes(userId));
 
     await User.findByIdAndUpdate(userId, {
       $set: {

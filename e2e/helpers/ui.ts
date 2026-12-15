@@ -25,7 +25,7 @@ export async function fillLogin(page: Page, email: string, password: string, rem
 
 /** A library card: scoped by the card's visible title. */
 export const card = (page: Page, title: string) =>
-  page.locator("div").filter({ has: page.getByRole("paragraph").filter({ hasText: new RegExp(`^${title}$`) }) }).filter({ has: page.getByRole("button", { name: "Launch" }) }).last();
+  page.locator("div").filter({ has: page.getByRole("paragraph").filter({ hasText: new RegExp(`^${title}$`) }) }).filter({ has: page.getByRole("button", { name: /^(Launch|Set location|Locate game)$/ }) }).last();
 
 /** The top navigation bar (a modal header is also a "banner", so scope by content). */
 export const navbar = (page: Page) =>
