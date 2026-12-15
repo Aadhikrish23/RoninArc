@@ -25,6 +25,7 @@ import { useState } from "react";
 import RatingText from "../../../shared/components/RatingText";
 import { getGamePages } from "../utils/launch";
 import LaunchButton from "./LaunchButton";
+import PastPlay from "./PastPlay";
 import PriorHours from "./PriorHours";
 import CreateCollectionModal from "../../collections/components/CreateCollectionModal";
 import { useCollection } from "../../collections/context/CollectionContext";
@@ -266,6 +267,7 @@ export default function UserGameStats({
           </Box>
         )}
           <PriorHours key={game._id} game={game} />
+          <PastPlay key={`past-${game._id}`} game={game} />
         </Box>
 
         {/* COLLECTIONS */}

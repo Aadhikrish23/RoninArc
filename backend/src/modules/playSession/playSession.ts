@@ -8,6 +8,9 @@ import {
   getRecentSessions,
   getPlaytimeStats,
   getGamePlaytime,
+  addPastPlay,
+  getPastPlay,
+  deletePastPlay,
 } from "./playSessionController";
 
 const router = express.Router();
@@ -23,6 +26,11 @@ router.get("/recent", getRecentSessions);
 router.get("/stats", getPlaytimeStats);
 
 router.get("/game/:gameId", getGamePlaytime);
+
+// Time played before RoninArc, dated by hand
+router.post("/past/:gameId", addPastPlay);
+router.get("/past/:gameId", getPastPlay);
+router.delete("/past/:gameId/:sessionId", deletePastPlay);
 
 export default router;
 

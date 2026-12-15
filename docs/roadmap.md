@@ -1,6 +1,6 @@
 # RoninArc roadmap
 
-Current release: **2.2.0**, on [GitHub releases](https://github.com/Aadhikrish23/RoninArc/releases).
+Current release: **2.3.0**, on [GitHub releases](https://github.com/Aadhikrish23/RoninArc/releases).
 
 ## Done
 
@@ -91,6 +91,13 @@ Current release: **2.2.0**, on [GitHub releases](https://github.com/Aadhikrish23
 - **The AI fallback chain had been dead since 2026-11-18**, when NVIDIA retired both fallback models. The client now logs every model failure in production too, drops a retired model (HTTP 404/410) until restart, and still reports a clear error if none are left.
 - "Read me my notes" is always a library lookup, whichever step the model plans.
 - **`backend/scripts/ai-model-eval.cjs`** replays a real prompt from an app log with 24 varied messages and scores each model, so model changes are judged before they ship (the test suite uses a stand-in model and cannot).
+
+### Done in 2.3.0 (2026-12-15)
+- **Dated earlier play:** on a game's page, "When did you play it?" puts hours played before RoninArc on a day, month or year (several entries per game, removable). They show in the Dashboard's Week, Month and Year views; month and year entries sit under "Sometime this month/year" and never count as last played.
+- **Before RoninArc:** the Dashboard Playtime card lists each game's undated hours (a store's counter, or hours typed in without a date).
+- **Going back in time:** Previous and the date box reach any earlier week, month or year (to 1990); an empty period says "Nothing played". Jumping to a date narrows to that day only if something was played on it.
+- **Fixed:** a game added on both the phone and the PC lost its .exe path on the PC after syncing, so it could not be launched. The PC now keeps its own path.
+- Plan written for moving the database from MongoDB to PostgreSQL (`docs/postgres-migration-plan.md`); not started.
 
 ### Done in 2.2.0 (2026-12-15)
 - **Dashboard playtime:** Week, Month and Year views (the month is a calendar, the year has a bar per month) and a "Go to date" box to look up any day, month or year.

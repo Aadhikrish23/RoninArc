@@ -72,6 +72,7 @@ const endSession = async (userId: Types.ObjectId, gameId: string, lastSeen?: Dat
 const getRecentSessions = async (userId: Types.ObjectId, limit = 10) => {
   return PlaySession.find({
     userId,
+    manual: { $ne: true },
   })
     .populate({ path: "gameId", match: { userId } })
     .sort({
@@ -91,7 +92,7 @@ const getUserPlaytimeStats = async (userId: Types.ObjectId) => {
   );
 
   const completedSessions = sessions.filter(
-    (session) => session.endedAt !== null,
+    (session) => session.endedAt !== null && !session.manual,
   );
   const totalSessions = completedSessions.length;
 
@@ -163,7 +164,42 @@ const getGamePlaytime = async (userId: Types.ObjectId, gameId: string) => {
   };
 };
 
+/** "2023-12-25", "2023-12" or "2023": how exactly the user remembers when. */
+export function parseWhen(when: unknown, now = new Date()): { startedAt: Date; precision: "day" | "month" | "year" } | null {
+  if (typeof when !== "string") return null;
+  const m = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/.exec(when.trim());
+  if (!m) return null;
+  const year = Number(m[1]);
+  const month = m[2] ? Number(m[2]) : undefined;
+  const day = m[3] ? Number(m[3]) : undefined;
+  if (year < 1990 || year > now.getFullYear()) return null;
+  if (month !== undefined && (month < 1 || month > 12)) return null;
+  if (year === now.getFullYear() && month !== undefined && month > now.getMonth() + 1) return null;
+  if (day !== undefined) {
+    const at = new Date(year, month! - 1, day, 12, 0, 0);
+    if (at.getMonth() !== month! - 1) return null; // 31 February
+    if (at.getTime() > now.getTime()) return null;
+    return { startedAt: at, precision: "day" };
+  }
+  // A month is placed mid-month and a year mid-year; the precision says not to trust the day.
+  if (month !== undefined) return { startedAt: new Date(year, month - 1, 15, 12, 0, 0), precision: "month" };
+  return { startedAt: new Date(year, 6, 1, 12, 0, 0), precision: "year" };
+}
+
+/** Time played before RoninArc, put on the day, month or year the user remembers. */
+const addPastPlay = async (userId: Types.ObjectId, gameId: string, minutes: number, when: { startedAt: Date; precision: "day" | "month" | "year" }) =>
+  PlaySession.create({ userId, gameId, startedAt: when.startedAt, endedAt: when.startedAt, durationMinutes: minutes, manual: true, precision: when.precision });
+
+const listPastPlay = async (userId: Types.ObjectId, gameId: string) =>
+  PlaySession.find({ userId, gameId, manual: true }).sort({ startedAt: -1 });
+
+const deletePastPlay = async (userId: Types.ObjectId, gameId: string, sessionId: string) =>
+  PlaySession.findOneAndDelete({ _id: sessionId, userId, gameId, manual: true });
+
 export default {
+  addPastPlay,
+  listPastPlay,
+  deletePastPlay,
   startSession,
 
   endSession,

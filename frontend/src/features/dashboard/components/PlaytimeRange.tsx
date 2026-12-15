@@ -7,6 +7,7 @@ type Played = { game: DashboardGameSummary; minutes: number };
 type View = "week" | "month" | "year";
 
 const DAY = 86_400_000;
+const EARLIEST = "1990-01-01";
 // Dates are plain YYYY-MM-DD strings, handled in UTC so a clock change can never skip or repeat a day.
 const parse = (date: string) => new Date(`${date}T00:00:00Z`);
 const iso = (d: Date) => d.toISOString().slice(0, 10);
@@ -41,7 +42,8 @@ export default function PlaytimeRange({
   const emptyCell = useColorModeValue("gray.50", "whiteAlpha.50");
 
   const today = playtime.daily[playtime.daily.length - 1].date;
-  const earliest = playtime.history[0]?.date ?? today;
+  // Earlier play can be typed in for any past year, so history is not the limit.
+  const earliest = EARLIEST;
   const byDate = useMemo(() => new Map(playtime.history.map((d) => [d.date, d.games])), [playtime.history]);
 
   const [view, setView] = useState<View>("week");
@@ -51,7 +53,7 @@ export default function PlaytimeRange({
   const start = view === "week" ? addDays(anchor, -6) : view === "month" ? firstOfMonth(anchor) : firstOfYear(anchor);
   const end = view === "week" ? anchor : view === "month" ? lastOfMonth(anchor) : `${parse(anchor).getUTCFullYear()}-12-31`;
   const isLatest = end >= today;
-  const hasEarlier = earliest < start;
+  const hasEarlier = start > earliest;
 
   const dayGames = (date: string): Played[] => byDate.get(date) ?? [];
   const dayMinutes = (date: string) => total(dayGames(date));
@@ -64,7 +66,12 @@ export default function PlaytimeRange({
       periodGames.set(game._id, { game, minutes: (periodGames.get(game._id)?.minutes ?? 0) + minutes });
     }
   }
-  const periodTotal = total([...periodGames.values()]);
+  // Time the user dated only to a month or year: counts for that period, sits on no day.
+  const looseIn = playtime.loose.filter((l) =>
+    view === "month" ? l.period === start.slice(0, 7) : view === "year" ? l.period.startsWith(start.slice(0, 4)) : false,
+  );
+  const looseMinutes = looseIn.reduce((sum, l) => sum + total(l.games), 0);
+  const periodTotal = total([...periodGames.values()]) + looseMinutes;
 
   const pick = (date: string | null) => setPicked(date === picked ? null : date);
   const step = (direction: 1 | -1) => {
@@ -80,7 +87,8 @@ export default function PlaytimeRange({
   const jump = (date: string) => {
     if (!date) return;
     setAnchor(date > today ? today : date);
-    setPicked(view === "year" ? null : date);
+    // Only narrow to the day when something was played on it; otherwise show the whole period.
+    setPicked(view === "year" || dayMinutes(date) === 0 ? null : date);
   };
 
   const label =
@@ -103,7 +111,9 @@ export default function PlaytimeRange({
   const monthLead = view === "month" ? (parse(start).getUTCDay() + 6) % 7 : 0; // Monday first
   const months = Array.from({ length: 12 }, (_, i) => {
     const date = `${parse(start).getUTCFullYear()}-${String(i + 1).padStart(2, "0")}-01`;
-    const minutes = playedDays.filter((d) => d.date.startsWith(date.slice(0, 7))).reduce((sum, d) => sum + total(d.games), 0);
+    const minutes =
+      playedDays.filter((d) => d.date.startsWith(date.slice(0, 7))).reduce((sum, d) => sum + total(d.games), 0) +
+      total(playtime.loose.filter((l) => l.period === date.slice(0, 7)).flatMap((l) => l.games));
     return { date, minutes };
   });
   const maxDay = Math.max(...(view === "week" ? weekDays : monthDays).map(dayMinutes), 1);
@@ -251,10 +261,35 @@ export default function PlaytimeRange({
         </HStack>
       )}
 
-      <Text fontSize="sm" fontWeight="semibold" color={mutedText} mb={2}>
-        {picked ? `${dayName(picked)} · ${formatMinutes(dayMinutes(picked))}` : "Most played"}
-      </Text>
-      {shown.length === 0 ? (
+      {!picked && looseIn.length > 0 && (
+        <Box mb={3} aria-label="Dated only to the month or year">
+          {looseIn.map((l) => (
+            <Box key={l.period} mb={2}>
+              <Text fontSize="sm" fontWeight="semibold" color={mutedText} mb={1}>
+                {l.precision === "month"
+                  ? view === "month"
+                    ? "Sometime this month"
+                    : `Sometime in ${format(`${l.period}-01`, { month: "long" })}`
+                  : "Sometime this year"}{" "}
+                · {formatMinutes(total(l.games))}
+              </Text>
+              <VStack as="ul" align="stretch" spacing={1} listStyleType="none">
+                {l.games.map(({ game, minutes }) => (
+                  <Box as="li" key={game._id}>
+                    {renderRow(game, minutes)}
+                  </Box>
+                ))}
+              </VStack>
+            </Box>
+          ))}
+        </Box>
+      )}
+      {(shown.length > 0 || looseIn.length === 0 || picked) && (
+        <Text fontSize="sm" fontWeight="semibold" color={mutedText} mb={2}>
+          {picked ? `${dayName(picked)} · ${formatMinutes(dayMinutes(picked))}` : "Most played"}
+        </Text>
+      )}
+      {shown.length === 0 && looseIn.length > 0 && !picked ? null : shown.length === 0 ? (
         <Text fontSize="sm" color={mutedText}>
           Nothing played.
         </Text>

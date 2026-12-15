@@ -41,7 +41,9 @@ test.describe("Dashboard playtime by week and day", () => {
 
     await panel.getByRole("button", { name: "Previous week" }).click();
     await expect(played.getByRole("listitem")).toHaveText([/Celeste.*45m/]);
-    await expect(panel.getByRole("button", { name: "Previous week" })).toBeDisabled();
+    // Nothing stops you going further back: an empty week just says so.
+    await panel.getByRole("button", { name: "Previous week" }).click();
+    await expect(panel.getByText("Nothing played.")).toBeVisible();
   });
 });
 
@@ -81,6 +83,52 @@ test.describe("Dashboard playtime by month and year", () => {
     await expect(panel.getByText("2023 · 1h 30m")).toBeVisible();
     await panel.getByRole("button", { name: /December 2023: 1h 30m/ }).click();
     await expect(panel.getByText("December 2023 · 1h 30m")).toBeVisible();
+  });
+});
+
+test.describe("Earlier play, dated by hand", () => {
+  test("a month and a year entry show in their period, and undated hours sit under Before RoninArc @positive", async ({ authedPage: page, api }) => {
+    const hades = await api.addGame(byName("Hades"));
+    const celeste = await api.addGame(byName("Celeste"));
+    expect((await api.post(`/play-session/past/${hades._id}`, { minutes: 1800, when: "2023-12" })).status()).toBe(201);
+    expect((await api.post(`/play-session/past/${hades._id}`, { minutes: 600, when: "2021" })).status()).toBe(201);
+    expect((await api.patch(`/game/${celeste._id}`, { priorMinutes: 2400 })).status()).toBe(200);
+
+    await open(page, "/dashboard");
+    const panel = page.getByRole("region", { name: "Playtime" });
+
+    // Undated hours are listed on their own.
+    const before = panel.getByRole("list", { name: "Played before RoninArc" });
+    await expect(panel.getByText(/Before RoninArc · 40h/)).toBeVisible();
+    await expect(before.getByRole("listitem")).toHaveText([/Celeste.*40h/]);
+
+    // A month entry is in its month, in a "sometime" list.
+    await panel.getByRole("button", { name: "Month", exact: true }).click();
+    await panel.getByLabel("Go to date").fill("2023-12-01");
+    await expect(panel.getByText("December 2023 · 30h")).toBeVisible();
+    await expect(panel.getByText(/Sometime this month · 30h/)).toBeVisible();
+
+    // The year view counts it, and a year entry is "sometime this year".
+    await panel.getByRole("button", { name: "Year", exact: true }).click();
+    await expect(panel.getByText("2023 · 30h")).toBeVisible();
+    await panel.getByLabel("Go to date").fill("2021-06-01");
+    await expect(panel.getByText("2021 · 10h")).toBeVisible();
+    await expect(panel.getByText(/Sometime this year · 10h/)).toBeVisible();
+  });
+
+  test("a game page puts hours on a month, and removing it takes them off @positive", async ({ authedPage: page, api }) => {
+    const hades = await api.addGame(byName("Hades"));
+    await open(page, `/library/game/${byName("Hades").igdbId ?? hades._id}`);
+    await page.getByRole("button", { name: "When did you play it?" }).click();
+    const form = page.getByRole("group", { name: "When did you play it?" });
+    await form.getByLabel("Hours played").fill("38");
+    await form.getByLabel("How exact").selectOption("month");
+    await form.getByLabel("Month").fill("2023-12");
+    await form.getByRole("button", { name: "Add" }).click();
+    const list = form.getByRole("list", { name: "Dated earlier play" });
+    await expect(list.getByRole("listitem")).toHaveText([/December 2023.*38 h/]);
+    await list.getByRole("button", { name: /Remove/ }).click();
+    await expect(list).toHaveCount(0);
   });
 });
 

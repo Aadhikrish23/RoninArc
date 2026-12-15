@@ -127,6 +127,20 @@ test.describe("Sync with RoninArc Cloud", () => {
     expect((await json(await phone.get(`/notes/${onPhone._id}`))).Data.map((n: any) => n.content)).toEqual(["from the pc"]);
   });
 
+  test("a game added on both keeps this PC's .exe path after the merge @negative", async ({ api, user, request }) => {
+    await link(api, user);
+    const phone = await cloudSignIn(request, user.email);
+    await phone.addGame(byName("Hades"));
+    const onPc = await api.addGame(byName("Hades"));
+    expect((await api.patch(`/game/${onPc._id}`, { exePath: "C:\\Games\\Hades\\Hades.exe" })).status()).toBe(200);
+    await syncNow(api);
+    await syncNow(api);
+    const local = await gameByTitle(api, "Hades");
+    expect(local.exePath).toBe("C:\\Games\\Hades\\Hades.exe");
+    expect(((await json(await api.get("/game"))).Data as any[]).filter((g) => g.title === "Hades")).toHaveLength(1);
+    expect((await gameByTitle(phone, "Hades")).exePath ?? "").toBe("");
+  });
+
   test("the same game is recognised by either id, and the merged copy keeps both @positive", () => {
     const games = { naturalKeys: ["igdbId", "rawgId"] };
     expect(naturalFilters(games, { igdbId: 5, rawgId: 6 })).toEqual([{ igdbId: 5 }, { rawgId: 6 }]);

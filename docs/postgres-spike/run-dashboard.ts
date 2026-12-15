@@ -1,0 +1,12 @@
+import fs from "node:fs";
+import { prisma } from "./db.ts";
+import svc from "./dashboardOverviewService.ts";
+const fx = JSON.parse(fs.readFileSync(new URL("./fixture.json", import.meta.url), "utf8"));
+const D = (v: any) => (v ? new Date(v) : null);
+await prisma.game.createMany({ data: fx.games.map((g: any) => ({ id: g._id, userId: g.userId, title: g.title, igdbId: g.igdbId, progressStatus: g.progressStatus, priorMinutes: g.priorMinutes, providers: g.providers, artwork: g.artwork, lastPlayedAt: D(g.lastPlayedAt), createdAt: D(g.createdAt)!, updatedAt: D(g.updatedAt)! })) });
+await prisma.playSession.createMany({ data: fx.sessions.map((s: any) => ({ id: s._id, userId: s.userId, gameId: s.gameId, startedAt: D(s.startedAt)!, endedAt: D(s.endedAt), durationMinutes: s.durationMinutes, manual: !!s.manual, precision: s.precision ?? "day" })) });
+await prisma.activity.createMany({ data: fx.activities.map((a: any) => ({ id: a._id, userId: a.userId, gameId: a.gameId, type: a.type, message: a.message, createdAt: D(a.createdAt)!, updatedAt: D(a.updatedAt)! })) });
+const out = await svc.getOverview(fx.USER, new Date(fx.NOW));
+fs.writeFileSync(new URL("./ref-pg.json", import.meta.url), JSON.stringify(out, null, 1));
+console.log("postgres result written;", out.playtime.history.length, "history days");
+await prisma.$disconnect();

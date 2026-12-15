@@ -12,6 +12,12 @@ import { tombstonePlugin } from "../sync/tombstonePlugin";
 
     durationMinutes: number;
 
+    /** Time played before RoninArc that the user dated by hand, not a launch RoninArc recorded. */
+    manual?: boolean;
+
+    /** How exact `startedAt` is: a manual entry may only know the month or the year. */
+    precision?: "day" | "month" | "year";
+
     createdAt: Date;
 
     updatedAt: Date;
@@ -46,6 +52,17 @@ import { tombstonePlugin } from "../sync/tombstonePlugin";
         type: Number,
         default: 0,
         min: 0,
+        },
+
+        manual: {
+        type: Boolean,
+        default: false,
+        },
+
+        precision: {
+        type: String,
+        enum: ["day", "month", "year"],
+        default: "day",
         },
     },
     {

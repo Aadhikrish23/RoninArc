@@ -1,4 +1,5 @@
 import {
+  appError,
   bearerAuth,
   dateTime,
   failed,
@@ -109,6 +110,8 @@ export const engagementSchemas: Record<string, Schema> = {
       startedAt: dateTime,
       endedAt: nullable(dateTime),
       durationMinutes: { type: "integer", description: "Whole minutes, set when the session ends." },
+      manual: { type: "boolean", description: "Time played before RoninArc that the user dated by hand." },
+      precision: { type: "string", enum: ["day", "month", "year"], description: "How exact `startedAt` is. A month or year entry is placed mid-period." },
       createdAt: dateTime,
       updatedAt: dateTime,
     },
@@ -429,6 +432,47 @@ export const engagementPaths = {
         200: ok("Aggregate playtime.", ref("PlaytimeStats")),
         401: responses.unauthorized,
         500: failed("Lookup failed.", "Failed to fetch playtime stats"),
+      },
+    },
+  },
+  "/play-session/past/{gameId}": {
+    post: {
+      tags: ["Play sessions"],
+      summary: "Add time played before RoninArc, on a date",
+      description: "`when` is a past day (2023-12-25), month (2023-12) or year (2023), whichever the user remembers. It counts toward the game's hours without being added twice on top of a store's count.",
+      security: bearerAuth,
+      parameters: [libraryGameId()],
+      requestBody: jsonBody({ type: "object", required: ["minutes", "when"], properties: { minutes: { type: "integer", minimum: 1, maximum: 6000000 }, when: { type: "string", example: "2023-12" } } }, { minutes: 1800, when: "2023-12" }),
+      responses: {
+        201: ok("The entry.", ref("PlaySession")),
+        400: appError("Bad game id, minutes or date.", "Invalid game id", "minutes must be a whole number from 1 to 6000000", "when must be a past day (2023-12-25), month (2023-12) or year (2023)"),
+        401: responses.unauthorized,
+        404: appError("Not in the caller's library.", "Game not found in your library"),
+      },
+    },
+    get: {
+      tags: ["Play sessions"],
+      summary: "The dated earlier play entered for a game",
+      security: bearerAuth,
+      parameters: [libraryGameId()],
+      responses: {
+        200: ok("Newest first.", { type: "array", items: ref("PlaySession") }),
+        400: appError("Malformed game id.", "Invalid game id"),
+        401: responses.unauthorized,
+      },
+    },
+  },
+  "/play-session/past/{gameId}/{sessionId}": {
+    delete: {
+      tags: ["Play sessions"],
+      summary: "Remove one dated earlier play entry",
+      security: bearerAuth,
+      parameters: [libraryGameId(), pathParam("sessionId", "The entry's id.", objectId)],
+      responses: {
+        200: { description: "Removed.", content: { "application/json": { schema: { type: "object", properties: { Status: { type: "string" } } } } } },
+        400: appError("Malformed id.", "Invalid id"),
+        401: responses.unauthorized,
+        404: appError("No such entry for this game.", "That entry wasn't found"),
       },
     },
   },

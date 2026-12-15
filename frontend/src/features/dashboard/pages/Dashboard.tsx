@@ -31,6 +31,7 @@ import type { DashboardGameSummary, DashboardOverview } from "../types/dashboard
 import { eventBus } from "../../../shared/events/EventBus";
 import { canLaunchGames } from "../../../shared/utils/runtime";
 import { PLACEHOLDER_IMAGE, coverImage } from "../../../shared/utils/placeholderImage";
+import BeforeRoninArc from "../components/BeforeRoninArc";
 import PlaytimeRange from "../components/PlaytimeRange";
 
 const detailsPath = (g: DashboardGameSummary) => `/library/game/${g.igdbId ? String(g.igdbId) : g._id}`;
@@ -107,6 +108,18 @@ function DashboardPage() {
 
   const [data, setData] = useState<DashboardOverview | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const renderPlayed = (game: DashboardGameSummary, minutes: number) => (
+    <HStack spacing={3} p={1.5} borderRadius="md" cursor="pointer" _hover={{ bg: rowHover }} onClick={() => navigate(detailsPath(game))} tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter") navigate(detailsPath(game)); }} _focusVisible={{ outline: "2px solid", outlineColor: "purple.400", outlineOffset: "2px" }}>
+      <Cover game={game} w="32px" h="40px" />
+      <Text flex="1" fontSize="sm" noOfLines={1}>
+        {game.title}
+      </Text>
+      <Text fontSize="sm" fontWeight="semibold">
+        {formatMinutes(minutes)}
+      </Text>
+    </HStack>
+  );
 
   const loadData = useCallback(async () => {
     try {
@@ -237,21 +250,10 @@ function DashboardPage() {
                       : "Playtime is tracked when you launch games from the RoninArc desktop app."}
                   </Text>
                 ) : (
-                  <PlaytimeRange
-                    playtime={data.playtime}
-                    formatMinutes={formatMinutes}
-                    renderRow={(game, minutes) => (
-                      <HStack spacing={3} p={1.5} borderRadius="md" cursor="pointer" _hover={{ bg: rowHover }} onClick={() => navigate(detailsPath(game))} tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter") navigate(detailsPath(game)); }} _focusVisible={{ outline: "2px solid", outlineColor: "purple.400", outlineOffset: "2px" }}>
-                        <Cover game={game} w="32px" h="40px" />
-                        <Text flex="1" fontSize="sm" noOfLines={1}>
-                          {game.title}
-                        </Text>
-                        <Text fontSize="sm" fontWeight="semibold">
-                          {formatMinutes(minutes)}
-                        </Text>
-                      </HStack>
-                    )}
-                  />
+                  <>
+                    <PlaytimeRange playtime={data.playtime} formatMinutes={formatMinutes} renderRow={renderPlayed} />
+                    <BeforeRoninArc undated={data.playtime.undated} formatMinutes={formatMinutes} renderRow={renderPlayed} />
+                  </>
                 )}
               </Panel>
 

@@ -130,6 +130,7 @@ async function applyRemote(coll: SyncedCollection, wire: any) {
     if (!twin) throw error;
     if (isDirty(twin) && new Date(twin.updatedAt) > effective) return; // the push will merge it
     const merged = coll.merge ? coll.merge(next, twin) : next;
+    for (const f of coll.localOnly ?? []) if (merged[f] === undefined && twin[f] !== undefined) merged[f] = twin[f];
     await raw.deleteOne({ _id: twin._id });
     await rewriteLocalRefs(coll.name, twin._id, next._id);
     await raw.replaceOne({ _id: next._id }, merged, { upsert: true });
@@ -208,8 +209,22 @@ async function pushOnce(link: any, userId: mongoose.Types.ObjectId): Promise<boo
     const from = new mongoose.Types.ObjectId(r.from);
     const to = new mongoose.Types.ObjectId(r.to);
     await rewriteLocalRefs(r.coll, from, to);
-    // The cloud's copy arrives on the pull; this one merged into it.
+    // The cloud's copy arrives on the pull; this one merged into it. Per-PC fields (the game's
+    // location) exist only here, so they move to the survivor instead of being lost with this copy.
+    const mine: any = await coll.model.collection.findOne({ _id: from });
     await coll.model.collection.deleteOne({ _id: from });
+    if (!mine || !coll.localOnly?.length) continue;
+    const kept: Record<string, any> = {};
+    for (const f of coll.localOnly) if (mine[f] !== undefined) kept[f] = mine[f];
+    if (!Object.keys(kept).length) continue;
+    const survivor = await coll.model.collection.findOne({ _id: to });
+    if (survivor) {
+      const missing = Object.fromEntries(Object.entries(kept).filter(([f]) => survivor[f] === undefined));
+      if (Object.keys(missing).length) await coll.model.collection.updateOne({ _id: to }, { $set: missing });
+    } else {
+      // Stand-in under the cloud's id, marked synced: the pull replaces it and keeps these fields.
+      await coll.model.collection.insertOne({ ...mine, _id: to, _syncedUpdatedAt: mine.updatedAt });
+    }
   }
   for (const [name, list] of Object.entries(sent)) {
     const coll = syncedByName.get(name)!;

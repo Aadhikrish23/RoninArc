@@ -50,7 +50,25 @@ const getGamePlaytime = async (gameId: string) => {
   return response.data.Data;
 };
 
+/** Earlier play dated by hand: `when` is "2023-12-25", "2023-12" or "2023". */
+const addPastPlay = async (gameId: string, minutes: number, when: string) => {
+  const response = await api.post(`/play-session/past/${gameId}`, { minutes, when });
+  return response.data.Data;
+};
+
+const getPastPlay = async (gameId: string) => {
+  const response = await api.get(`/play-session/past/${gameId}`);
+  return response.data.Data;
+};
+
+const deletePastPlay = async (gameId: string, sessionId: string) => {
+  await api.delete(`/play-session/past/${gameId}/${sessionId}`);
+};
+
 export default {
+  addPastPlay,
+  getPastPlay,
+  deletePastPlay,
   startSession,
   endSession,
   getRecentSessions,

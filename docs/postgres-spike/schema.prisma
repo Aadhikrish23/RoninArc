@@ -1,0 +1,117 @@
+generator client {
+  provider = "prisma-client"
+  output   = "./generated"
+}
+datasource db {
+  provider = "postgresql"
+}
+
+// Ids stay 24-character hex strings, so phones and PCs already in the field keep syncing.
+// Every synced model carries the same bookkeeping: changedAt/appliedAt (cloud), syncedUpdatedAt (PC).
+
+model Game {
+  id               String    @id @db.VarChar(24)
+  userId           String    @db.VarChar(24)
+  igdbId           Int?
+  rawgId           Int?
+  title            String
+  tags             String[]
+  providers        Json      @default("{}")
+  artwork          Json      @default("{}")
+  imageURL         String?
+  exePath          String    @default("")
+  priorMinutes     Int       @default(0)
+  lastPlayedAt     DateTime?
+  progressStatus   String    @default("none")
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @default(now()) @updatedAt
+  changedAt        DateTime?
+  appliedAt        DateTime?
+  syncedUpdatedAt  DateTime?
+  @@index([userId, updatedAt])
+  @@index([userId, igdbId])
+}
+
+model Collection {
+  id          String   @id @db.VarChar(24)
+  userId      String   @db.VarChar(24)
+  name        String
+  gameIds     String[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @default(now()) @updatedAt
+  changedAt   DateTime?
+  appliedAt   DateTime?
+  syncedUpdatedAt DateTime?
+  @@index([userId, updatedAt])
+}
+
+model Review {
+  id          String   @id @db.VarChar(24)
+  userId      String   @db.VarChar(24)
+  gameId      String   @db.VarChar(24)
+  rating      Int?
+  reviewText  String   @default("")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @default(now()) @updatedAt
+  changedAt   DateTime?
+  appliedAt   DateTime?
+  syncedUpdatedAt DateTime?
+  @@index([userId, updatedAt])
+}
+
+model Note {
+  id          String   @id @db.VarChar(24)
+  userId      String   @db.VarChar(24)
+  gameId      String   @db.VarChar(24)
+  text        String   @default("")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @default(now()) @updatedAt
+  changedAt   DateTime?
+  appliedAt   DateTime?
+  syncedUpdatedAt DateTime?
+  @@index([userId, updatedAt])
+}
+
+model PlaySession {
+  id              String    @id @db.VarChar(24)
+  userId          String    @db.VarChar(24)
+  gameId          String    @db.VarChar(24)
+  startedAt       DateTime
+  endedAt         DateTime?
+  durationMinutes Int       @default(0)
+  manual          Boolean   @default(false)
+  precision       String    @default("day")
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @default(now()) @updatedAt
+  changedAt       DateTime?
+  appliedAt       DateTime?
+  syncedUpdatedAt DateTime?
+  @@index([userId, startedAt])
+  @@index([userId, updatedAt])
+}
+
+model Activity {
+  id           String   @id @db.VarChar(24)
+  userId       String   @db.VarChar(24)
+  gameId       String?  @db.VarChar(24)
+  collectionId String?  @db.VarChar(24)
+  type         String
+  message      String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @default(now()) @updatedAt
+  changedAt    DateTime?
+  appliedAt    DateTime?
+  syncedUpdatedAt DateTime?
+  @@index([userId, createdAt])
+  @@index([userId, updatedAt])
+}
+
+model Tombstone {
+  id        Int      @id @default(autoincrement())
+  coll      String
+  docId     String   @db.VarChar(24)
+  userId    String   @db.VarChar(24)
+  deletedAt DateTime
+  pushed    Boolean  @default(false)
+  @@index([userId, deletedAt])
+}

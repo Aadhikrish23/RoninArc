@@ -41,6 +41,10 @@ export interface DashboardOverview {
     history: { date: string; games: { game: DashboardGameSummary; minutes: number }[] }[];
     /** Minutes played per game id. */
     minutesByGame: Record<string, number>;
+    /** Time dated only to a month ("2023-12") or a year ("2023"). */
+    loose: { period: string; precision: "month" | "year"; games: { game: DashboardGameSummary; minutes: number }[] }[];
+    /** Hours with no date at all, most first. */
+    undated: { game: DashboardGameSummary; minutes: number }[];
   };
   /** Plan to Play + Playing + Paused; no-status games are only counted in unsortedCount. */
   backlog: {

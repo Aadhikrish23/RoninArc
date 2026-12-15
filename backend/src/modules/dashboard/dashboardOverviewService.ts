@@ -1,4 +1,4 @@
-import { lastPlayedAt, totalPlayedMinutes } from "../playSession/playTotal";
+import { isExact, lastPlayedAt, totalPlayedMinutes } from "../playSession/playTotal";
 import { Types } from "mongoose";
 
 import LibraryGame from "../library/LibraryGame";
@@ -31,6 +31,13 @@ export interface DashboardOverview {
     /** Every day something was played, oldest first, longest played first within a day. */
     history: { date: string; games: { game: GameSummary; minutes: number }[] }[];
     minutesByGame: Record<string, number>;
+    /**
+     * Time the user dated only to a month ("2023-12") or a year ("2023"): it counts for that period, but is
+     * on no particular day.
+     */
+    loose: { period: string; precision: "month" | "year"; games: { game: GameSummary; minutes: number }[] }[];
+    /** Hours with no dates at all (a store's counter, or typed in without a date), most first. */
+    undated: { game: GameSummary; minutes: number }[];
   };
   /**
    * The backlog is what's waiting for you: Plan to Play, Paused, and Playing
@@ -96,7 +103,7 @@ const getOverview = async (userId: string, now = new Date()): Promise<DashboardO
     const key = String(s.gameId);
     const entry = perGame.get(key) ?? { minutes: 0, lastPlayed: null };
     entry.minutes += s.durationMinutes || 0;
-    if (!entry.lastPlayed || s.startedAt > entry.lastPlayed) entry.lastPlayed = s.startedAt;
+    if (isExact(s) && (!entry.lastPlayed || s.startedAt > entry.lastPlayed)) entry.lastPlayed = s.startedAt;
     perGame.set(key, entry);
   }
   const gamesById = new Map(games.map((g) => [String(g._id), g]));
@@ -141,6 +148,7 @@ const getOverview = async (userId: string, now = new Date()): Promise<DashboardO
   for (const s of sessions) {
     const minutes = s.durationMinutes || 0;
     if (!gamesById.has(String(s.gameId))) totalMinutes += minutes; // a removed game: only its sessions are known
+    if (!isExact(s)) continue; // "sometime in 2023" belongs to no recent window or day
     if (s.startedAt >= monthAgo) last30DaysMinutes += minutes;
     if (s.startedAt >= weekAgo) {
       last7DaysMinutes += minutes;
@@ -160,7 +168,7 @@ const getOverview = async (userId: string, now = new Date()): Promise<DashboardO
   const byDay = new Map<string, Map<string, number>>();
   for (const s of sessions) {
     const id = String(s.gameId);
-    if (!s.durationMinutes || !gamesById.has(id)) continue;
+    if (!s.durationMinutes || !gamesById.has(id) || !isExact(s)) continue;
     const date = dayKey(s.startedAt);
     const day = byDay.get(date) ?? new Map<string, number>();
     day.set(id, (day.get(id) ?? 0) + s.durationMinutes);
@@ -172,6 +180,36 @@ const getOverview = async (userId: string, now = new Date()): Promise<DashboardO
       date,
       games: [...day.entries()].sort((a, b) => b[1] - a[1]).map(([id, minutes]) => ({ game: summarize(gamesById.get(id)), minutes })),
     }));
+
+  // Time dated only to a month or a year.
+  const looseBy = new Map<string, { precision: "month" | "year"; games: Map<string, number> }>();
+  for (const s of sessions) {
+    const id = String(s.gameId);
+    if (isExact(s) || !s.durationMinutes || !gamesById.has(id)) continue;
+    const precision = s.precision === "month" ? "month" : "year";
+    const period = precision === "month" ? dayKey(s.startedAt).slice(0, 7) : String(s.startedAt.getFullYear());
+    const entry = looseBy.get(period) ?? { precision, games: new Map<string, number>() };
+    entry.games.set(id, (entry.games.get(id) ?? 0) + s.durationMinutes);
+    looseBy.set(period, entry);
+  }
+  const loose = [...looseBy.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([period, { precision, games: byGame }]) => ({
+      period,
+      precision,
+      games: [...byGame.entries()].sort((a, b) => b[1] - a[1]).map(([id, minutes]) => ({ game: summarize(gamesById.get(id)), minutes })),
+    }));
+
+  // Hours with no date: a game's total less every session that has one.
+  const recordedBy = new Map<string, number>();
+  for (const s of sessions) recordedBy.set(String(s.gameId), (recordedBy.get(String(s.gameId)) ?? 0) + (s.durationMinutes || 0));
+  const undated = [...perGame.entries()]
+    .filter(([id]) => gamesById.has(id))
+    .map(([id, v]) => ({ id, minutes: Math.round(v.minutes - (recordedBy.get(id) ?? 0)) }))
+    .filter((x) => x.minutes >= 1)
+    .sort((a, b) => b.minutes - a.minutes)
+    .slice(0, 50)
+    .map(({ id, minutes }) => ({ game: summarize(gamesById.get(id)), minutes }));
 
   // Backlog.
   const touched = await lastTouched(userId);
@@ -223,7 +261,7 @@ const getOverview = async (userId: string, now = new Date()): Promise<DashboardO
   return {
     continuePlaying,
     playtime: {
-      last7DaysMinutes, last30DaysMinutes, totalMinutes, sessionsLast7Days, daily, mostPlayed, history,
+      last7DaysMinutes, last30DaysMinutes, totalMinutes, sessionsLast7Days, daily, mostPlayed, history, loose, undated,
       minutesByGame: Object.fromEntries([...perGame.entries()].filter(([id, v]) => v.minutes > 0 && gamesById.has(id)).map(([id, v]) => [id, v.minutes])),
     },
     backlog: {

@@ -229,7 +229,7 @@ export const librarySchemas: Record<string, Schema> = {
         type: "object",
         additionalProperties: false,
         description: "From recorded play sessions (desktop launches). Open sessions count as 0 minutes until they end.",
-        required: ["last7DaysMinutes", "last30DaysMinutes", "totalMinutes", "sessionsLast7Days", "daily", "mostPlayed", "history", "minutesByGame"],
+        required: ["last7DaysMinutes", "last30DaysMinutes", "totalMinutes", "sessionsLast7Days", "daily", "mostPlayed", "history", "minutesByGame", "loose", "undated"],
         properties: {
           last7DaysMinutes: { type: "integer", minimum: 0 },
           last30DaysMinutes: { type: "integer", minimum: 0 },
@@ -268,6 +268,26 @@ export const librarySchemas: Record<string, Schema> = {
                 },
               },
             },
+          },
+          loose: {
+            type: "array",
+            description: "Time the user dated only to a month (`2023-12`) or a year (`2023`): it counts for that period but is on no particular day.",
+            items: {
+              type: "object",
+              additionalProperties: false,
+              required: ["period", "precision", "games"],
+              properties: {
+                period: { type: "string", pattern: "^\\d{4}(-\\d{2})?$", example: "2023-12" },
+                precision: { type: "string", enum: ["month", "year"] },
+                games: { type: "array", items: { type: "object", additionalProperties: false, required: ["game", "minutes"], properties: { game: ref("DashboardGameSummary"), minutes: { type: "integer", minimum: 1 } } } },
+              },
+            },
+          },
+          undated: {
+            type: "array",
+            maxItems: 50,
+            description: "Hours with no date at all (a store's counter, or typed in without one), most first.",
+            items: { type: "object", additionalProperties: false, required: ["game", "minutes"], properties: { game: ref("DashboardGameSummary"), minutes: { type: "integer", minimum: 1 } } },
           },
           minutesByGame: { type: "object", description: "Minutes played per game id (only games with at least one minute).", additionalProperties: { type: "integer", minimum: 0 } },
           mostPlayed: {

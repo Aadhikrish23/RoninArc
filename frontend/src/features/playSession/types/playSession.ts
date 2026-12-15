@@ -13,6 +13,14 @@ export interface PlaySession {
   durationMinutes: number;
 }
 
+/** Earlier play the user dated by hand. */
+export interface PastPlay {
+  _id: string;
+  startedAt: string;
+  durationMinutes: number;
+  precision: "day" | "month" | "year";
+}
+
 export interface PlaytimeStats {
   totalMinutes: number;
 

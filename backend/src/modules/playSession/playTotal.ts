@@ -5,16 +5,22 @@
  *   ones are added.
  * The larger of the two wins, so nothing is ever counted twice.
  */
+type SessionLike = { startedAt: Date; durationMinutes?: number | null; manual?: boolean | null; precision?: string | null };
+
+/** A session that happened on a known day: RoninArc's own, or a typed-in one dated to the day. */
+export const isExact = (s: Pick<SessionLike, "precision">) => !s.precision || s.precision === "day";
+
 export function totalPlayedMinutes(
   game: any,
-  sessions: ReadonlyArray<{ startedAt: Date; durationMinutes?: number | null }>,
+  sessions: ReadonlyArray<SessionLike>,
 ): number {
   const recorded = sessions.reduce((sum, s) => sum + (s.durationMinutes || 0), 0);
   const byHand = recorded + (game?.priorMinutes || 0);
   const fromStores = Object.values<any>(game?.providers ?? {}).map((store) => {
     if (!store?.playtimeMinutes) return 0;
     const readAt = store.playtimeSyncedAt ? new Date(store.playtimeSyncedAt).getTime() : 0;
-    const since = sessions.reduce((sum, s) => (new Date(s.startedAt).getTime() > readAt ? sum + (s.durationMinutes || 0) : sum), 0);
+    // Typed-in entries are from the past: they are never "after" the store's count.
+    const since = sessions.reduce((sum, s) => (!s.manual && new Date(s.startedAt).getTime() > readAt ? sum + (s.durationMinutes || 0) : sum), 0);
     return store.playtimeMinutes + since;
   });
   return Math.max(byHand, ...fromStores);
@@ -23,9 +29,10 @@ export function totalPlayedMinutes(
 /** When the game was last played: the latest of RoninArc's own sessions and what a store reports (Steam). */
 export function lastPlayedAt(
   game: any,
-  sessions: ReadonlyArray<{ startedAt: Date }>,
+  sessions: ReadonlyArray<{ startedAt: Date; precision?: string | null }>,
 ): Date | null {
-  const times = sessions.map((s) => new Date(s.startedAt).getTime());
+  // "Sometime in 2023" says nothing about the day, so it can't be when it was last played.
+  const times = sessions.filter(isExact).map((s) => new Date(s.startedAt).getTime());
   if (game?.lastPlayedAt) times.push(new Date(game.lastPlayedAt).getTime());
   for (const store of Object.values<any>(game?.providers ?? {})) {
     if (store?.lastPlayedAt) times.push(new Date(store.lastPlayedAt).getTime());
