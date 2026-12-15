@@ -3,7 +3,6 @@ import app from "./app";
 import mongoose from "mongoose";
 import { startSyncScheduler } from "./modules/sync/localSync";
 import metadataEnrichmentService from "./modules/library/metadataEnrichmentService";
-import { syncFeedbackIndexes } from "./modules/recommendation/RecommendationFeedback";
 import { isCloud } from "./shared/runtimeMode";
 import { initDb, db, closeDb } from "./db/client";
 import { startCleanup } from "./db/cleanup";
@@ -32,8 +31,6 @@ const connectDB = async () => {
     reportError(error, { phase: "mongo-connect" });
     await shutdown(1);
   }
-  // Not a reason to stop the app: until this works, only dismissing a second IGDB-only game fails.
-  await syncFeedbackIndexes().catch((error) => reportError(error, { phase: "feedback-indexes" }));
 };
 
 // PostgreSQL (PGlite on a PC, a hosted Postgres in the cloud) runs next to Mongo until the modules have moved over.

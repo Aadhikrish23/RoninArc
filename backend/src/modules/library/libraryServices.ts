@@ -12,7 +12,7 @@ import { isId, newId } from "../../db/ids";
 import { touch } from "../../db/touch";
 import { workspaceIdFor } from "../../db/workspace";
 import { findGameRow, gameJson, updateGameRow, userGameRows } from "./gameStore";
-import { markNotInterested } from "../recommendation/RecommendationFeedback";
+import { markNotInterested } from "../recommendation/feedbackStore";
 import AppError from "../../shared/errors/AppError";
 import { removeGameFromAllCollections } from "../collection/collectionStore";
 import activityService from "../activity/activityService";

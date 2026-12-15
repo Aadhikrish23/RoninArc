@@ -1,7 +1,7 @@
 import path from "node:path";
 import { test, expect } from "@playwright/test";
 import { applyPull } from "../../../backend/src/modules/sync/localSync";
-import RecommendationFeedback, { clearNotInterested, markNotInterested } from "../../../backend/src/modules/recommendation/RecommendationFeedback";
+import RecommendationFeedback from "../../../backend/src/modules/recommendation/RecommendationFeedback";
 import { MONGO_URL } from "../../env";
 
 // The backend's own mongoose, so the models above use this connection.
@@ -21,9 +21,10 @@ test.describe("Sync and deletes made mid-round", () => {
   /** Dismisses a game, remembers what the cloud holds, then undoes it here. */
   const dismissedThenUndone = async () => {
     const userId = new mongoose.Types.ObjectId();
-    await markNotInterested(userId, { igdbId: 901 }, "Game 901");
+    // The app keeps these in Postgres now; this spec still tests the (Mongo) sync code, so it uses the sync model directly.
+    await RecommendationFeedback.create({ userId, igdbId: 901, title: "Game 901" });
     const inCloud = await RecommendationFeedback.collection.findOne({ userId });
-    await clearNotInterested(userId, { igdbId: 901 });
+    await RecommendationFeedback.deleteOne({ userId, igdbId: 901 });
     return { userId, inCloud: inCloud! };
   };
   const pull = (doc: unknown) => applyPull({ changes: { feedback: [mongoose.mongo.BSON.EJSON.serialize(doc)] } });

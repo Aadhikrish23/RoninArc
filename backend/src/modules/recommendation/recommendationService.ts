@@ -2,7 +2,7 @@ import libraryServices from "../library/libraryServices";
 import { isStale, lastTouched } from "../library/backlog";
 import { db } from "../../db/client";
 import igdbService from "../igdb/igdbService";
-import RecommendationFeedback, { clearNotInterested, markNotInterested, type GameDbIds } from "./RecommendationFeedback";
+import { clearNotInterested, dismissedGames, markNotInterested, type GameDbIds } from "./feedbackStore";
 import {
   DiscoverCandidate,
   LibrarySignalGame,
@@ -282,7 +282,7 @@ async function getRecommendations(
         search().catch(search),
         // "like Hades": the database's own list of games like it comes first.
         like && likeIgdbId ? igdbService.similarGames(likeIgdbId).catch(() => []) : Promise.resolve([]),
-        RecommendationFeedback.find({ userId }).select("igdbId title").lean(),
+        dismissedGames(userId),
       ]);
       const candidates: DiscoverCandidate[] = [...similar.map((game) => ({ ...game, similar: true })), ...found];
       // A filter on "cozy" or "co-op" finds games with either: keep the ones with every style

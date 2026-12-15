@@ -35,9 +35,8 @@ export const isUniqueViolation = (error: unknown): boolean => (error as { code?:
 
 /**
  * Removes the account's own rows: the account, its sign-in tokens and reset links, its personal workspace, and the data it
- * owns that is in Postgres (games, play sessions, notes, reviews, collections, activities, Epic ownership, the deletion records sync
- * keeps) in the same transaction as the user row. (What is still in Mongo, recommendation feedback, goes first: see
- * `deleteUserData`.) The records go by plain SQL, with no sync tombstones: the whole account is going, so there is nobody left to tell.
+ * owns that is in Postgres (games, play sessions, notes, reviews, collections, activities, recommendation feedback, Epic ownership, the
+ * deletion records sync keeps) in the same transaction as the user row. The records go by plain SQL, with no sync tombstones: the whole account is going, so there is nobody left to tell.
  */
 export async function deleteAccountRows(userId: string): Promise<void> {
   if (!isId(userId)) return;
@@ -46,7 +45,7 @@ export async function deleteAccountRows(userId: string): Promise<void> {
     await tx.passwordReset.deleteMany({ where: { userId } });
     await tx.$executeRawUnsafe(`DELETE FROM roninarc.games WHERE user_id = $1`, userId);
     await tx.$executeRawUnsafe(`DELETE FROM roninarc.play_sessions WHERE user_id = $1`, userId);
-    for (const table of ["notes", "reviews", "collections", "activities"]) {
+    for (const table of ["notes", "reviews", "collections", "activities", "recommendation_feedbacks"]) {
       await tx.$executeRawUnsafe(`DELETE FROM roninarc.${table} WHERE user_id = $1`, userId);
     }
     await tx.epicOwnership.deleteMany({ where: { userId } });
@@ -148,10 +147,10 @@ export async function moveAccountId(from: string, to: string): Promise<void> {
   await db().$transaction(async (tx) => {
     await tx.refreshToken.deleteMany({ where: { userId: from } });
     await tx.$executeRawUnsafe(`UPDATE roninarc.users SET id = $2 WHERE id = $1`, from, to);
-    // The rows keep their workspace: it moves with its owner. Games, play sessions, notes, reviews, collections and activities are synced
+    // The rows keep their workspace: it moves with its owner. Games, play sessions, notes, reviews, collections, activities and recommendation feedback are synced
     // records, so their sync marker is cleared (the cloud account has not seen them) and they count as changed.
     await tx.$executeRawUnsafe(`UPDATE roninarc.games SET user_id = $2, synced_updated_at = NULL WHERE user_id = $1`, from, to);
-    for (const table of ["play_sessions", "notes", "reviews", "collections", "activities"]) {
+    for (const table of ["play_sessions", "notes", "reviews", "collections", "activities", "recommendation_feedbacks"]) {
       await tx.$executeRawUnsafe(`UPDATE roninarc.${table} SET user_id = $2, synced_updated_at = NULL WHERE user_id = $1`, from, to);
     }
     await tx.$executeRawUnsafe(`UPDATE roninarc.epic_ownerships SET user_id = $2 WHERE user_id = $1`, from, to);

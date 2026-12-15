@@ -1,4 +1,3 @@
-import { Types } from "mongoose";
 import { db } from "../../../../../db/client";
 import { touch } from "../../../../../db/touch";
 import { findGameRow, insertGames, updateGameRow, withMongoId, type GameInsert } from "../../../../library/gameStore";
@@ -6,7 +5,7 @@ import libraryServices from "../../../../library/libraryServices";
 import { findReviewRow } from "../../../../review/reviewStore";
 import { insertNote } from "../../../../notes/noteStore";
 import { addGameToCollections, userCollectionRows } from "../../../../collection/collectionStore";
-import { clearNotInterested } from "../../../../recommendation/RecommendationFeedback";
+import { clearNotInterested } from "../../../../recommendation/feedbackStore";
 import reviewToolService from "../services/ReviewToolService";
 import { IntentPlan } from "../../../intent/IntentPlan";
 import { IntentType } from "../intent/IntentType";
@@ -235,7 +234,6 @@ export async function undoLastChange(userId: string, only?: string): Promise<str
   } else {
     olderChanges.set(userId, (olderChanges.get(userId) ?? []).flatMap((c) => (c === change ? (rest ? [rest] : []) : [c])));
   }
-  const uid = new Types.ObjectId(userId);
   const done: string[] = [];
 
   for (const before of games) {
@@ -269,7 +267,7 @@ export async function undoLastChange(userId: string, only?: string): Promise<str
     if (!game) continue;
     await libraryServices.deleteGame(userId, game.id);
     // Undoing an add isn't "not interested".
-    await clearNotInterested(uid, { rawgId: game.rawgId, igdbId: game.igdbId });
+    await clearNotInterested(userId, { rawgId: game.rawgId, igdbId: game.igdbId });
     done.push(`${game.title}: removed from your library again`);
   }
 
@@ -282,7 +280,7 @@ export async function undoLastChange(userId: string, only?: string): Promise<str
     // The removal didn't stick, so the activity feed shouldn't say it happened.
     await db().activity.deleteMany({ where: { userId, type: "GAME_REMOVED", message: `Removed ${back.title} from library`, createdAt: { gte: change.at } } });
     // Removing marked it "not interested"; it's back, so that goes.
-    await clearNotInterested(uid, { rawgId: back.rawgId, igdbId: back.igdbId });
+    await clearNotInterested(userId, { rawgId: back.rawgId, igdbId: back.igdbId });
     if (gone.review) await reviewToolService.upsertReview(userId, back.id, gone.review.rating, gone.review.reviewText);
     for (const content of gone.notes) await insertNote(userId, back.id, content);
     if (gone.collectionIds.length) await addGameToCollections(userId, gone.collectionIds, back.id);

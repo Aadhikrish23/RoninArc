@@ -16,7 +16,6 @@ import jwt from "jsonwebtoken";
 import crypto from "crypto";
 
 import AppError from "../../shared/errors/AppError";
-import { deleteUserData } from "./userCleanupService";
 import { cloudApiUrl, isCloud } from "../../shared/runtimeMode";
 import * as localSync from "../sync/localSync";
 import { cutOffTokens } from "./tokenCutoff";
@@ -493,8 +492,6 @@ async function deleteAccount(userId: string, password: string) {
     }
     await localSync.unlink(userId);
   }
-
-  await deleteUserData(userId);
 
   await deleteAccountRows(userId);
 

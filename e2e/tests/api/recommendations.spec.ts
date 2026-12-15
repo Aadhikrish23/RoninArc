@@ -2,6 +2,7 @@ import { test, expect } from "../../fixtures/test";
 import { Api, json, registerUser } from "../../helpers/api";
 import { IGDB_FAILURE_GENRE, byName } from "../../fixtures/catalog.mjs";
 import { API_URL } from "../../env";
+import { pcSql } from "../../helpers/sql";
 
 const get = async (api: Api, params: Record<string, string | number> = {}) => {
   const res = await api.get("/recommendations", params);
@@ -233,6 +234,40 @@ test.describe("Recommendations API (/recommendations)", () => {
       expect((await api.delete("/recommendations/dismiss/901")).status()).toBe(200);
       expect((await api.delete("/recommendations/dismiss/901")).status()).toBe(404);
       expect((await api.delete("/recommendations/dismiss/902")).status()).toBe(200);
+    });
+
+    test("dismissing two IGDB-only recommendations both stick @positive", async ({ api, user }) => {
+      // Neither game is in the library: the rows key on the game database id, not on a library game.
+      await api.addGame(byName("Hollow Knight"), { progressStatus: "completed" });
+      const before = titles((await get(api, { type: "discover", limit: 20 })).body.Data.discover);
+      expect(before).toContain("Celeste");
+      const second = before.find((t: string) => t !== "Celeste");
+      const celeste = byName("Celeste");
+      expect((await api.post("/recommendations/dismiss", { igdbId: celeste.id, title: "Celeste" })).status()).toBe(200);
+      expect((await api.post("/recommendations/dismiss", { igdbId: 902, title: "Another game" })).status()).toBe(200);
+      const rows = await pcSql(
+        `select f.igdb_id, f.rawg_id, f.title from roninarc.recommendation_feedbacks f join roninarc.users u on u.id = f.user_id where lower(u.email) = $1 order by f.igdb_id`,
+        [user.email.toLowerCase()],
+      );
+      expect(rows.map((r: any) => Number(r.igdb_id)).sort((a: number, b: number) => a - b)).toEqual([902, celeste.id].sort((a, b) => a - b));
+      expect(rows.every((r: any) => r.rawg_id === null)).toBe(true);
+      const after = titles((await get(api, { type: "discover", limit: 20 })).body.Data.discover);
+      expect(after).not.toContain("Celeste");
+      if (second) expect(after).toContain(second);
+    });
+
+    test("dismissing the same game twice keeps one entry @negative", async ({ api, user }) => {
+      for (const title of ["Game 903", "Game 903 (renamed)", ""]) {
+        expect((await api.post("/recommendations/dismiss", { igdbId: 903, title })).status()).toBe(200);
+      }
+      // Both at once: whichever loses the race to the unique index is still a success.
+      const both = await Promise.all([1, 2].map(() => api.post("/recommendations/dismiss", { igdbId: 904, title: "Game 904" })));
+      expect(both.map((r) => r.status())).toEqual([200, 200]);
+      const rows = await pcSql(
+        `select f.igdb_id, f.title from roninarc.recommendation_feedbacks f join roninarc.users u on u.id = f.user_id where lower(u.email) = $1 order by f.igdb_id`,
+        [user.email.toLowerCase()],
+      );
+      expect(rows.map((r: any) => [Number(r.igdb_id), r.title])).toEqual([[903, "Game 903 (renamed)"], [904, "Game 904"]]);
     });
 
     test("dismissals are per user @negative", async ({ api, request }) => {

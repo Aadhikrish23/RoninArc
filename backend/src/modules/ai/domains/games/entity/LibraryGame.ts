@@ -1,7 +1,11 @@
-import { IGameLibrary } from "../../../../library/LibraryGame";
-import mongoose from "mongoose";
+import type { GameRow } from "../../../../library/gameStore";
 
-export type LibraryGame = Omit<IGameLibrary, keyof mongoose.Document> & {
-  _id: mongoose.Types.ObjectId | string;
+/** A library game as the assistant reads it: a games row with `_id` beside `id` (see `withMongoId`). */
+export type LibraryGame = Omit<GameRow, "providers" | "artwork" | "metadataState"> & {
+  _id: string;
   rating?: number | null;
+  /** Which stores own it, e.g. `{ steam: { installed: true } }`. */
+  providers: Record<string, { installed?: boolean }>;
+  artwork: { selectedSource: string; sources: Record<string, string> };
+  metadataState: { status: string } & Record<string, unknown>;
 };
