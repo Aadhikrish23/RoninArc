@@ -126,3 +126,59 @@ kill on Windows, so main.js must call `pg_ctl` instead. Both a real Electron mai
 Verdict: **conditional pass.** Start times, backup and robustness pass; installer growth is +13.5 MB compressed. Memory is the open point: about 134 to 142 MB on the fair
 measure (below 167 MB) but 176 to 184 MB when working sets are simply added like the Gate A baseline, versus 303 to 374 MB for PGlite, and it needs a pool `max` of 4 and the
 tuned flags to stay there. Work the app would need: free-port plumbing, `pg_ctl stop` on quit, a junction fallback for non-ANSI user-data paths, a custom backup, `--no-sync` initdb.
+
+## Gate A (real Postgres, packaged) (2026-12-15, Task 4R)
+
+The packaged app now runs a bundled real Postgres 17 instead of PGlite. `desktop/services/postgres.js` starts and stops `postgres.exe` from the Electron
+main process like mongod (initdb on first run, a free 127.0.0.1 port at every start, `pg_ctl stop -m fast` on every quit path, scram-sha-256 with a random
+per-install password in `<userData>/pg-password`); the backend connects with `DATABASE_URL` (the cloud code path) through a pool of 4. PGlite is no longer
+shipped (`PGLITE_DIR` stays for unit tests and local e2e; `client.ts` imports it lazily). Same method as the PGlite run: the unpacked build
+(`desktop/dist/win-unpacked/RoninArc.exe`, installer built, never run) beside the owner's install, own data folder `E:\RoninArc-gate-a\userdata-pg-*`, backend
+port 5201, mongod 27118 (Postgres picks its own free port). Mongo is still started and loaded in this build, so the whole app still carries both databases.
+Scripts: `E:\RoninArc-gate-a\scripts\measure-app-pg.mjs`, `time-backend-pg.cjs`, `backup-roundtrip-pg.cjs` (not committed).
+
+### Verdict: backend memory FAILS on the like-for-like basis (summed working sets), is at the limit on the fair basis. Everything else passes.
+
+| Criterion | Limit | Measured | Result |
+|---|---|---|---|
+| Backend memory, summed working sets (the basis of the 167 MB: 118.1 + 49.3) | no more than 167.4 MB | in the app: backend 144 to 150 MB + Postgres 63 to 64 MB = **207.5 to 214.2 MB** idle (one run 225.6 with a sixth process), 210 to 217.5 after Library + Dashboard. Backend alone: 109 to 113 + 63 = **172 to 176 MB** | **FAIL**: +40 to +47 MB in the app, +5 to +9 MB backend alone |
+| Backend memory, fair basis (private working set + shared pages once) | no more than 167.4 MB | in the app **167.2 to 172.9 MB** idle, 170.0 to 176.2 after the workload; backend alone **132 to 136 MB** | marginal in the app (0 to +5.5 MB over), pass backend alone |
+| First start (empty data folder) to `/health` | under 10 s | whole app 6.5 / 8.5 / 9.0 s (and 9.2 s on an earlier first run): mean 8.0 s, worst 9.2 s. initdb + start 4.6 / 6.1 / 6.8 s inside that | pass, narrowly (0.8 s to spare) |
+| Warm start vs 2.3.0 | no more than 1 s slower | backend alone 895 / 683 / 805 ms (mean 794) vs 2.3.0 0.68 s: +0.11 s; Postgres ready 0.30 s on its own (0.64 to 0.72 s inside the app, parallel with mongod). Whole app 3,318 / 2,840 / 2,768 ms (PGlite build: 4.4 / 3.4 / 3.8 s) | pass (worst case sequential +0.83 s) |
+| Backup round trip | works | cold copy: stop + copy 42.5 MB + start = 1.4 s downtime (copy 0.98 s); restore into a new folder 0.9 s, start 0.43 s, marker row and schema intact; the backend started on the restored folder, `/health` in 1.16 s | pass |
+| Clean shutdown | next start shows a clean shutdown | 4 starts and 4 graceful closes on one folder: 4 x "database system is shut down", 0 x "not properly shut down" / recovery; the window close took 1.0 to 1.6 s; no child process left | pass |
+| Antivirus prompt | none | none seen (Defender real-time on; no threat detections or Defender events in 3 hours). The installer was not run, so SmartScreen and the installer scan stay untested | pass, same caveat |
+| Installer size | no hard limit | 138,073,478 bytes (131.7 MiB): +16.1 MB (+13.2 %) over 2.2.0 (121,948,699), +11.0 MB over the PGlite build (127,025,954). Unpacked app 458 MB (421 MB before) | recorded |
+
+Memory in detail (MB, Windows counters, 8 s after `/health`; "fair" = private working set summed + the shared pages once; Postgres = 5 `postgres.exe` processes, 6 for a moment in one run):
+
+| Run | Backend (WS) | Postgres summed WS | Postgres fair | Backend + Postgres, summed WS | Backend + Postgres, fair | mongod (still started) |
+|---|---|---|---|---|---|---|
+| First start 1 / 2 / 3 | 150.1 / 145.9 / 147.8 | 64.1 / 64.2 / 64.2 | 22.8 | 214.2 / 210.1 / 212.0 | 172.9 / 168.7 / 170.7 | 128.4 / 130.5 / 127.6 |
+| Warm start 1 / 2 / 3 | 144.4 / 144.4 / 145.4 | 81.2 (6 proc) / 63.1 / 63.0 | 27.3 / 22.8 / 22.8 | 225.6 / 207.5 / 208.5 | 171.7 / 167.2 / 168.2 | 116.8 / 119.2 / 119.6 |
+| Warm, after Library + Dashboard | 148.9 / 151.1 / 147.3 | 64.1 / 63.1 / 63.0 | 22.8 | 213.0 / 214.2 / 210.3 | 171.7 / 173.9 / 170.0 | 121 to 122 |
+| Backend alone (exe as Node, 3 warm starts) | 112.9 / 109.3 / 109.4 | 63 | 22.8 | 176 / 172 / 172 | 136 / 132 / 132 | not running |
+
+Other bases, for the record: private bytes 134 to 141 MB (backend) + 15 MB (Postgres) = about 150 to 156 MB, against 137.5 + 146.1 = 283.6 MB for 2.3.0's backend + mongod. Fresh 2.3.0 backend alone was
+135.7 MB idle (this section's backend alone: 109 to 113), and the mongod it needs measured 119 to 131 MB when fresh (Postgres: 64 summed, 23 fair). The 118.1 + 49.3 baseline is the
+owner's long-running pair, whose working sets Windows has trimmed over time, so a fresh-for-fresh comparison is more favourable to the new build than the 167.4 MB line suggests. The backend inside
+the app is about 35 MB larger than the same bundle started alone (keygate, sync scheduler and the rest of the app environment), the same gap as with PGlite (327 vs 303 MB).
+Pool of 4, tuned flags (the spike's) and a trimmed 51 MB binary set are what keep Postgres at 64 MB summed.
+
+## What 4R changed
+
+- `desktop/services/postgres.js` (new): `ensureCluster`, `startPostgres`, `stopPostgres`, `probeSelectOne` (a small scram client so the main process can run a real `select 1`; it has no database driver),
+  `asciiPath`. First run: initdb `--no-sync -U postgres --auth=scram-sha-256 --encoding=UTF8 --locale-provider=builtin --locale=C --builtin-locale=C.UTF-8`, default `postgres` database. Start: the spike's `-c`
+  flags verbatim, free port from the OS at each start (up to 3 tries on a bind error or early exit), ready = "ready to accept connections" in the log AND a `select 1` over scram. Stop: `pg_ctl stop -m fast -w`
+  (about 0.16 s), a PID-targeted kill only if that fails. `pg-password` is limited to the current Windows user with `icacls`.
+- Non-ANSI data paths: the spike's "junction to the data folder" does NOT work (measured here: postgres.exe re-reads a junction's target name in the ANSI code page and fails with "could not access directory").
+  A junction to the PARENT folder with an ASCII last name works (`%LOCALAPPDATA%\RoninArc\pgjunction\<label>-<hash>\pgdata`), also for the program folder; tested with Japanese, Cyrillic and Chinese folder names.
+- `desktop/main.js`: Postgres starts in parallel with mongod; `DATABASE_URL` (never logged) goes to the backend; `stopChildProcesses()` runs `stopPostgres()` on window-all-closed, before-quit and will-quit
+  (the update restart quits through `app.quit()`, so it takes the same path); an unexpected exit of Postgres is reported like mongod's. A start failure uses the existing "RoninArc failed to start" dialog.
+- `desktop/scripts/fetch-postgres.js` (new, in `predist`): copies the spike's keep-list (662 files, 51.2 MB, identical to the spike's `bin-min`) from `backend/node_modules/@embedded-postgres/windows-x64/native` into
+  `desktop/postgres-bin` (gitignored, shipped through `extraResources`); stamped, so unchanged builds skip it.
+- `desktop/scripts/bundle-backend.js`, `desktop/package.json`: the PGlite external copy and its `extraResources` entry are gone; PGlite and its Prisma adapter stay external to the bundle (lazy imports in `client.ts`).
+- `backend/src/db/client.ts`: pg pool `max: 4` when `ELECTRON_EMBEDDED=1` (UTC pin kept).
+- `desktop/services/pgBackup.js` (new, desktop side because it must stop and start the server): `coldBackup` (stop, copy the data folder and the password file, start on the same port) and `restoreColdBackup`.
+  Tested; **not wired into any app feature**: the app has no backup feature today to switch over. The real backup (and a version-independent logical dump for upgrades) is Task 13/14's.
+- Kept from Task 4: the `RONINARC_*` overrides, preload port plumbing, the e2eHook refusal in the packaged app.

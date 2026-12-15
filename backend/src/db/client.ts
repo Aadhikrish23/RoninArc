@@ -1,6 +1,4 @@
-import { PGlite } from "@electric-sql/pglite";
 import { PrismaPg } from "@prisma/adapter-pg";
-import { PrismaPGlite } from "pglite-prisma-adapter";
 import { PrismaClient } from "../generated/prisma/client";
 import { runMigrations } from "./migrate";
 import { withTombstones } from "./tombstones";
@@ -8,15 +6,19 @@ import { withTombstones } from "./tombstones";
 /** The one database client of the process: Prisma with the tombstone extension. */
 export type Db = ReturnType<typeof withTombstones>;
 
-type State = { db: Db; base: PrismaClient; pglite: PGlite | null };
+/** The part of a PGlite instance this file needs (the package itself is only loaded when PGLITE_DIR is used). */
+type PgliteHandle = { closed: boolean; close(): Promise<void> };
+type Adapter = NonNullable<ConstructorParameters<typeof PrismaClient>[0]>["adapter"];
+
+type State = { db: Db; base: PrismaClient; pglite: PgliteHandle | null };
 
 let state: State | null = null;
 let starting: Promise<Db> | null = null;
 
 /**
  * Connects to the database named by the environment, brings its schema up to date and returns the shared client.
- * `DATABASE_URL` (RoninArc Cloud) -> Postgres over `pg`; else `PGLITE_DIR` (the PC app) -> PGlite in that folder
- * (`memory://` for an in-memory one). Calling it again returns the same client.
+ * `DATABASE_URL` (RoninArc Cloud, and the PC app's own bundled Postgres server) -> Postgres over `pg`; else `PGLITE_DIR`
+ * -> PGlite in that folder (`memory://` for an in-memory one; unit tests and local e2e). Calling it again returns the same client.
  */
 export function initDb(env: NodeJS.ProcessEnv = process.env): Promise<Db> {
   if (state) return Promise.resolve(state.db);
@@ -31,16 +33,26 @@ export function initDb(env: NodeJS.ProcessEnv = process.env): Promise<Db> {
  * server set to another zone (a developer machine, a differently configured host) every stored instant would be shifted
  * by the offset.
  */
-export const pgAdapter = (connectionString: string) => new PrismaPg({ connectionString, options: "-c timezone=UTC" });
+export const pgAdapter = (connectionString: string, env: NodeJS.ProcessEnv = process.env) =>
+  new PrismaPg({ connectionString, options: "-c timezone=UTC", ...(env.ELECTRON_EMBEDDED === "1" ? { max: EMBEDDED_POOL_MAX } : {}) });
+
+/**
+ * The packaged PC app has one user: 4 connections are plenty, and each busy one costs the bundled Postgres about 9 MB
+ * (spike: 10 busy connections measured 57 MB against 23 MB idle). The cloud keeps the driver default.
+ */
+export const EMBEDDED_POOL_MAX = 4;
 
 async function connect(env: NodeJS.ProcessEnv): Promise<Db> {
-  let pglite: PGlite | null = null;
-  let adapter: PrismaPg | PrismaPGlite;
+  let pglite: PgliteHandle | null = null;
+  let adapter: Adapter;
   if (env.DATABASE_URL) {
-    adapter = pgAdapter(env.DATABASE_URL);
+    adapter = pgAdapter(env.DATABASE_URL, env);
   } else if (env.PGLITE_DIR) {
-    pglite = await PGlite.create(env.PGLITE_DIR);
-    adapter = new PrismaPGlite(pglite);
+    // Loaded only here: the packaged PC app talks to its own Postgres server and ships no PGlite files.
+    const [{ PGlite }, { PrismaPGlite }] = await Promise.all([import("@electric-sql/pglite"), import("pglite-prisma-adapter")]);
+    const instance = await PGlite.create(env.PGLITE_DIR);
+    pglite = instance;
+    adapter = new PrismaPGlite(instance as never);
   } else {
     throw new Error("No database configured: set DATABASE_URL or PGLITE_DIR");
   }
@@ -70,7 +82,7 @@ export async function closeDb(): Promise<void> {
   if (current) await shutdown(current.base, current.pglite);
 }
 
-async function shutdown(base: PrismaClient, pglite: PGlite | null): Promise<void> {
+async function shutdown(base: PrismaClient, pglite: PgliteHandle | null): Promise<void> {
   await base.$disconnect().catch(() => undefined);
   if (pglite && !pglite.closed) await pglite.close().catch(() => undefined);
 }

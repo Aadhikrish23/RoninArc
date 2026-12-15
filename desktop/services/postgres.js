@@ -1,0 +1,483 @@
+// desktop/services/postgres.js
+//
+// The PC app's database server: a real postgres.exe (PostgreSQL 17, trimmed copy in resources/postgres-bin, see
+// scripts/fetch-postgres.js) that the Electron main process starts and stops, exactly like mongod. The backend
+// connects to it with DATABASE_URL (the same code path RoninArc Cloud uses).
+//
+// Decisions behind this file are measured in the Gate A spike (.superpowers/sdd/2026-12-15-postgres-migration/pg-spike-report.md):
+//   - loopback only, scram-sha-256 with a random per-install password kept in <userData>/pg-password
+//   - the settings in SETTINGS keep the server at 5 processes and about 23 MB (fair measure) idle
+//   - first start: initdb with --no-sync, the default `postgres` database (no CREATE DATABASE)
+//   - a fresh free port at every start (a fixed one can be taken; a listener on 0.0.0.0 does not block 127.0.0.1)
+//   - stop with `pg_ctl stop -m fast` (0.15 s). Node's child.kill() is TerminateProcess on Windows: a crash, not a stop
+//   - postgres.exe and initdb.exe read their command line in the ANSI code page: a data folder with other characters
+//     in its name is reached through an ASCII directory junction (no admin rights needed)
+const { spawn, spawnSync } = require("node:child_process");
+const crypto = require("node:crypto");
+const fs = require("node:fs");
+const net = require("node:net");
+const os = require("node:os");
+const path = require("node:path");
+
+/** `-c` flags for the postmaster, verbatim from the spike report. Durability settings (fsync etc.) stay at their defaults. */
+const SETTINGS = [
+  "listen_addresses=127.0.0.1",
+  "shared_buffers=16MB",
+  "max_connections=20",
+  "work_mem=2MB",
+  "maintenance_work_mem=8MB",
+  "autovacuum_max_workers=1",
+  "autovacuum_work_mem=8MB",
+  "max_worker_processes=2",
+  "max_parallel_workers=0",
+  "max_parallel_workers_per_gather=0",
+  "max_parallel_maintenance_workers=0",
+  "max_logical_replication_workers=0",
+  "max_sync_workers_per_subscription=0",
+  "max_wal_senders=0",
+  "wal_level=minimal",
+  "wal_buffers=1MB",
+  "min_wal_size=32MB",
+  "max_wal_size=128MB",
+  "effective_cache_size=128MB",
+  "huge_pages=off",
+  "jit=off",
+  "track_io_timing=off",
+  "log_min_messages=warning",
+  "log_line_prefix=%t [%p] ",
+];
+
+const USER = "postgres";
+const DATABASE = "postgres";
+const MAX_ATTEMPTS = 3;
+const MAX_LOG_BYTES = 2 * 1024 * 1024;
+
+const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const isAscii = (text) => /^[\x00-\x7f]*$/.test(text);
+
+function pidAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err.code === "EPERM";
+  }
+}
+
+function lastLines(text, count = 12) {
+  return text.trim().split(/\r?\n/).slice(-count).join("\n");
+}
+
+function readFrom(file, offset = 0) {
+  try {
+    return fs.readFileSync(file).subarray(offset).toString("utf8");
+  } catch {
+    return "";
+  }
+}
+
+// ── Paths ──────────────────────────────────────────────────────────────────────
+
+function defaultJunctionRoots() {
+  return [process.env.LOCALAPPDATA, process.env.ProgramData, os.tmpdir(), "C:\\Users\\Public"].filter(Boolean);
+}
+
+/**
+ * The path to hand to postgres.exe, initdb.exe and pg_ctl.exe. Those read their command line in the system ANSI code
+ * page, so a name with any other character fails. A path that is plain ASCII is returned as is (the rule is stricter than
+ * the code page itself: an "ä" would be fine on a Western PC, but an ASCII-only test is the same on every PC).
+ *
+ * Any other path is reached through an NTFS directory junction (no admin rights needed) under <root>\RoninArc\pgjunction
+ * that points at the target's PARENT folder; `<junction>\<last name>` is returned. The junction must not be the data folder
+ * itself: Postgres follows a junction by reading the target's name back in the ANSI code page, so a junction straight to a
+ * non-ANSI folder fails with "could not access directory" (measured). Through a parent junction the operating system
+ * resolves the path and Postgres never sees the foreign name. The last name must be ASCII (ours always are: pgdata,
+ * postgres-bin). The folder must exist.
+ */
+function asciiPath(target, label, roots = defaultJunctionRoots()) {
+  if (isAscii(target)) return target;
+  const name = path.basename(target);
+  if (!isAscii(name)) throw new Error(`Cannot reach ${target}: its own name has characters Postgres cannot read.`);
+  const real = fs.realpathSync(path.dirname(target));
+  const tag = crypto.createHash("sha1").update(real.toLowerCase()).digest("hex").slice(0, 10);
+  for (const root of roots) {
+    if (!isAscii(root)) continue;
+    try {
+      const dir = path.join(root, "RoninArc", "pgjunction");
+      fs.mkdirSync(dir, { recursive: true });
+      const link = path.join(dir, `${label}-${tag}`);
+      if (fs.existsSync(link)) {
+        if (fs.realpathSync(link) === real) return path.join(link, name);
+        fs.rmdirSync(link); // a junction left pointing somewhere else: removes the link only
+      } else if (fs.lstatSync(link, { throwIfNoEntry: false })) {
+        fs.rmdirSync(link); // a dangling junction
+      }
+      fs.symlinkSync(real, link, "junction");
+      return path.join(link, name);
+    } catch {
+      // try the next place
+    }
+  }
+  throw new Error(`Cannot reach ${target}: its path has characters Postgres cannot read and no ASCII folder was available for a junction.`);
+}
+
+/** A folder with an ASCII path to hold a temporary file (initdb reads its password file in the ANSI code page too). */
+function asciiTempDir(preferred, roots = defaultJunctionRoots()) {
+  for (const base of [preferred, ...roots.map((r) => path.join(r, "RoninArc"))]) {
+    if (!base || !isAscii(base)) continue;
+    try {
+      fs.mkdirSync(base, { recursive: true });
+      return base;
+    } catch {
+      // next
+    }
+  }
+  throw new Error("No ASCII-only folder is available for a temporary file.");
+}
+
+// ── Password ───────────────────────────────────────────────────────────────────
+
+/** Limits a file to the current Windows user (no inherited access). Best effort: failure only means default permissions. */
+function restrictToCurrentUser(file) {
+  try {
+    const result = spawnSync("icacls", [file, "/inheritance:r", "/grant:r", `${os.userInfo().username}:F`], { windowsHide: true, encoding: "utf8" });
+    return result.status === 0;
+  } catch {
+    return false;
+  }
+}
+
+function readPassword(file) {
+  try {
+    const value = fs.readFileSync(file, "utf8").trim();
+    return value || null;
+  } catch {
+    return null;
+  }
+}
+
+function writePassword(file, password) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.rmSync(file, { force: true });
+  fs.writeFileSync(file, password, { encoding: "utf8", mode: 0o600 });
+  restrictToCurrentUser(file);
+}
+
+// ── Cluster ────────────────────────────────────────────────────────────────────
+
+function runInitdb(binDir, args) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(path.join(binDir, "bin", "initdb.exe"), args, { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+    let output = "";
+    child.stdout.on("data", (chunk) => (output += chunk));
+    child.stderr.on("data", (chunk) => (output += chunk));
+    child.on("error", reject);
+    child.on("exit", (code) => (code === 0 ? resolve(output) : reject(new Error(`initdb failed (exit ${code}):\n${lastLines(output)}`))));
+  });
+}
+
+/**
+ * Makes sure `dataDir` holds a Postgres cluster. First run: initdb (`--no-sync`: the cluster is brand new and holds no user
+ * data, the first checkpoint syncs it; saves 2.3 s) with a random superuser password written to `passwordFile` (default
+ * <dataDir>/../pg-password, i.e. <userData>/pg-password). A later run reuses both. A folder left half-made by an initdb that
+ * was cut short (no PG_VERSION, so it cannot hold user data) is cleared and made again.
+ * Returns { created, password, passwordFile, dataDir (the path to give the server tools), binDir, realDataDir }.
+ */
+async function ensureCluster(dataDir, { binDir, passwordFile, roots } = {}) {
+  if (!binDir) throw new Error("ensureCluster needs binDir");
+  const realDataDir = path.resolve(dataDir);
+  const pwFile = passwordFile ? path.resolve(passwordFile) : path.join(path.dirname(realDataDir), "pg-password");
+  const tools = asciiPath(path.resolve(binDir), "bin", roots);
+  fs.mkdirSync(realDataDir, { recursive: true });
+  const existing = fs.existsSync(path.join(realDataDir, "PG_VERSION"));
+  let password = readPassword(pwFile);
+
+  if (existing) {
+    if (!password) throw new Error(`The database in ${realDataDir} exists but its password file (${pwFile}) is missing, so RoninArc cannot open it.`);
+    return { created: false, password, passwordFile: pwFile, dataDir: asciiPath(realDataDir, "data", roots), binDir: tools, realDataDir };
+  }
+
+  if (fs.readdirSync(realDataDir).length > 0) {
+    fs.rmSync(realDataDir, { recursive: true, force: true });
+    fs.mkdirSync(realDataDir, { recursive: true });
+  }
+  const safeData = asciiPath(realDataDir, "data", roots);
+  password = crypto.randomBytes(24).toString("hex");
+  writePassword(pwFile, password);
+
+  const tempDir = asciiTempDir(path.dirname(safeData), roots); // the junction folder, or the data folder's own (ASCII) parent
+  const initPw = path.join(tempDir, `.initdb-${crypto.randomBytes(6).toString("hex")}`);
+  fs.writeFileSync(initPw, `${password}\n`, { mode: 0o600 });
+  restrictToCurrentUser(initPw);
+  try {
+    await runInitdb(tools, [
+      `--pgdata=${safeData}`,
+      `--username=${USER}`,
+      "--auth=scram-sha-256",
+      `--pwfile=${initPw}`,
+      "--encoding=UTF8",
+      "--locale-provider=builtin",
+      "--locale=C",
+      "--builtin-locale=C.UTF-8",
+      "--no-sync",
+    ]);
+  } catch (err) {
+    fs.rmSync(realDataDir, { recursive: true, force: true });
+    fs.rmSync(pwFile, { force: true });
+    throw err;
+  } finally {
+    fs.rmSync(initPw, { force: true });
+  }
+  return { created: true, password, passwordFile: pwFile, dataDir: safeData, binDir: tools, realDataDir };
+}
+
+// ── Free port ──────────────────────────────────────────────────────────────────
+
+/** A port the OS says is free on 127.0.0.1 right now (another program can still take it before postgres binds: see the retry). */
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const { port } = server.address();
+      server.close(() => resolve(port));
+    });
+  });
+}
+
+// ── "SELECT 1": a minimal client (the main process has no database driver) ─────────────────────
+
+/**
+ * Connects to 127.0.0.1:port as postgres over scram-sha-256 and runs `select 1`. Resolves true; rejects with the server's
+ * error text or a timeout. The one thing it proves is that the server accepts this install's password.
+ */
+function probeSelectOne({ port, password, timeoutMs = 5000 }) {
+  return new Promise((resolve, reject) => {
+    const socket = net.connect({ host: "127.0.0.1", port });
+    let buffer = Buffer.alloc(0);
+    let settled = false;
+    const finish = (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      socket.destroy();
+      err ? reject(err) : resolve(true);
+    };
+    const timer = setTimeout(() => finish(new Error("Postgres did not answer in time.")), timeoutMs);
+    const nonce = crypto.randomBytes(18).toString("base64");
+    const firstBare = `n=,r=${nonce}`;
+    let serverFirst = "";
+    let salted = null;
+    let authMessage = "";
+    let queried = false;
+    let gotRow = false;
+
+    const message = (type, body) => {
+      const head = Buffer.alloc(type ? 5 : 4);
+      let at = 0;
+      if (type) head.write(type, at++);
+      head.writeInt32BE(body.length + 4, at);
+      return Buffer.concat([head, body]);
+    };
+    const hmac = (key, data) => crypto.createHmac("sha256", key).update(data).digest();
+
+    socket.on("error", (err) => finish(err));
+    socket.on("close", () => finish(new Error("Postgres closed the connection.")));
+    socket.on("connect", () => {
+      const params = Buffer.from(`user\0${USER}\0database\0${DATABASE}\0\0`, "utf8");
+      const protocol = Buffer.alloc(4);
+      protocol.writeInt32BE(196608);
+      socket.write(message(null, Buffer.concat([protocol, params])));
+    });
+    socket.on("data", (chunk) => {
+      buffer = Buffer.concat([buffer, chunk]);
+      while (buffer.length >= 5) {
+        const length = buffer.readInt32BE(1);
+        if (buffer.length < length + 1) return;
+        const type = String.fromCharCode(buffer[0]);
+        const body = buffer.subarray(5, length + 1);
+        buffer = buffer.subarray(length + 1);
+        try {
+          if (type === "E") return finish(new Error(`Postgres refused the connection: ${body.toString("utf8").replace(/\0/g, " ").trim()}`));
+          if (type === "R") {
+            const code = body.readInt32BE(0);
+            if (code === 10) {
+              const first = Buffer.from(`n,,${firstBare}`);
+              const length32 = Buffer.alloc(4);
+              length32.writeInt32BE(first.length);
+              socket.write(message("p", Buffer.concat([Buffer.from("SCRAM-SHA-256\0"), length32, first])));
+            } else if (code === 11) {
+              serverFirst = body.subarray(4).toString("utf8");
+              const fields = Object.fromEntries(serverFirst.split(",").map((part) => [part[0], part.slice(2)]));
+              if (!fields.r || !fields.r.startsWith(nonce)) return finish(new Error("Postgres sent an unexpected authentication reply."));
+              const finalNoProof = `c=biws,r=${fields.r}`;
+              authMessage = `${firstBare},${serverFirst},${finalNoProof}`;
+              salted = crypto.pbkdf2Sync(Buffer.from(password, "utf8"), Buffer.from(fields.s, "base64"), Number(fields.i), 32, "sha256");
+              const clientKey = hmac(salted, "Client Key");
+              const storedKey = crypto.createHash("sha256").update(clientKey).digest();
+              const signature = hmac(storedKey, authMessage);
+              const proof = Buffer.from(clientKey.map((byte, i) => byte ^ signature[i]));
+              socket.write(message("p", Buffer.from(`${finalNoProof},p=${proof.toString("base64")}`)));
+            } else if (code === 12) {
+              const expected = hmac(hmac(salted, "Server Key"), authMessage).toString("base64");
+              if (body.subarray(4).toString("utf8") !== `v=${expected}`) return finish(new Error("Postgres failed to prove its identity."));
+            } else if (code !== 0) {
+              return finish(new Error(`Postgres asked for an unsupported sign-in method (${code}).`));
+            }
+          } else if (type === "Z" && !queried) {
+            queried = true;
+            socket.write(message("Q", Buffer.from("select 1\0")));
+          } else if (type === "D") {
+            gotRow = true;
+          } else if (type === "Z" && queried) {
+            return gotRow ? finish() : finish(new Error("select 1 returned no row."));
+          }
+        } catch (err) {
+          return finish(err);
+        }
+      }
+    });
+  });
+}
+
+// ── Running servers ─────────────────────────────────────────────────────────────
+
+/** Servers this process started and has not stopped. */
+const running = new Set();
+
+/** Stops one server: `pg_ctl stop -m fast -w`, and only if that fails or the process lingers, a kill of that one PID tree. */
+function stopInstance(instance, timeoutSeconds = 15) {
+  const started = Date.now();
+  instance.stopping = true;
+  let graceful = true;
+  let detail = "";
+  if (pidAlive(instance.pid)) {
+    const result = spawnSync(
+      path.join(instance.binDir, "bin", "pg_ctl.exe"),
+      ["stop", "-D", instance.dataDir, "-m", "fast", "-w", "-t", String(timeoutSeconds)],
+      { windowsHide: true, encoding: "utf8", timeout: (timeoutSeconds + 5) * 1000 },
+    );
+    detail = `${result.stdout || ""}${result.stderr || ""}`.trim();
+    for (let i = 0; i < 60 && pidAlive(instance.pid); i++) sleepSync(50);
+    if (pidAlive(instance.pid)) {
+      graceful = false;
+      spawnSync("taskkill", ["/PID", String(instance.pid), "/T", "/F"], { windowsHide: true });
+      for (let i = 0; i < 60 && pidAlive(instance.pid); i++) sleepSync(50);
+    }
+  }
+  running.delete(instance);
+  return { graceful, ms: Date.now() - started, detail };
+}
+
+/**
+ * Starts the server. Makes the cluster first if there is none. Picks a free port on 127.0.0.1 (or tries `port` first), and
+ * if postgres cannot bind it or exits early, tries again with a new one, up to 3 times. Resolves when the server logs that
+ * it accepts connections AND a real `select 1` with the install's password succeeds.
+ *
+ *   dataDir     <userData>/pgdata
+ *   binDir      the postgres-bin folder (resources/postgres-bin when packaged)
+ *   logFile     default <dataDir>/../postgres.log (appended; started over when it passes 2 MB)
+ *   onExit      ({ code, unexpected }) when the postmaster process ends; unexpected = nobody asked it to stop
+ * Returns { port, password, pid, dataDir, realDataDir, binDir, logFile, created, startMs, stop(), url() }.
+ * `url()` is the DATABASE_URL: it contains the password, so never log it.
+ */
+async function startPostgres(options = {}) {
+  const { dataDir, binDir, passwordFile, logFile, onExit, port: preferredPort, roots, readyTimeoutMs = 60000 } = options;
+  const t0 = Date.now();
+  const cluster = await ensureCluster(dataDir, { binDir, passwordFile, roots });
+  const log = logFile ? path.resolve(logFile) : path.join(path.dirname(cluster.realDataDir), "postgres.log");
+  fs.mkdirSync(path.dirname(log), { recursive: true });
+  try {
+    if (fs.statSync(log).size > MAX_LOG_BYTES) fs.renameSync(log, `${log}.old`);
+  } catch {
+    // no log yet
+  }
+
+  let lastProblem = "";
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    const port = attempt === 1 && preferredPort ? preferredPort : await freePort();
+    const fd = fs.openSync(log, "a");
+    const offset = fs.fstatSync(fd).size;
+    const args = ["-D", cluster.dataDir, "-p", String(port), ...SETTINGS.flatMap((setting) => ["-c", setting])];
+    const child = spawn(path.join(cluster.binDir, "bin", "postgres.exe"), args, { stdio: ["ignore", fd, fd], windowsHide: true });
+    fs.closeSync(fd);
+
+    const instance = {
+      child,
+      pid: child.pid,
+      port,
+      password: cluster.password,
+      dataDir: cluster.dataDir,
+      realDataDir: cluster.realDataDir,
+      binDir: cluster.binDir,
+      logFile: log,
+      created: cluster.created,
+      stopping: false,
+      exited: null,
+      options: { dataDir, binDir, passwordFile, logFile, onExit, roots, readyTimeoutMs },
+    };
+    running.add(instance);
+    child.on("exit", (code) => {
+      instance.exited = { code };
+      running.delete(instance);
+      if (typeof onExit === "function") onExit({ code, unexpected: !instance.stopping });
+    });
+    let spawnError = null;
+    child.on("error", (err) => (spawnError = err));
+
+    // Wait for "ready to accept connections" (or an early death), then for a real query.
+    let ready = false;
+    const waitStart = Date.now();
+    while (Date.now() - waitStart < readyTimeoutMs) {
+      if (spawnError) break;
+      const text = readFrom(log, offset);
+      if (text.includes("database system is ready to accept connections")) {
+        ready = true;
+        break;
+      }
+      if (instance.exited) break;
+      await sleep(10);
+    }
+    if (ready) {
+      try {
+        for (let i = 0; ; i++) {
+          try {
+            await probeSelectOne({ port, password: cluster.password });
+            break;
+          } catch (err) {
+            if (i >= 20 || instance.exited) throw err;
+            await sleep(50);
+          }
+        }
+        const handle = Object.assign(instance, {
+          startMs: Date.now() - t0,
+          stop: () => stopInstance(instance),
+          url: () => `postgres://${USER}:${encodeURIComponent(cluster.password)}@127.0.0.1:${port}/${DATABASE}`,
+        });
+        return handle;
+      } catch (err) {
+        lastProblem = `The server started but a test query failed: ${err.message}`;
+      }
+    } else {
+      lastProblem = spawnError ? `Could not run postgres.exe: ${spawnError.message}` : lastLines(readFrom(log, offset)) || "postgres.exe stopped without saying why.";
+    }
+
+    // This attempt failed: make sure the process is gone (only this PID), then decide whether another port could help.
+    instance.stopping = true;
+    if (child.pid && pidAlive(child.pid)) spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { windowsHide: true });
+    running.delete(instance);
+    const text = readFrom(log, offset);
+    if (/lock file "postmaster\.pid" already exists/i.test(text) && /Is another postmaster/i.test(text)) {
+      throw new Error(`Another database server is already running on ${cluster.realDataDir}.\n${lastLines(text)}`);
+    }
+  }
+  throw new Error(`The database server did not start after ${MAX_ATTEMPTS} tries.\n${lastProblem}\nDetails are in ${log}`);
+}
+
+/** Stops every server this process started (called on every quit path). Returns what happened to each. Safe to call twice. */
+function stopPostgres() {
+  return [...running].map((instance) => stopInstance(instance));
+}
+
+module.exports = { startPostgres, stopPostgres, ensureCluster, probeSelectOne, asciiPath, freePort, SETTINGS, USER, DATABASE };

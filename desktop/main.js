@@ -17,6 +17,7 @@ const launchPolicy = require("./services/launchPolicy");
 const { findGameExe } = require("./services/exeFinder");
 const windowFit = require("./services/windowFit");
 const pcScan = require("./services/pcScan");
+const postgres = require("./services/postgres");
 
 const DEV_SERVER_URL = "http://localhost:5173";
 const isDev = !app.isPackaged;
@@ -69,6 +70,8 @@ const BACKEND_PORT = portFromEnv("RONINARC_BACKEND_PORT", 5000);
 const STARTUP_TIMEOUT_MS = 3 * 60 * 1000;
 let mongodProcess = null;
 let backendProcess = null;
+/** The PC's own Postgres server (services/postgres.js): { port, password, pid, url(), stop() }. */
+let postgresServer = null;
 
 function resourcePath(...segments) {
   const base = isDev ? __dirname : process.resourcesPath;
@@ -158,6 +161,29 @@ function startEmbeddedMongo() {
   });
 }
 
+/**
+ * Starts the PC's Postgres server (first launch: makes its data folder, a few seconds). It listens on 127.0.0.1 on a
+ * free port picked at each start; the backend gets the address, with this install's random password, as DATABASE_URL.
+ * That address is never written to a log.
+ */
+async function startEmbeddedPostgres() {
+  const dataDir = path.join(app.getPath("userData"), "pgdata");
+  const binDir = resourcePath("postgres-bin");
+  debugLog("startEmbeddedPostgres: dataDir=", dataDir, "binDir=", binDir, "exists=", fs.existsSync(path.join(binDir, "bin", "postgres.exe")));
+  const started = Date.now();
+  postgresServer = await postgres.startPostgres({
+    dataDir,
+    binDir,
+    onExit: ({ code, unexpected }) => {
+      debugLog("[postgres] exited with code", code);
+      if (!unexpected || quitting) return;
+      postgresServer = null;
+      reportCrash({ message: `The database stopped unexpectedly (exit code ${code}).`, where: "postgres.exit", level: "fatal" });
+    },
+  });
+  debugLog(`startEmbeddedPostgres: ready on port ${postgresServer.port}, pid ${postgresServer.pid}, ${postgresServer.created ? "new database folder, " : ""}${Date.now() - started} ms`);
+}
+
 // Every packaged install needs its own JWT signing secret -- shipping one
 // hardcoded value baked into the installer would let anyone who extracts it
 // forge auth tokens for every other install of the app. Generated once on
@@ -200,9 +226,9 @@ function startBackend(extraEnv = {}) {
         ELECTRON_RUN_AS_NODE: "1",
         ELECTRON_EMBEDDED: "1",
         MONGO_URI: `mongodb://127.0.0.1:${EMBEDDED_MONGO_PORT}/RoninArc`,
-        // The PC's Postgres (PGlite, in-process): its files live next to the rest of the app data.
-        PGLITE_DIR: path.join(app.getPath("userData"), "pgdata"),
-        DATABASE_URL: "", // an ambient DATABASE_URL would win over PGLITE_DIR; the app always uses its own database
+        // The PC's own Postgres server (started above); its address holds the install's password, so it is never logged.
+        DATABASE_URL: postgresServer.url(),
+        PGLITE_DIR: "", // the packaged app ships no PGlite: only the server above
         PORT: String(BACKEND_PORT),
         JWT_SECRET: getOrCreateJwtSecret(),
         // Structured JSON logs (offline record) live next to the app data.
@@ -285,6 +311,16 @@ function stopChildProcesses() {
     backendProcess.kill();
     backendProcess = null;
   }
+  // `pg_ctl stop -m fast`, not kill(): on Windows kill() is a hard stop, which would make every quit a crash recovery.
+  // Covers every way out of the app, including the update restart, which quits through app.quit() -> before-quit.
+  // It stops everything this process started, so it also catches a server that was still starting when the app quit.
+  try {
+    const stopped = postgres.stopPostgres();
+    if (stopped.length > 0) debugLog("[postgres] stopped", stopped.map((r) => `${r.graceful ? "cleanly" : "by force"} in ${r.ms} ms`).join(", "));
+  } catch (err) {
+    debugLog("[postgres] stop failed:", err.message || String(err));
+  }
+  postgresServer = null;
   if (mongodProcess) {
     // mongod handles SIGTERM as a clean shutdown request (flushes to disk,
     // closes its journal) -- do not force-kill it under normal shutdown.
@@ -613,14 +649,18 @@ app.whenReady().then(async () => {
   if (!isDev) {
     splash = createSplashWindow();
     try {
-      debugLog("app.whenReady: starting embedded mongo...");
+      debugLog("app.whenReady: starting embedded mongo and postgres...");
       // The key-proxy enrollment is a network call; it runs while the database starts instead of after.
       const onlineEnvPromise = keygateBackendEnv().catch((err) => {
         debugLog("keygate: failed", err && err.message ? err.message : String(err));
         return {};
       });
-      await startEmbeddedMongo();
-      debugLog("app.whenReady: embedded mongo ready, starting backend...");
+      // Both databases start at the same time (until Task 13 removes mongod); wait for both so a failure of one never
+      // leaves the other starting in the background while the app quits.
+      const databases = await Promise.allSettled([startEmbeddedMongo(), startEmbeddedPostgres()]);
+      const failed = databases.find((outcome) => outcome.status === "rejected");
+      if (failed) throw failed.reason;
+      debugLog("app.whenReady: embedded mongo and postgres ready, starting backend...");
       // Never blocks startup: offline, the library still works and enrollment is retried next launch.
       const onlineEnv = await onlineEnvPromise;
       // RoninArc Cloud: this PC's library can sync with the phone app (Settings -> RoninArc Cloud).
@@ -672,6 +712,12 @@ app.on("window-all-closed", () => {
 });
 
 app.on("before-quit", () => {
+  quitting = true;
+  stopChildProcesses();
+});
+
+// Last chance on every quit path (all of them are idempotent): the database server must never be left to a hard kill.
+app.on("will-quit", () => {
   quitting = true;
   stopChildProcesses();
 });

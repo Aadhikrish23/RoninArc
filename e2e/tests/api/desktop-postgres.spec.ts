@@ -1,0 +1,362 @@
+import { execFileSync, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { test, expect } from "@playwright/test";
+
+// The packaged app runs its own postgres.exe, started and stopped by the Electron main process
+// (desktop/services/postgres.js) from the trimmed binaries made by desktop/scripts/fetch-postgres.js.
+// These tests run the real server: they need backend/node_modules/@embedded-postgres (already installed for the e2e cloud).
+/* eslint-disable @typescript-eslint/no-require-imports */
+const desktop = path.resolve(__dirname, "../../../desktop");
+const fetchPostgres = require(path.join(desktop, "scripts", "fetch-postgres.js"));
+const postgres = require(path.join(desktop, "services", "postgres.js"));
+const pgBackup = require(path.join(desktop, "services", "pgBackup.js"));
+const pg = require(require.resolve("pg", { paths: [path.resolve(__dirname, "../..")] }));
+/* eslint-enable @typescript-eslint/no-require-imports */
+
+// A slow disk or Defender scanning fresh binaries can make initdb take several seconds.
+test.setTimeout(180_000);
+test.describe.configure({ mode: "serial" });
+
+const BASE = process.env.PG4R_DIR ? path.resolve(process.env.PG4R_DIR) : fs.mkdtempSync(path.join(os.tmpdir(), "roninarc-pg-"));
+let binDir: string;
+let counter = 0;
+const started: Array<{ stop(): unknown }> = [];
+
+/** A fresh empty folder per test, under BASE (an E:\ path in the author's runs, the temp folder elsewhere). */
+const fresh = (name: string) => {
+  const dir = path.join(BASE, `${name}-${process.pid}-${++counter}`);
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+};
+const junctionRoot = () => fresh("junctions");
+
+async function query(handle: { port: number; password: string }, sql: string) {
+  const client = new pg.Client({ host: "127.0.0.1", port: handle.port, user: "postgres", password: handle.password, database: "postgres" });
+  await client.connect();
+  try {
+    return (await client.query(sql)).rows as Array<Record<string, string>>;
+  } finally {
+    await client.end();
+  }
+}
+
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const logText = (dir: string) => fs.readFileSync(path.join(dir, "postgres.log"), "utf8");
+
+test.beforeAll(() => {
+  binDir = path.join(BASE, "postgres-bin");
+  fetchPostgres.trimPostgres({ destDir: binDir });
+});
+
+test.afterEach(() => {
+  // Anything a test left running is stopped by its own handle (PID), never by name or port.
+  for (const handle of started.splice(0)) {
+    try {
+      handle.stop();
+    } catch {
+      // already stopped
+    }
+  }
+});
+
+test.afterAll(() => {
+  postgres.stopPostgres();
+  if (!process.env.PG4R_DIR) fs.rmSync(BASE, { recursive: true, force: true });
+});
+
+test.describe("trimmed binaries (fetch-postgres.js)", () => {
+  test("keeps exactly the listed files and the trimmed folder still runs @positive", () => {
+    const planned = fetchPostgres.plannedFiles(fetchPostgres.SOURCE);
+    const have = fetchPostgres.listFiles(binDir).filter((f: string) => f !== ".roninarc-trim");
+    expect(have).toEqual(planned);
+    for (const f of fetchPostgres.KEEP_FILES) expect(have, f).toContain(f);
+    // Nothing from the dropped list sneaks in: no client tools, installer GUI libraries or translations.
+    expect(have.filter((f: string) => /pg_dump|psql|wx.*\.dll|libcurl|libssl|share\/locale|share\/doc/.test(f))).toEqual([]);
+    for (const exe of ["postgres.exe", "initdb.exe", "pg_ctl.exe"]) {
+      expect(spawnSync(path.join(binDir, "bin", exe), ["--version"], { encoding: "utf8" }).stdout, exe).toMatch(/\b17\./);
+    }
+    const bytes = have.reduce((sum: number, f: string) => sum + fs.statSync(path.join(binDir, f)).size, 0);
+    expect(bytes).toBeLessThan(60 * 1024 * 1024); // 51 MB measured; the untrimmed package is 103 MB
+  });
+
+  test("a second run with nothing changed copies nothing; a missing source file fails closed @negative", () => {
+    expect(fetchPostgres.trimPostgres({ destDir: binDir }).skipped).toBe(true);
+    const empty = fresh("empty-source");
+    expect(() => fetchPostgres.trimPostgres({ sourceDir: empty, destDir: fresh("dest") })).toThrow(/not found/);
+    const partial = fresh("partial-source");
+    fs.mkdirSync(path.join(partial, "bin"), { recursive: true });
+    fs.writeFileSync(path.join(partial, "bin", "postgres.exe"), "x");
+    expect(() => fetchPostgres.trimPostgres({ sourceDir: partial, destDir: fresh("dest2") })).toThrow(/no share\/timezone|missing/);
+  });
+});
+
+test.describe("packaging", () => {
+  test("the installer ships postgres-bin and no PGlite files; predist trims the binaries @positive", () => {
+    const pkg = JSON.parse(fs.readFileSync(path.join(desktop, "package.json"), "utf8"));
+    const resources = pkg.build.extraResources as Array<{ from: string; to: string }>;
+    expect(resources).toContainEqual({ from: "postgres-bin", to: "postgres-bin" });
+    expect(resources.map((r) => r.from)).not.toContain("backend-bundle/node_modules");
+    expect(pkg.scripts.predist).toContain("node scripts/fetch-postgres.js");
+    const bundler = fs.readFileSync(path.join(desktop, "scripts", "bundle-backend.js"), "utf8");
+    expect(bundler).not.toMatch(/copyPglite|PGLITE_FILES/);
+    expect(bundler).toMatch(/external:.*@electric-sql\/pglite/);
+    const main = fs.readFileSync(path.join(desktop, "main.js"), "utf8");
+    expect(main).not.toMatch(/PGLITE_DIR: path\.join/); // the app never points the backend at a PGlite folder
+    expect(main).toMatch(/DATABASE_URL: postgresServer\.url\(\)/);
+    expect(fs.readFileSync(path.resolve(desktop, "..", ".gitignore"), "utf8") + fs.readFileSync(path.join(desktop, ".gitignore"), "utf8")).toMatch(/postgres-bin\//);
+  });
+
+  test("main.js stops the database on every way out, and never logs its address @positive", () => {
+    const main = fs.readFileSync(path.join(desktop, "main.js"), "utf8");
+    for (const hook of ["window-all-closed", "before-quit", "will-quit"]) {
+      const body = main.slice(main.indexOf(`app.on("${hook}"`));
+      expect(body.slice(0, 300), hook).toContain("stopChildProcesses()");
+    }
+    expect(main).toContain("postgres.stopPostgres()");
+    // Nothing that mentions the URL or password goes to debugLog.
+    expect(main.split("\n").filter((l) => /debugLog/.test(l) && /\.url\(\)|password|DATABASE_URL/i.test(l))).toEqual([]);
+  });
+});
+
+test.describe("server lifecycle (postgres.js)", () => {
+  test("first start makes the cluster with a random password; a second start reuses it and keeps the data @positive", async () => {
+    const root = fresh("userdata");
+    const dataDir = path.join(root, "pgdata");
+    const options = { dataDir, binDir, roots: [junctionRoot()] };
+
+    const first = await postgres.startPostgres(options);
+    started.push(first);
+    expect(first.created).toBe(true);
+    expect(first.port).toBeGreaterThan(1023);
+    expect(first.password).toMatch(/^[0-9a-f]{48}$/);
+    expect(fs.readFileSync(path.join(root, "pg-password"), "utf8").trim()).toBe(first.password);
+    expect(fs.existsSync(path.join(dataDir, "PG_VERSION"))).toBe(true);
+    expect(first.url()).toBe(`postgres://postgres:${first.password}@127.0.0.1:${first.port}/postgres`);
+
+    // The tuned flags are applied, and the server answers a real query with the install's password.
+    const settings = await query(first, "select current_setting('shared_buffers') sb, current_setting('max_connections') mc, current_setting('wal_level') wl, current_setting('listen_addresses') la, version() v");
+    expect(settings[0]).toMatchObject({ sb: "16MB", mc: "20", wl: "minimal", la: "127.0.0.1" });
+    expect(settings[0].v).toMatch(/PostgreSQL 17/);
+    await query(first, "create table gate_a (n int); insert into gate_a values (42)");
+
+    // Only the loopback address listens: nothing on IPv6 (so no firewall prompt either).
+    const onV6 = await new Promise<boolean>((resolve) => {
+      const s = net.connect({ host: "::1", port: first.port });
+      s.once("connect", () => (s.destroy(), resolve(true)));
+      s.once("error", () => resolve(false));
+    });
+    expect(onV6).toBe(false);
+
+    const stop = first.stop();
+    expect(stop.graceful).toBe(true);
+    expect(alive(first.pid)).toBe(false);
+
+    const second = await postgres.startPostgres(options);
+    started.push(second);
+    expect(second.created).toBe(false);
+    expect(second.password).toBe(first.password);
+    expect((await query(second, "select n from gate_a"))[0].n).toBe(42);
+    second.stop();
+  });
+
+  test("stopping is graceful: the next start finds a clean shutdown, not crash recovery @positive", async () => {
+    const root = fresh("userdata");
+    const options = { dataDir: path.join(root, "pgdata"), binDir };
+    const first = await postgres.startPostgres(options);
+    started.push(first);
+    const client = new pg.Client({ host: "127.0.0.1", port: first.port, user: "postgres", password: first.password, database: "postgres" });
+    await client.connect(); // a connected client does not slow or break a fast stop
+    const t0 = Date.now();
+    const stop = first.stop();
+    const took = Date.now() - t0;
+    client.on("error", () => undefined);
+    await client.end().catch(() => undefined);
+    expect(stop.graceful).toBe(true);
+    expect(took).toBeLessThan(10_000);
+    expect(alive(first.pid)).toBe(false);
+    expect(fs.existsSync(path.join(root, "pgdata", "postmaster.pid"))).toBe(false);
+
+    const second = await postgres.startPostgres(options);
+    started.push(second);
+    const log = logText(root);
+    const afterFirstStop = log.slice(log.lastIndexOf("database system is shut down"));
+    expect(log).toContain("database system is shut down");
+    expect(afterFirstStop).not.toMatch(/was interrupted|not properly shut down|automatic recovery/);
+    second.stop();
+  });
+
+  test("a stale postmaster.pid after a hard kill still starts, by crash recovery with the data intact @negative", async () => {
+    const root = fresh("userdata");
+    const options = { dataDir: path.join(root, "pgdata"), binDir };
+    const first = await postgres.startPostgres(options);
+    started.push(first);
+    await query(first, "create table survivors (n int); insert into survivors select generate_series(1, 500)");
+    // The test's own server, by PID: a hard kill of its whole tree, like a crashed app or a power cut.
+    spawnSync("taskkill", ["/PID", String(first.pid), "/T", "/F"], { windowsHide: true });
+    await expect.poll(() => alive(first.pid), { timeout: 10_000 }).toBe(false);
+    expect(fs.existsSync(path.join(root, "pgdata", "postmaster.pid"))).toBe(true); // the stale file is still there
+
+    const second = await postgres.startPostgres(options);
+    started.push(second);
+    expect((await query(second, "select count(*)::int c from survivors"))[0].c).toBe(500);
+    expect(logText(root)).toMatch(/not properly shut down|automatic recovery/);
+    second.stop();
+  });
+
+  test("a port already in use is skipped: the server starts on another one @negative", async () => {
+    const root = fresh("userdata");
+    // Take a port on the loopback address, then ask for exactly that port.
+    const blocker = net.createServer();
+    await new Promise<void>((resolve) => blocker.listen(0, "127.0.0.1", () => resolve()));
+    const busy = (blocker.address() as net.AddressInfo).port;
+    try {
+      const handle = await postgres.startPostgres({ dataDir: path.join(root, "pgdata"), binDir, port: busy });
+      started.push(handle);
+      expect(handle.port).not.toBe(busy);
+      expect((await query(handle, "select 1 as one"))[0].one).toBe(1);
+      expect(logText(root)).toMatch(/could not bind|Only one usage|Address already in use/i);
+      handle.stop();
+    } finally {
+      blocker.close();
+    }
+  });
+
+  test("the wrong password is refused: scram-sha-256 is enforced @negative", async () => {
+    const root = fresh("userdata");
+    const handle = await postgres.startPostgres({ dataDir: path.join(root, "pgdata"), binDir });
+    started.push(handle);
+    await expect(postgres.probeSelectOne({ port: handle.port, password: "not-the-password" })).rejects.toThrow(/password authentication failed|refused/i);
+    await expect(postgres.probeSelectOne({ port: handle.port, password: handle.password })).resolves.toBe(true);
+    handle.stop();
+  });
+
+  test("a cluster with its password file missing is an error, not a silent new database @negative", async () => {
+    const root = fresh("userdata");
+    const options = { dataDir: path.join(root, "pgdata"), binDir };
+    const first = await postgres.startPostgres(options);
+    started.push(first);
+    first.stop();
+    fs.rmSync(path.join(root, "pg-password"));
+    await expect(postgres.startPostgres(options)).rejects.toThrow(/password file/);
+  });
+
+  test("a data folder and a program folder with non-ANSI names work through ASCII junctions @positive", async () => {
+    const root = fresh("userdata");
+    const odd = path.join(root, "データ Данные 数据");
+    const dataDir = path.join(odd, "pgdata");
+    const oddBin = path.join(odd, "postgres-bin");
+    fs.mkdirSync(odd, { recursive: true });
+    fs.cpSync(binDir, oddBin, { recursive: true });
+    const roots = [junctionRoot()];
+
+    const handle = await postgres.startPostgres({ dataDir, binDir: oddBin, roots, logFile: path.join(root, "postgres.log") });
+    started.push(handle);
+    expect(/^[\x00-\x7f]*$/.test(handle.dataDir)).toBe(true); // what the server tools were given
+    expect(handle.dataDir).not.toBe(dataDir);
+    expect((await query(handle, "select 1 as one"))[0].one).toBe(1);
+    // The files are in the real folder (the junction is only a way in).
+    expect(fs.existsSync(path.join(dataDir, "PG_VERSION"))).toBe(true);
+    expect(fs.existsSync(path.join(odd, "pg-password"))).toBe(true);
+    expect(handle.stop().graceful).toBe(true);
+
+    const again = await postgres.startPostgres({ dataDir, binDir: oddBin, roots, logFile: path.join(root, "postgres.log") });
+    started.push(again);
+    expect(again.created).toBe(false);
+    again.stop();
+  });
+
+  test("an initdb that was cut short leaves a folder that is cleared and made again @negative", async () => {
+    const root = fresh("userdata");
+    const dataDir = path.join(root, "pgdata");
+    fs.mkdirSync(path.join(dataDir, "base"), { recursive: true });
+    fs.writeFileSync(path.join(dataDir, "base", "junk"), "half-written");
+    const handle = await postgres.startPostgres({ dataDir, binDir });
+    started.push(handle);
+    expect(handle.created).toBe(true);
+    expect((await query(handle, "select 1 as one"))[0].one).toBe(1);
+    handle.stop();
+  });
+
+  test("stopPostgres() stops every server this process started and is safe to call twice @positive", async () => {
+    const a = await postgres.startPostgres({ dataDir: path.join(fresh("userdata"), "pgdata"), binDir });
+    started.push(a);
+    const results = postgres.stopPostgres();
+    expect(results).toHaveLength(1);
+    expect(results[0].graceful).toBe(true);
+    expect(alive(a.pid)).toBe(false);
+    expect(postgres.stopPostgres()).toEqual([]);
+  });
+});
+
+test.describe("cold-copy backup (pgBackup.js)", () => {
+  test("backup, change, restore: the restored folder starts with the backed-up data @positive", async () => {
+    const root = fresh("userdata");
+    const dataDir = path.join(root, "pgdata");
+    const options = { dataDir, binDir };
+    let handle = await postgres.startPostgres(options);
+    started.push(handle);
+    await query(handle, "create table saved (n int); insert into saved select generate_series(1, 1000)");
+
+    const outcome = await pgBackup.coldBackup(handle, path.join(root, "backup"));
+    handle = outcome.instance;
+    started.push(handle);
+    expect(outcome.backup.downtimeMs).toBeLessThan(20_000);
+    expect(handle.port).toBe(outcome.instance.port);
+    expect(fs.existsSync(path.join(root, "backup", "pgdata", "PG_VERSION"))).toBe(true);
+    expect(fs.existsSync(path.join(root, "backup", "pgdata", "postmaster.pid"))).toBe(false);
+    expect(fs.existsSync(path.join(root, "backup", "pg-password"))).toBe(true);
+    // The live server came back with its data after the copy.
+    expect((await query(handle, "select count(*)::int c from saved"))[0].c).toBe(1000);
+
+    await query(handle, "insert into saved values (-1); drop table if exists gone; create table gone (n int)");
+    handle.stop();
+    const restored = pgBackup.restoreColdBackup({ backupDir: path.join(root, "backup"), dataDir });
+    expect(restored.keptAs).toBe(`${dataDir}.before-restore`);
+
+    handle = await postgres.startPostgres(options);
+    started.push(handle);
+    expect(handle.created).toBe(false);
+    expect((await query(handle, "select count(*)::int c from saved"))[0].c).toBe(1000);
+    expect(await query(handle, "select to_regclass('gone')::text r")).toEqual([{ r: null }]);
+    handle.stop();
+  });
+
+  test("restoring over a running server, or from a folder that is not a backup, is refused @negative", async () => {
+    const root = fresh("userdata");
+    const dataDir = path.join(root, "pgdata");
+    const handle = await postgres.startPostgres({ dataDir, binDir });
+    started.push(handle);
+    expect(() => pgBackup.restoreColdBackup({ backupDir: fresh("not-a-backup"), dataDir })).toThrow(/not a RoninArc database backup/);
+    const outcome = await pgBackup.coldBackup(handle, path.join(root, "backup"));
+    started.push(outcome.instance);
+    expect(() => pgBackup.restoreColdBackup({ backupDir: path.join(root, "backup"), dataDir })).toThrow(/is running/);
+    await expect(pgBackup.coldBackup(outcome.instance, path.join(root, "backup"))).rejects.toThrow(/not empty/);
+    outcome.instance.stop();
+  });
+});
+
+test.describe("password file", () => {
+  test("only the current Windows user can read pg-password @positive", async () => {
+    const root = fresh("userdata");
+    const handle = await postgres.startPostgres({ dataDir: path.join(root, "pgdata"), binDir });
+    started.push(handle);
+    const acl = execFileSync("icacls", [path.join(root, "pg-password")], { encoding: "utf8" });
+    const entries = acl.split(/\r?\n/).filter((line) => /:\(|:\s*\(/.test(line) || /\(F\)|\(I\)/.test(line));
+    expect(acl).toContain(os.userInfo().username);
+    expect(acl).not.toMatch(/Everyone|BUILTIN\\Users|Authenticated Users/);
+    expect(entries.length).toBeGreaterThan(0);
+    handle.stop();
+  });
+});

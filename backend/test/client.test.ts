@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { initDb, db, closeDb } from "../src/db/client";
+import { initDb, db, closeDb, pgAdapter, EMBEDDED_POOL_MAX } from "../src/db/client";
 import pg from "pg";
 import { engine, testEnv } from "./helpers";
 
@@ -97,4 +97,13 @@ test("timestamps round-trip whatever time zone the Postgres server is set to", {
     await admin.end();
     await cleanup();
   }
+});
+
+test("the packaged PC app limits its connection pool to 4; the cloud keeps the driver default; the UTC pin stays", () => {
+  const configOf = (env: NodeJS.ProcessEnv) => (pgAdapter("postgres://u:p@127.0.0.1:1/db", env) as unknown as { config: { max?: number; options?: string } }).config;
+  assert.equal(configOf({ ELECTRON_EMBEDDED: "1" }).max, EMBEDDED_POOL_MAX);
+  assert.equal(EMBEDDED_POOL_MAX, 4);
+  assert.equal(configOf({}).max, undefined);
+  assert.equal(configOf({ ELECTRON_EMBEDDED: "0" }).max, undefined);
+  for (const env of [{ ELECTRON_EMBEDDED: "1" }, {}]) assert.equal(configOf(env).options, "-c timezone=UTC");
 });

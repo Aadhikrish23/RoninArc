@@ -16,21 +16,6 @@ function loadEsbuild() {
   return require(require.resolve("esbuild", { paths: [path.join(root, "frontend"), path.join(root, "backend"), root] }));
 }
 
-// Only what PGlite needs to start and run (the CommonJS entry, the Postgres wasm and its data files, the initdb wasm):
-// without the ESM copies, source maps, type files and the ~20 optional extension archives (27 MB -> ~16 MB).
-const PGLITE_FILES = ["package.json", "LICENSE", "dist/index.cjs", "dist/pglite.wasm", "dist/pglite.data", "dist/initdb.wasm"];
-
-function copyPglite() {
-  const from = path.join(root, "backend", "node_modules", "@electric-sql", "pglite");
-  if (!fs.existsSync(path.join(from, "package.json"))) throw new Error(`PGlite is not installed at ${from}: run npm install in backend/`);
-  const to = path.join(outDir, "node_modules", "@electric-sql", "pglite");
-  for (const file of PGLITE_FILES) {
-    fs.mkdirSync(path.dirname(path.join(to, file)), { recursive: true });
-    fs.copyFileSync(path.join(from, file), path.join(to, file));
-  }
-  console.log(`pglite copied next to server.js: ${PGLITE_FILES.length} files`);
-}
-
 async function main() {
   const esbuild = loadEsbuild();
   fs.rmSync(outDir, { recursive: true, force: true });
@@ -47,12 +32,11 @@ async function main() {
     legalComments: "none",
     logLevel: "warning",
     // Only used when the app is NOT embedded (see backend/src/app.ts): never loaded here.
-    // PGlite (the PC's Postgres) cannot be inlined: it loads its .wasm and .data files relative to its own module.
-    // It is copied next to server.js instead (copyPglite below).
-    external: ["swagger-ui-express", "swagger-ui-dist", "@electric-sql/pglite"],
+    // PGlite (and its Prisma adapter) are for unit tests and local e2e only: backend/src/db/client.ts imports them
+    // lazily, when PGLITE_DIR is set. The packaged app talks to its own Postgres server through DATABASE_URL and ships neither.
+    external: ["swagger-ui-express", "swagger-ui-dist", "@electric-sql/pglite", "pglite-prisma-adapter"],
     metafile: true,
   });
-  copyPglite();
   const size = fs.statSync(path.join(outDir, "server.js")).size;
   console.log(`backend bundled: server.js ${(size / 1024 / 1024).toFixed(1)} MB, ${Object.keys(result.metafile.inputs).length} source files -> 1`);
 }

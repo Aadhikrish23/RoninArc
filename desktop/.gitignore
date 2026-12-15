@@ -6,6 +6,10 @@ node_modules/
 # (run automatically before packaging), never committed.
 mongodb-bin/
 
+# Trimmed PostgreSQL server binaries (about 51 MB), copied from backend/node_modules by scripts/fetch-postgres.js
+# (run automatically before packaging), never committed.
+postgres-bin/
+
 # Built frontend bundle -- regenerated fresh by predist (see package.json)
 # from ../frontend on every package build. Was a stale, manually-committed
 # copy from the project's very first commit until this was added; never
