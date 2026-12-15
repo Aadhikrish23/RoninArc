@@ -1,8 +1,9 @@
 import crypto from "crypto";
 import bcryptjs from "bcryptjs";
-import usermodel, { displayNameOf } from "./models/User";
-import PasswordReset from "./models/PasswordReset";
-import RefreshToken from "./models/RefreshToken";
+import { db } from "../../db/client";
+import { newId } from "../../db/ids";
+import { workspaceIdFor } from "../../db/workspace";
+import { displayNameOf, findUserByEmail, findUserById } from "./userStore";
 import { cutOffTokens } from "./tokenCutoff";
 import { MIN_PASSWORD_LENGTH } from "./authService";
 import AppError from "../../shared/errors/AppError";
@@ -25,15 +26,17 @@ const publicUrl = () => (process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_U
 export async function requestPasswordReset(identifier: string): Promise<void> {
   const value = String(identifier ?? "").trim().toLowerCase();
   if (!value || !value.includes("@")) throw new AppError("Enter your email address.", 400);
-  const user: any = await usermodel.findOne({ email: new RegExp(`^${value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i") }).lean();
+  const user = await findUserByEmail(value);
   if (!user?.email) {
     log.info("password reset requested for an unknown account or one without email");
     return;
   }
   // One live link at a time.
-  await PasswordReset.deleteMany({ userId: user._id, usedAt: null });
+  await db().passwordReset.deleteMany({ where: { userId: user.id, usedAt: null } });
   const token = crypto.randomBytes(32).toString("base64url");
-  await PasswordReset.create({ userId: user._id, tokenHash: hash(token), expiresAt: new Date(Date.now() + LINK_MINUTES * 60_000) });
+  await db().passwordReset.create({
+    data: { id: newId(), userId: user.id, workspaceId: await workspaceIdFor(user.id), tokenHash: hash(token), expiresAt: new Date(Date.now() + LINK_MINUTES * 60_000) },
+  });
 
   const link = `${publicUrl()}/auth/reset-password?token=${encodeURIComponent(token)}`;
   const name = escapeHtml(displayNameOf(user));
@@ -58,17 +61,18 @@ export async function resetPassword(token: string, password: string): Promise<vo
   // One conditional update claims the link (unused and unexpired), so two requests with the same
   // link can't both get through.
   const now = new Date();
-  const reset: any = await PasswordReset.findOneAndUpdate(
-    { tokenHash: hash(String(token ?? "")), usedAt: null, expiresAt: { $gt: now } },
-    { $set: { usedAt: now } },
+  const [reset] = await db().$queryRawUnsafe<{ user_id: string }[]>(
+    `UPDATE roninarc.password_resets SET used_at = $2::timestamptz, updated_at = $2::timestamptz
+     WHERE token_hash = $1 AND used_at IS NULL AND expires_at > $2::timestamptz RETURNING user_id`,
+    hash(String(token ?? "")),
+    now.toISOString(),
   );
   if (!reset) throw new AppError("This reset link has expired or was already used. Ask for a new one.", 400);
-  const user = await usermodel.findById(reset.userId);
+  const user = await findUserById(reset.user_id);
   if (!user) throw new AppError("This reset link has expired or was already used. Ask for a new one.", 400);
-  user.passwordHash = await bcryptjs.hash(plain, 11);
-  await user.save();
-  await RefreshToken.deleteMany({ userId: user._id });
-  await cutOffTokens(String(user._id));
+  await db().user.update({ where: { id: user.id }, data: { passwordHash: await bcryptjs.hash(plain, 11) } });
+  await db().refreshToken.deleteMany({ where: { userId: user.id } });
+  await cutOffTokens(user.id);
 }
 
 /** The page a reset link opens: a small form, no app needed. */

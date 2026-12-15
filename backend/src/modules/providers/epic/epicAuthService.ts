@@ -1,24 +1,24 @@
 import AppError from "../../../shared/errors/AppError";
-import User from "../../auth/models/User";
+import { clearProvider, patchProvider, readProviders, setProvider } from "../../auth/userStore";
 import epicApiService from "./epicApiService";
 import EpicOwnership from "./models/EpicOwnership";
 
 const getStatus = async (userId: string) => {
-  const user = await User.findById(userId);
-  const count = user?.providers?.epic
+  const { epic } = await readProviders(userId);
+  const count = epic
     ? await EpicOwnership.countDocuments({ userId, provider: "epic" })
     : 0;
 
   return {
-    connected: !!user?.providers?.epic,
+    connected: !!epic,
 
-    displayName: user?.providers?.epic?.displayName || null,
+    displayName: epic?.displayName || null,
 
-    connectedAt: user?.providers?.epic?.connectedAt || null,
+    connectedAt: epic?.connectedAt || null,
 
     importedGames: count,
 
-    lastSync: user?.providers?.epic?.lastSyncAt || null,
+    lastSync: epic?.lastSyncAt || null,
   };
 };
 
@@ -32,36 +32,22 @@ const connect = async (
     accessTokenExpiresAt?: Date;
   },
 ) => {
-  const user = await User.findByIdAndUpdate(
-    userId,
-    {
-      $set: {
-        "providers.epic": {
-          ...provider,
-          connectedAt: new Date(),
-        },
-      },
-    },
-    {
-      new: true,
-    },
-  );
+  await setProvider(userId, "epic", {
+    ...provider,
+    connectedAt: new Date(),
+  });
 
-  return user?.providers?.epic;
+  return (await readProviders(userId)).epic;
 };
 
 const disconnect = async (userId: string) => {
-  await User.findByIdAndUpdate(userId, {
-    $unset: {
-      "providers.epic": "",
-    },
-  });
+  await clearProvider(userId, "epic");
 };
 
 const verifyConnection = async (userId: string) => {
-  const user = await User.findById(userId);
+  const { epic } = await readProviders(userId);
 
-  if (!user?.providers?.epic) {
+  if (!epic) {
     return {
       connected: false,
     };
@@ -69,20 +55,20 @@ const verifyConnection = async (userId: string) => {
 
   return {
     connected: true,
-    displayName: user.providers.epic.displayName,
-    epicAccountId: user.providers.epic.epicAccountId,
+    displayName: epic.displayName,
+    epicAccountId: epic.epicAccountId,
   };
 };
 
 const verifyEpicToken = async (userId: string) => {
-  const user = await User.findById(userId);
+  const { epic } = await readProviders(userId);
 
-  if (!user?.providers?.epic?.accessToken) {
+  if (!epic?.accessToken) {
     throw new Error("No Epic token found");
   }
 
   const profile = await epicApiService.verifyToken(
-    user.providers.epic.accessToken,
+    epic.accessToken,
   );
 
   return profile;
@@ -99,13 +85,11 @@ const getLoginUrl = () => {
   );
 };
 const getValidAccessToken = async (userId: string) => {
-  const user = await User.findById(userId);
+  const { epic } = await readProviders(userId);
 
-  if (!user?.providers?.epic) {
+  if (!epic) {
     throw new AppError("Epic account is not connected. Please reconnect.", 400);
   }
-
-  const epic = user.providers.epic;
 
   const expired =
     !epic.accessTokenExpiresAt || epic.accessTokenExpiresAt < new Date();
@@ -116,14 +100,12 @@ const getValidAccessToken = async (userId: string) => {
 
   const tokenData = await epicApiService.refreshAccessToken(epic.refreshToken);
 
-  await User.findByIdAndUpdate(userId, {
-    $set: {
-      "providers.epic.accessToken": tokenData.access_token,
+  await patchProvider(userId, "epic", {
+    accessToken: tokenData.access_token,
 
-      "providers.epic.accessTokenExpiresAt": new Date(tokenData.expires_at),
+    accessTokenExpiresAt: new Date(tokenData.expires_at),
 
-      "providers.epic.refreshToken": tokenData.refresh_token,
-    },
+    refreshToken: tokenData.refresh_token,
   });
 
   return tokenData.access_token;

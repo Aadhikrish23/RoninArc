@@ -1,0 +1,67 @@
+import { db, onDbClose, type Db } from "./client";
+import { newId } from "./ids";
+
+/** A Prisma client or the transaction client of `db().$transaction(async (tx) => ...)`. */
+type Tx = Pick<Db, "workspace" | "user">;
+
+/**
+ * Makes a user's personal workspace and points the user at it. Call it inside the transaction that creates the user (the user row
+ * must exist by then), so an account never exists without its workspace. Returns the workspace id.
+ */
+export async function createPersonalWorkspace(tx: Tx, userId: string, name: string): Promise<string> {
+  const id = newId();
+  await tx.workspace.create({ data: { id, name: name || "Personal", ownerUserId: userId } });
+  await tx.user.updateMany({ where: { id: userId }, data: { personalWorkspaceId: id } });
+  return id;
+}
+
+const cache = new Map<string, string>();
+const inFlight = new Map<string, Promise<string>>();
+
+/** Forgets every remembered workspace id. `closeDb()` calls it; so do callers that delete or re-id an account. */
+export function clearWorkspaceCache(): void {
+  cache.clear();
+  inFlight.clear();
+}
+onDbClose(clearWorkspaceCache);
+
+/** Forgets one user's remembered workspace id (their account was deleted or moved to another id). */
+export function forgetWorkspace(userId: string): void {
+  cache.delete(userId);
+  inFlight.delete(userId);
+}
+
+async function lookup(userId: string): Promise<string> {
+  const user = await db().user.findUnique({ where: { id: userId }, select: { personalWorkspaceId: true, displayName: true, username: true } });
+  if (!user) throw new Error("User not found");
+  if (user.personalWorkspaceId) return user.personalWorkspaceId;
+  // An account from before workspaces: it gets its own now.
+  return db().$transaction(async (tx) => {
+    const again = await tx.user.findUnique({ where: { id: userId }, select: { personalWorkspaceId: true } });
+    if (again?.personalWorkspaceId) return again.personalWorkspaceId;
+    return createPersonalWorkspace(tx, userId, user.displayName || user.username);
+  });
+}
+
+/**
+ * The id of the user's personal workspace, which every row they own carries in `workspace_id`. Remembered per process, and
+ * several callers asking at once share one lookup (and so one new workspace for an account that had none).
+ */
+export function workspaceIdFor(userId: string): Promise<string> {
+  const known = cache.get(userId);
+  if (known) return Promise.resolve(known);
+  let pending = inFlight.get(userId);
+  if (!pending) {
+    pending = lookup(userId)
+      .then((id) => {
+        // Only if the cache was not cleared (or the database closed) meanwhile.
+        if (inFlight.get(userId) === pending) cache.set(userId, id);
+        return id;
+      })
+      .finally(() => {
+        if (inFlight.get(userId) === pending) inFlight.delete(userId);
+      });
+    inFlight.set(userId, pending);
+  }
+  return pending;
+}

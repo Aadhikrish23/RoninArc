@@ -14,6 +14,12 @@ type State = { db: Db; base: PrismaClient; pglite: PgliteHandle | null };
 
 let state: State | null = null;
 let starting: Promise<Db> | null = null;
+const closeHooks: (() => void)[] = [];
+
+/** Runs `hook` whenever the database is closed, so caches keyed on its rows never outlive it. */
+export function onDbClose(hook: () => void): void {
+  closeHooks.push(hook);
+}
 
 /**
  * Connects to the database named by the environment, brings its schema up to date and returns the shared client.
@@ -79,6 +85,7 @@ export async function closeDb(): Promise<void> {
   if (starting) await starting.catch(() => undefined);
   const current = state;
   state = null;
+  for (const hook of closeHooks) hook();
   if (current) await shutdown(current.base, current.pglite);
 }
 

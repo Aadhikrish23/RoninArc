@@ -1,5 +1,7 @@
+import crypto from "node:crypto";
 import path from "node:path";
 import { MONGO_URL } from "../env";
+import { cloudSql, pcSql } from "./sql";
 
 // The backend's own driver (a mongoose dependency), so the tests add no package.
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -13,22 +15,22 @@ const PC_DB = "RoninArc_e2e";
  * name, only its old (internal) username. Returns that username.
  */
 export async function makeLegacyPcAccount(email: string): Promise<string> {
+  const [user] = await pcSql(`select id, username from roninarc.users where lower(email) = $1`, [email.toLowerCase()]);
+  if (!user) throw new Error(`no PC account with ${email}`);
   const client = new MongoClient(MONGO_URL);
   try {
     await client.connect();
-    const users = client.db(PC_DB).collection("users");
-    const user = await users.findOne({ email: email.toLowerCase() });
-    if (!user) throw new Error(`no PC account with ${email}`);
     // Sign-up starts a first sync in the background; let it finish, or it would bring the email back.
     const links = client.db(PC_DB).collection("synclinks");
+    const userId = new ObjectId(user.id as string);
     for (let i = 0; i < 50; i++) {
-      const l = await links.findOne({ userId: user._id });
+      const l = await links.findOne({ userId });
       if (!l || l.lastSyncAt) break;
       await new Promise((r) => setTimeout(r, 200));
     }
-    await users.updateOne({ _id: user._id }, { $unset: { email: "", displayName: "" } });
+    await pcSql(`update roninarc.users set email = null, display_name = null where id = $1`, [user.id]);
     // Accounts that old never had a cloud account: drop the link made at sign-up, or a sync would bring the email back.
-    await client.db(PC_DB).collection("synclinks").deleteMany({ userId: user._id });
+    await links.deleteMany({ userId });
     return user.username as string;
   } finally {
     await client.close();
@@ -63,21 +65,29 @@ async function withDb<T>(dbName: string, fn: (db: any, ObjectId: any) => Promise
   }
 }
 
-/** Names of a collection's indexes. */
+/** Names of a collection's indexes (MongoDB). */
 export const indexNames = (dbName: string, coll: string): Promise<string[]> =>
   withDb(dbName, async (db) => (await db.collection(coll).indexes()).map((i: any) => i.name as string));
 
+/** The SQL runner for one of the suite's two databases: RoninArc Cloud's (CLOUD_DB) or the PC backend's (anything else). */
+const sqlFor = (dbName: string) => (dbName === CLOUD_DB ? cloudSql : pcSql);
+
+/** Names of a PostgreSQL table's indexes (in the roninarc schema) on the PC backend or the cloud. */
+export const pgIndexNames = async (dbName: string, table: string): Promise<string[]> =>
+  (await sqlFor(dbName)(`select indexname from pg_indexes where schemaname = 'roninarc' and tablename = $1`, [table])).map((r) => r.indexname as string);
+
 /** The stored refresh-token values for an account. */
-export const storedRefreshTokens = (dbName: string, userId: string): Promise<string[]> =>
-  withDb(dbName, async (db, ObjectId) =>
-    (await db.collection("refreshtokens").find({ userId: new ObjectId(userId) }).toArray()).map((r: any) => r.token as string),
-  );
+export const storedRefreshTokens = async (dbName: string, userId: string): Promise<string[]> =>
+  (await sqlFor(dbName)(`select token from roninarc.refresh_tokens where user_id = $1`, [userId])).map((r) => r.token as string);
 
 /** A refresh token stored the old way (raw), as accounts had before tokens were hashed. */
-export const insertLegacyRefreshToken = (dbName: string, userId: string, token: string): Promise<void> =>
-  withDb(dbName, async (db, ObjectId) => {
-    await db.collection("refreshtokens").insertOne({ userId: new ObjectId(userId), token, expiresAt: new Date(Date.now() + 86_400_000), createdAt: new Date(), updatedAt: new Date() });
-  });
+export const insertLegacyRefreshToken = async (dbName: string, userId: string, token: string): Promise<void> => {
+  await sqlFor(dbName)(
+    `insert into roninarc.refresh_tokens (id, user_id, workspace_id, token, expires_at, created_at, updated_at)
+     select $1, id, personal_workspace_id, $3, now() + interval '1 day', now(), now() from roninarc.users where id = $2`,
+    [crypto.randomBytes(12).toString("hex"), userId, token],
+  );
+};
 
 /** Writes a document straight into a collection, as a bug or a bypass of the API could. Ids may be hex strings. */
 export const insertRaw = (dbName: string, coll: string, doc: Record<string, any>): Promise<void> =>

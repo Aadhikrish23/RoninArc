@@ -1,5 +1,5 @@
-import mongoose from "mongoose";
-import usermodel from "./models/User";
+import { db } from "../../db/client";
+import { isId } from "../../db/ids";
 
 /**
  * In the cloud, a password change or reset signs every device out at once: access tokens
@@ -13,8 +13,8 @@ const TTL_MS = 60_000;
 export async function tokensValidAfter(userId: string): Promise<number> {
   const hit = cache.get(userId);
   if (hit && hit.until > Date.now()) return hit.cutoff;
-  const user: any = await usermodel.findById(userId).select("tokensValidAfter").lean();
-  const cutoff = user?.tokensValidAfter ? new Date(user.tokensValidAfter).getTime() : 0;
+  const user = isId(userId) ? await db().user.findUnique({ where: { id: userId }, select: { tokensValidAfter: true } }) : null;
+  const cutoff = user?.tokensValidAfter ? user.tokensValidAfter.getTime() : 0;
   cache.set(userId, { cutoff, until: Date.now() + TTL_MS });
   return cutoff;
 }
@@ -23,6 +23,6 @@ export async function tokensValidAfter(userId: string): Promise<number> {
 export async function cutOffTokens(userId: string) {
   // Whole seconds, like a JWT's `iat`: a token issued in this same second still works.
   const now = new Date(Math.floor(Date.now() / 1000) * 1000);
-  await usermodel.collection.updateOne({ _id: new mongoose.Types.ObjectId(String(userId)) }, { $set: { tokensValidAfter: now } });
+  if (isId(userId)) await db().user.updateMany({ where: { id: String(userId) }, data: { tokensValidAfter: now } });
   cache.delete(String(userId));
 }

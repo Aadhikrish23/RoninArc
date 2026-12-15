@@ -8,7 +8,7 @@ import { test, expect } from "../../fixtures/test";
 import { Api, json, registerUser, uniqueName } from "../../helpers/api";
 import { byName } from "../../fixtures/catalog.mjs";
 import { API_URL, CLOUD_URL, IGDB_PORT, LOG_DIR, MONGO_URL, RESEND_URL } from "../../env";
-import { CLOUD_DB, PC_DATABASE, indexNames, insertLegacyRefreshToken, insertRaw, storedRefreshTokens } from "../../helpers/db";
+import { CLOUD_DB, PC_DATABASE, insertLegacyRefreshToken, insertRaw, pgIndexNames, storedRefreshTokens } from "../../helpers/db";
 
 // Findings from the 2026-11-11 security and engineering review (issues/SECURITY-AND-ENGINEERING-FEEDBACK.md).
 
@@ -133,7 +133,7 @@ test.describe("RA-006: one account per email, even when sign-ups race", () => {
   }
 
   test("the database has a unique, case-insensitive email index @positive", async () => {
-    for (const db of [PC_DATABASE, CLOUD_DB]) expect(await indexNames(db, "users"), db).toContain("email_unique_ci");
+    for (const db of [PC_DATABASE, CLOUD_DB]) expect(await pgIndexNames(db, "users"), db).toContain("users_email_unique_ci");
   });
 });
 

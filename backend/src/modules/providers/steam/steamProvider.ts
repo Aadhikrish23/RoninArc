@@ -1,6 +1,6 @@
 import { GameProvider } from "../shared/GameProvider";
 import syncService from "../syncService";
-import User from "../../auth/models/User";
+import { clearProvider, patchProvider, readProviders, setProvider } from "../../auth/userStore";
 import gameLibrarymodel from "../../library/LibraryGame";
 import steamOpenIdService from "./steamOpenIdService";
 import steamWebApiService, { SteamOwnedGame } from "./steamWebApiService";
@@ -76,17 +76,17 @@ async function syncOwnedLibrary(userId: string, steamId64: string, sent: unknown
 
 class SteamProvider implements GameProvider {
   async getStatus(userId: string) {
-    const user = await User.findById(userId);
-    const count = user?.providers?.steam
+    const { steam } = await readProviders(userId);
+    const count = steam
       ? await gameLibrarymodel.countDocuments({ userId, "providers.steam": { $exists: true } })
       : 0;
 
     return {
-      connected: !!user?.providers?.steam,
-      displayName: user?.providers?.steam?.displayName || null,
-      connectedAt: user?.providers?.steam?.connectedAt || null,
+      connected: !!steam,
+      displayName: steam?.displayName || null,
+      connectedAt: steam?.connectedAt || null,
       importedGames: count,
-      lastSync: user?.providers?.steam?.lastSyncAt || null,
+      lastSync: steam?.lastSyncAt || null,
     };
   }
 
@@ -114,16 +114,12 @@ class SteamProvider implements GameProvider {
     const summary = await steamWebApiService.getPlayerSummary(steamId64).catch(() => null);
     const displayName = summary?.personaname || "Steam User";
 
-    await User.findByIdAndUpdate(userId, {
-      $set: {
-        "providers.steam": {
-          steamId64,
-          displayName,
-          connectedAt: new Date(),
-          lastSyncAt: new Date(),
-          ...(all.extraAppIds ? { extraAppIds: all.extraAppIds } : {}),
-        },
-      },
+    await setProvider(userId, "steam", {
+      steamId64,
+      displayName,
+      connectedAt: new Date(),
+      lastSyncAt: new Date(),
+      ...(all.extraAppIds ? { extraAppIds: all.extraAppIds } : {}),
     });
 
     await applyOwnedLibrary(userId, all.games);
@@ -142,11 +138,7 @@ class SteamProvider implements GameProvider {
   }
 
   async disconnect(userId: string) {
-    await User.findByIdAndUpdate(userId, {
-      $unset: {
-        "providers.steam": "",
-      },
-    });
+    await clearProvider(userId, "steam");
 
     await syncService.disconnectProviderGames(userId, "steam");
   }
@@ -154,24 +146,22 @@ class SteamProvider implements GameProvider {
   async resync(userId: string, body: any) {
     const { localGames = [], extraAppIds } = body;
 
-    const user = await User.findById(userId);
-    const steamId64 = user?.providers?.steam?.steamId64;
+    const { steam } = await readProviders(userId);
+    const steamId64 = steam?.steamId64;
     if (!steamId64) {
       throw new AppError("Steam account is not connected. Please reconnect.", 400);
     }
 
-    const synced = await syncOwnedLibrary(userId, steamId64, extraAppIds, user?.providers?.steam?.extraAppIds);
+    const synced = await syncOwnedLibrary(userId, steamId64, extraAppIds, steam?.extraAppIds);
     const imported = synced.games.length;
 
     if (localGames.length > 0) {
       await syncService.syncInstallationsOnly(userId, "steam", formatLocalGames(localGames));
     }
 
-    await User.findByIdAndUpdate(userId, {
-      $set: {
-        "providers.steam.lastSyncAt": new Date(),
-        ...(synced.extraAppIds ? { "providers.steam.extraAppIds": synced.extraAppIds } : {}),
-      },
+    await patchProvider(userId, "steam", {
+      lastSyncAt: new Date(),
+      ...(synced.extraAppIds ? { extraAppIds: synced.extraAppIds } : {}),
     });
 
     const count = await gameLibrarymodel.countDocuments({ userId, "providers.steam": { $exists: true } });

@@ -1,7 +1,9 @@
+import crypto from "node:crypto";
 import jwt from "jsonwebtoken";
 import { test, expect } from "../../fixtures/test";
 import { Api, DEFAULT_PASSWORD, MISSING_ID, json, registerUser, uniqueName } from "../../helpers/api";
 import { makeLegacyPcAccount } from "../../helpers/db";
+import { pcSql } from "../../helpers/sql";
 import { API_URL } from "../../env";
 import { byName } from "../../fixtures/catalog.mjs";
 
@@ -179,6 +181,28 @@ test.describe("Auth API", () => {
       expect((await json(taken)).error).toBe("Another account already uses this email.");
 
       expect((await json(await api.get("/auth/me"))).Data.needsEmail).toBe(true);
+    });
+
+    test("two accounts with an empty email both exist and a third signs up with a real email @negative", async ({ anon }) => {
+      // The oldest PC accounts stored an empty string where later ones have no email at all (users_email_unique_ci skips both).
+      const stem = uniqueName("blank");
+      for (const n of [1, 2]) {
+        await pcSql(
+          `insert into roninarc.users (id, username, email, password_hash, created_at, updated_at) values ($1, $2, '', 'x', now(), now())`,
+          [crypto.randomBytes(12).toString("hex"), `${stem}-${n}`],
+        );
+      }
+      expect(await pcSql(`select id from roninarc.users where username like $1 and email = ''`, [`${stem}-%`])).toHaveLength(2);
+
+      const email = `${stem}@example.com`;
+      const res = await anon.post("/auth/register", { displayName: "After Blanks", password: DEFAULT_PASSWORD, email });
+      expect(res.status(), await res.text()).toBe(201);
+      expect((await json(res)).Data.userdata.email).toBe(email);
+      // The new account is in PostgreSQL, with its personal workspace.
+      const [row] = await pcSql(`select u.id, w.owner_user_id from roninarc.users u join roninarc.workspaces w on w.id = u.personal_workspace_id where u.email = $1`, [email]);
+      expect(row, "the account is in PostgreSQL with a personal workspace").toBeDefined();
+      expect(row.owner_user_id).toBe(row.id);
+      expect(await pcSql(`select id from roninarc.users where username like $1 and email = ''`, [`${stem}-%`])).toHaveLength(2);
     });
 
     test("adding an email requires being signed in @negative", async ({ anon }) => {

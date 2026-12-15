@@ -1,6 +1,6 @@
 import mongoose from "mongoose";
 import AppError from "../../shared/errors/AppError";
-import usermodel from "../auth/models/User";
+import { findUserById } from "../auth/userStore";
 import { Tombstone } from "./syncModels";
 import { CLOUD_META, LOCAL_META, SYNCED, changedAt, forWire, syncedByName, type SyncedCollection } from "./syncCollections";
 import { naturalFilters } from "./syncKeys";
@@ -209,7 +209,7 @@ export async function pull(userIdRaw: string, sinceRaw?: string) {
     if (docs.length) changes[coll.name] = docs.map((d) => EJSON.serialize(forWire(coll, d)));
   }
   const tombstones = await Tombstone.find({ userId, deletedAt: { $gt: since } }).sort({ deletedAt: 1 }).limit(PULL_LIMIT).lean();
-  const user = await usermodel.findById(userId).select("username displayName email passwordHash phoneLinkedAt updatedAt").lean();
+  const user = await findUserById(userIdRaw);
   if (!user) throw new AppError("User not found", 404);
   return {
     serverTime: serverTime.toISOString(),
@@ -218,6 +218,6 @@ export async function pull(userIdRaw: string, sinceRaw?: string) {
     changes,
     deletes: tombstones.map((t) => ({ coll: t.coll, id: String(t.docId), deletedAt: (t.deletedAt as Date).toISOString() })),
     // A PC linked to this account signs in offline with the cloud password.
-    user: { id: String(user._id), username: user.username, displayName: user.displayName ?? null, email: user.email ?? null, passwordHash: user.passwordHash, phoneLinkedAt: user.phoneLinkedAt ?? null },
+    user: { id: user.id, username: user.username, displayName: user.displayName ?? null, email: user.email ?? null, passwordHash: user.passwordHash, phoneLinkedAt: user.phoneLinkedAt ?? null },
   };
 }

@@ -1,7 +1,7 @@
 import epicApiService from "./epicApiService";
 import EpicOwnership from "./models/EpicOwnership";
 import epicAuthService from "./epicAuthService";
-import User from "../../auth/models/User";
+import { readProviders } from "../../auth/userStore";
 
 const METADATA_REQUESTS_AT_ONCE = 6;
 
@@ -159,7 +159,7 @@ const syncMetadata = async (userId: string) => {
 const getPlaytimeMinutes = async (userId: string): Promise<Map<string, number>> => {
   try {
     const accessToken = await epicAuthService.getValidAccessToken(userId);
-    const accountId = (await User.findById(userId))?.providers?.epic?.epicAccountId;
+    const accountId = (await readProviders(userId)).epic?.epicAccountId;
     if (!accountId) return new Map();
     const rows = await epicApiService.getPlaytime(accessToken, accountId);
     return new Map(rows.filter((r) => r.totalTime > 0).map((r) => [r.artifactId, Math.round(r.totalTime / 60)]));

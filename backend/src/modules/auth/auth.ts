@@ -3,7 +3,7 @@ import type { Request, Response, NextFunction } from "express";
 import authcontroller from "./authcontroller";
 import authMiddleware from "./authMiddleware";
 import { rateLimit } from "../../shared/rateLimit";
-import usermodel from "./models/User";
+import { findUserById } from "./userStore";
 import AppError from "../../shared/errors/AppError";
 import { cloudApiUrl, isCloud } from "../../shared/runtimeMode";
 import { requestPasswordReset } from "./passwordReset";
@@ -26,7 +26,7 @@ authRouter.post(
   rateLimit({ windowMs: 15 * 60_000, max: 5, message: "Too many requests. Try again in a few minutes.", key: (req) => String((req as any).user?.id) }),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const user: any = await usermodel.findById((req as any).user?.id).lean();
+      const user = await findUserById((req as any).user?.id);
       if (!user) throw new AppError("User not found", 404);
       if (!user.email) throw new AppError("Add an email to your account first; the link is sent there.", 400);
       if (isCloud()) {

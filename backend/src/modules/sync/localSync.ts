@@ -3,8 +3,10 @@ import mongoose from "mongoose";
 import AppError from "../../shared/errors/AppError";
 import { cloudApiUrl, isCloud } from "../../shared/runtimeMode";
 import { moduleLogger } from "../../shared/logging/logger";
-import usermodel from "../auth/models/User";
-import RefreshToken from "../auth/models/RefreshToken";
+import { db } from "../../db/client";
+import { isId } from "../../db/ids";
+import { createPersonalWorkspace } from "../../db/workspace";
+import { displayNameOf, findUserByEmail, findUserById, findUserByUsername, moveAccountId, type UserRow } from "../auth/userStore";
 import EpicOwnership from "../providers/epic/models/EpicOwnership";
 import { SyncIntent, SyncLink, Tombstone } from "./syncModels";
 import { CLOUD_META, SYNCED, changedAt, forWire, syncedByName, type SyncedCollection } from "./syncCollections";
@@ -150,14 +152,14 @@ async function applyRemoteDelete(del: { coll: string; id: string; deletedAt: str
 
 /** The cloud account's name, email and password hash, so this PC signs in offline with the cloud password. */
 async function applyProfile(user: any) {
-  if (!user?.id || !mongoose.isValidObjectId(user.id)) return;
-  const set: any = { passwordHash: user.passwordHash, email: user.email ?? undefined };
+  if (!user?.id || !isId(user.id)) return;
+  const set: { passwordHash: string; email: string | null; displayName?: string; username?: string } = { passwordHash: user.passwordHash, email: user.email ?? null };
   if (user.displayName) set.displayName = user.displayName;
   if (user.username) {
-    const taken = await usermodel.collection.findOne({ username: user.username, _id: { $ne: new mongoose.Types.ObjectId(user.id) } });
-    if (!taken) set.username = user.username;
+    const taken = await findUserByUsername(String(user.username));
+    if (!taken || taken.id === user.id) set.username = String(user.username).toLowerCase();
   }
-  await usermodel.collection.updateOne({ _id: new mongoose.Types.ObjectId(user.id) }, { $set: set });
+  await db().user.updateMany({ where: { id: user.id }, data: set });
   if (user.phoneLinkedAt) {
     await SyncLink.updateOne({ userId: new mongoose.Types.ObjectId(user.id), phoneLinkedAt: null }, { $set: { phoneLinkedAt: new Date(user.phoneLinkedAt) } });
   }
@@ -322,7 +324,7 @@ export async function status(userIdRaw: string) {
     linked: !!link,
     cloudUsername: link?.cloudUsername ?? null,
     /** What this PC signs in to the cloud with ("Syncing as ..."). */
-    cloudEmail: link ? link.cloudEmail ?? (await usermodel.collection.findOne({ _id: userId }))?.email ?? null : null,
+    cloudEmail: link ? link.cloudEmail ?? (await findUserById(userIdRaw))?.email ?? null : null,
     lastSyncAt: link?.lastSyncAt ?? null,
     lastError: link?.lastError ?? null,
     needsSignIn: !!link?.needsSignIn,
@@ -353,7 +355,7 @@ export async function autoLink(userIdRaw: string, password?: string) {
   if (await SyncLink.exists({ userId })) return { result: "linked" as const, moved: false, userId: userIdRaw, status: await status(userIdRaw) };
   await SyncIntent.updateOne({ userId }, { $setOnInsert: { attention: null } }, { upsert: true });
 
-  const account: any = await usermodel.collection.findOne({ _id: userId });
+  const account = await findUserById(userIdRaw);
   if (!account?.email) {
     await SyncIntent.updateOne({ userId }, { $set: { attention: "needs-email", message: NEEDS_EMAIL_MESSAGE } });
     return { result: "needs-attention" as const, moved: false, userId: userIdRaw, status: await status(userIdRaw) };
@@ -413,10 +415,7 @@ async function moveLocalAccount(from: mongoose.Types.ObjectId, to: mongoose.Type
   await EpicOwnership.collection.updateMany({ userId: from }, { $set: { userId: to } });
   await Tombstone.collection.updateMany({ userId: from }, { $set: { userId: to } });
   await SyncLink.deleteMany({ userId: from });
-  await RefreshToken.deleteMany({ userId: from });
-  const user: any = await usermodel.collection.findOne({ _id: from });
-  await usermodel.collection.deleteOne({ _id: from });
-  if (user) await usermodel.collection.insertOne({ ...user, _id: to });
+  await moveAccountId(String(from), String(to));
 }
 
 /**
@@ -431,7 +430,7 @@ export async function link(userIdRaw: string, input: { mode: "create" | "signin"
   if (isCloud()) throw new AppError("Not available in the cloud.", 400);
   const userId = new mongoose.Types.ObjectId(userIdRaw);
   if (await SyncLink.exists({ userId, needsSignIn: false })) throw new AppError("This account already syncs with RoninArc Cloud.", 409);
-  const account: any = await usermodel.collection.findOne({ _id: userId });
+  const account = await findUserById(userIdRaw);
   const email = String(input.email?.trim() || account?.email || "").toLowerCase();
   if (!email) throw new AppError(NEEDS_EMAIL_MESSAGE, 400);
   const password = String(input.password ?? "");
@@ -445,7 +444,7 @@ export async function link(userIdRaw: string, input: { mode: "create" | "signin"
       // Long: a cloud that's been idle can take this long to wake up.
       const { data } = await http(CLOUD_WAKE_TIMEOUT_MS).post("/sync/register", {
         email,
-        displayName: account?.displayName || account?.username,
+        displayName: account ? displayNameOf(account) : undefined,
         // This PC's handle, kept in the cloud when it's free there.
         username: account?.username,
         ...secret,
@@ -470,7 +469,7 @@ export async function link(userIdRaw: string, input: { mode: "create" | "signin"
 
   const moved = !cloudId.equals(userId);
   if (moved) await moveLocalAccount(userId, cloudId);
-  await saveLink(cloudId, { username: cloudHandle || account?.username, email }, tokens);
+  await saveLink(cloudId, { username: cloudHandle || account?.username || "", email }, tokens);
   await SyncIntent.deleteMany({ userId: { $in: [userId, cloudId] } });
   await syncNow(String(cloudId));
   return { moved, userId: String(cloudId), status: await status(String(cloudId)) };
@@ -482,7 +481,7 @@ export async function reconnect(userIdRaw: string, password: string) {
   const existing: any = await SyncLink.findOne({ userId }).lean();
   if (!existing) throw new AppError("This account doesn't sync with RoninArc Cloud.", 404);
   try {
-    const account: any = await usermodel.collection.findOne({ _id: userId });
+    const account = await findUserById(userIdRaw);
     const email = existing.cloudEmail || account?.email;
     // The cloud signs in by email only; a link from before email sign-in uses the account's email.
     if (!email) throw new AppError(NEEDS_EMAIL_MESSAGE, 400);
@@ -512,7 +511,7 @@ export async function unlink(userIdRaw: string) {
  * Sign-in on this PC with a cloud account (a new PC, or a password reset through the cloud).
  * Returns the local user to sign in, or undefined when the cloud can't vouch for these details.
  */
-export async function signInThroughCloud(email: string, password: string): Promise<any | undefined> {
+export async function signInThroughCloud(email: string, password: string): Promise<UserRow | undefined> {
   if (isCloud() || !cloudApiUrl()) return undefined;
   let tokens: { accessToken: string; refreshToken: string };
   let cloudId: mongoose.Types.ObjectId;
@@ -528,27 +527,23 @@ export async function signInThroughCloud(email: string, password: string): Promi
     return undefined;
   }
   const cloudEmail = String(cloud.email || email).toLowerCase();
-  const local: any = await usermodel.collection.findOne({ _id: cloudId });
+  const local = await findUserById(String(cloudId));
   if (!local) {
     // Another account on this PC already uses the email: never mix two people's libraries.
-    if (await usermodel.collection.findOne({ email: cloudEmail })) return undefined;
+    if (await findUserByEmail(cloudEmail)) return undefined;
     // A new PC: this account's library comes down from the cloud. The handle is internal; if this
     // PC already has it, a variant does (the next pull doesn't overwrite a taken one).
     let handle = String(cloud.username || cloudEmail.split("@")[0]).toLowerCase();
-    if (await usermodel.collection.findOne({ username: handle })) handle = `${handle}-${String(cloudId).slice(-6)}`;
-    await usermodel.collection.insertOne({
-      _id: cloudId,
-      username: handle,
-      displayName: cloud.displayName || undefined,
-      email: cloudEmail,
-      passwordHash: "",
-      createdAt: new Date(),
-      updatedAt: new Date(),
+    if (await findUserByUsername(handle)) handle = `${handle}-${String(cloudId).slice(-6)}`;
+    const created = { id: String(cloudId), username: handle, displayName: cloud.displayName || null, email: cloudEmail, passwordHash: "" };
+    await db().$transaction(async (tx) => {
+      await tx.user.create({ data: created });
+      await createPersonalWorkspace(tx, created.id, created.displayName || handle);
     });
   }
   await saveLink(cloudId, { username: String(cloud.username ?? ""), email: cloudEmail }, tokens);
   await syncNow(String(cloudId));
-  return usermodel.findById(cloudId);
+  return (await findUserById(String(cloudId))) ?? undefined;
 }
 
 /** The PC's own cloud session for this account, for actions the cloud must do first. */
@@ -604,7 +599,7 @@ export async function ensureLinked(userIdRaw: string, password: string) {
     if (existing?.needsSignIn) {
       await reconnect(userIdRaw, password);
     } else if (!existing) {
-      const account: any = await usermodel.collection.findOne({ _id: userId });
+      const account = await findUserById(userIdRaw);
       if (account?.email) await link(userIdRaw, { mode: "create" });
     }
   } catch (error) {

@@ -1,7 +1,16 @@
-import usermodel, { displayNameOf } from "./models/User";
-import RefreshToken from "./models/RefreshToken";
+import { db } from "../../db/client";
+import { isId, newId } from "../../db/ids";
+import { createPersonalWorkspace, workspaceIdFor } from "../../db/workspace";
+import {
+  deleteAccountRows,
+  displayNameOf,
+  findUserByEmail,
+  findUserById,
+  findUserByUsername,
+  isUniqueViolation,
+  type UserRow,
+} from "./userStore";
 
-import mongoose from "mongoose";
 import bcryptjs from "bcryptjs";
 import jwt from "jsonwebtoken";
 import crypto from "crypto";
@@ -34,7 +43,7 @@ const REFRESH_TOKEN_DAYS = 30;
 ============================ */
 
 function generateAccessToken(
-  userId: mongoose.Types.ObjectId,
+  userId: string,
   username: string,
 ) {
   const jwtSecret = process.env.JWT_SECRET;
@@ -73,25 +82,23 @@ function storedForms(token: string): string[] {
   return forms;
 }
 
-async function generateRefreshToken(userId: mongoose.Types.ObjectId) {
+async function generateRefreshToken(userId: string) {
   const token = crypto.randomBytes(64).toString("hex");
 
   const expiresAt = new Date();
 
   expiresAt.setDate(expiresAt.getDate() + REFRESH_TOKEN_DAYS);
 
-  await RefreshToken.create({
-    userId,
-    token: hashRefreshToken(token),
-    expiresAt,
+  await db().refreshToken.create({
+    data: { id: newId(), userId, workspaceId: await workspaceIdFor(userId), token: hashRefreshToken(token), expiresAt },
   });
 
   return token;
 }
 
 async function verifyRefreshToken(token: string) {
-  const storedToken = await RefreshToken.findOne({
-    token: { $in: storedForms(String(token ?? "")) },
+  const storedToken = await db().refreshToken.findFirst({
+    where: { token: { in: storedForms(String(token ?? "")) } },
   });
 
   if (!storedToken) {
@@ -103,19 +110,19 @@ async function verifyRefreshToken(token: string) {
   }
 
   return {
-    userId: storedToken.userId.toString(),
+    userId: storedToken.userId,
   };
 }
 
 async function revokeRefreshToken(token: string) {
-  await RefreshToken.findOneAndDelete({
-    token: { $in: storedForms(String(token ?? "")) },
+  await db().refreshToken.deleteMany({
+    where: { token: { in: storedForms(String(token ?? "")) } },
   });
 }
 
-async function revokeAllUserTokens(userId: mongoose.Types.ObjectId) {
-  await RefreshToken.deleteMany({
-    userId,
+async function revokeAllUserTokens(userId: string) {
+  await db().refreshToken.deleteMany({
+    where: { userId },
   });
 }
 
@@ -124,15 +131,12 @@ async function revokeAllUserTokens(userId: mongoose.Types.ObjectId) {
 ============================ */
 
 export const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** The account with this email, ignoring case (older accounts may have stored it with capitals). */
-export function findByEmail(email: string) {
-  return usermodel.findOne({ email: new RegExp(`^${escapeRegex(email.trim())}$`, "i") });
-}
+export const findByEmail = findUserByEmail;
 
 /** What the apps get about the signed-in person. `name` is the display name. */
-export function userdata(user: any) {
+export function userdata(user: Pick<UserRow, "displayName" | "username" | "email" | "updatedAt">) {
   const name = displayNameOf(user);
   return { name, displayName: name, email: user.email ?? null, updatedAt: user.updatedAt };
 }
@@ -142,15 +146,16 @@ export function userdata(user: any) {
  * the unique `username` index (which sync and links key on) without anyone having to pick a name.
  */
 async function newHandle(email: string, preferred?: string): Promise<string> {
+  const taken = async (username: string) => !!(await db().user.findUnique({ where: { username }, select: { id: true } }));
   const ok = (h: string) => /^[a-z0-9][a-z0-9._-]{1,199}$/.test(h);
   const pref = (preferred ?? "").trim().toLowerCase();
-  if (pref && ok(pref) && !(await usermodel.exists({ username: pref }))) return pref;
+  if (pref && ok(pref) && !(await taken(pref))) return pref;
   let base = email.split("@")[0].toLowerCase().replace(/[^a-z0-9._-]/g, "").replace(/^[._-]+/, "").slice(0, 40);
   if (base.length < 3) base = `ronin${base}`;
-  if (!(await usermodel.exists({ username: base }))) return base;
+  if (!(await taken(base))) return base;
   for (let i = 0; i < 20; i++) {
     const candidate = `${base}-${crypto.randomInt(1000, 100000)}`;
-    if (!(await usermodel.exists({ username: candidate }))) return candidate;
+    if (!(await taken(candidate))) return candidate;
   }
   return `${base}-${crypto.randomBytes(6).toString("hex")}`;
 }
@@ -162,6 +167,21 @@ export function cleanEmail(raw: unknown): string {
     throw new AppError("Enter a valid email address. You sign in with it, and it's how you reset a forgotten password.", 400);
   }
   return email;
+}
+
+/** A repeat of a sign-up that just succeeded (a double click, a retry after a slow reply) signs in; only for a just-made account with the same password. */
+async function repeatOfFreshSignUp(existing: UserRow, plainPassword: string, passwordHash: string | undefined): Promise<boolean> {
+  const justMade = Date.now() - existing.createdAt.getTime() < 10 * 60 * 1000;
+  if (!justMade) return false;
+  return passwordHash ? passwordHash === existing.passwordHash : passwordMatches(plainPassword, existing.passwordHash);
+}
+
+async function signedIn(user: UserRow) {
+  return {
+    userdata: userdata(user),
+    accessToken: generateAccessToken(user.id, user.username),
+    refreshToken: await generateRefreshToken(user.id),
+  };
 }
 
 async function registerUser(
@@ -184,68 +204,52 @@ async function registerUser(
     // A repeat of a sign-up that just succeeded (a double click, a retry after a slow reply)
     // signs you in. Three playtesters got "already taken" for the account their first click
     // had created. Only for a just-made account with the same password.
-    const justMade = Date.now() - new Date((existingUser as any).createdAt ?? 0).getTime() < 10 * 60 * 1000;
     // Only ever the same account: a PC creating its cloud account must never land in another one.
-    const sameAccount = options.id === undefined || String(existingUser._id) === options.id;
-    const samePassword = options.passwordHash
-      ? options.passwordHash === existingUser.passwordHash
-      : await passwordMatches(plainPassword, existingUser.passwordHash);
-    if (justMade && sameAccount && samePassword) {
-      return {
-        userdata: userdata(existingUser),
-        accessToken: generateAccessToken(existingUser._id, existingUser.username),
-        refreshToken: await generateRefreshToken(existingUser._id),
-      };
-    }
+    const sameAccount = options.id === undefined || existingUser.id === options.id;
+    if (sameAccount && (await repeatOfFreshSignUp(existingUser, plainPassword, options.passwordHash))) return signedIn(existingUser);
     throw new AppError("An account with this email already exists. Sign in, or reset its password.", 409);
   }
 
   if (options.id !== undefined) {
-    if (!mongoose.isValidObjectId(options.id) || (await usermodel.exists({ _id: options.id }))) {
+    if (!isId(options.id) || (await findUserById(options.id))) {
       throw new AppError("This account can't be created with that id.", 409);
     }
   }
 
   const passwordHash = options.passwordHash ?? (await bcryptjs.hash(plainPassword, 11));
 
-  let user: any;
-  for (let attempt = 0; ; attempt++) {
+  let user: UserRow | undefined;
+  for (let attempt = 0; !user; attempt++) {
     try {
-      user = await usermodel.create({
-        ...(options.id ? { _id: new mongoose.Types.ObjectId(options.id) } : {}),
-        username: await newHandle(email, options.handle),
-        displayName,
-        email,
-        passwordHash,
+      // The handle is picked before the transaction opens: no other query may run while it is.
+      const id = options.id ?? newId();
+      const username = await newHandle(email, options.handle);
+      // The account and its personal workspace are made together: never one without the other.
+      user = await db().$transaction(async (tx) => {
+        await tx.user.create({ data: { id, username, displayName, email, passwordHash } });
+        await createPersonalWorkspace(tx, id, displayName);
+        return tx.user.findUniqueOrThrow({ where: { id } });
       });
-      break;
-    } catch (error: any) {
-      if (error?.code !== 11000) throw error;
-      const key = Object.keys(error.keyPattern ?? error.keyValue ?? {})[0];
+    } catch (error: unknown) {
+      if (!isUniqueViolation(error)) throw error;
+      // Which index said no? Look rather than parse the driver's message.
       // Two requests for one email got past the check above at the same moment: the second
       // is an ordinary "already exists", or, for the same fresh sign-up again, a sign-in.
-      if (key === "email") {
-        const winner = await findByEmail(email);
-        if (winner && options.id === undefined) {
-          const justMade = Date.now() - new Date((winner as any).createdAt ?? 0).getTime() < 10 * 60 * 1000;
-          const samePassword = options.passwordHash ? options.passwordHash === winner.passwordHash : await passwordMatches(plainPassword, winner.passwordHash);
-          if (justMade && samePassword) {
-            return { userdata: userdata(winner), accessToken: generateAccessToken(winner._id, winner.username), refreshToken: await generateRefreshToken(winner._id) };
-          }
-        }
+      const winner = await findByEmail(email);
+      if (winner) {
+        if (options.id === undefined && (await repeatOfFreshSignUp(winner, plainPassword, options.passwordHash))) return signedIn(winner);
         throw new AppError("An account with this email already exists. Sign in, or reset its password.", 409);
       }
+      if (options.id !== undefined && (await findUserById(options.id))) {
+        throw new AppError("This account can't be created with that id.", 409);
+      }
       // The internal handle is taken: a new handle, a few times, then give up.
-      if (key === "username" && attempt < 3 && options.handle === undefined) continue;
-      throw new AppError(key === "_id" ? "This account can't be created with that id." : "Couldn't create the account. Try again.", 409);
+      if (attempt < 3 && options.handle === undefined) continue;
+      throw new AppError("Couldn't create the account. Try again.", 409);
     }
   }
 
-  return {
-    userdata: userdata(user),
-    accessToken: generateAccessToken(user._id, user.username),
-    refreshToken: await generateRefreshToken(user._id),
-  };
+  return signedIn(user);
 }
 
 /**
@@ -264,14 +268,14 @@ async function registerOnPc(name: string, password: string, emailRaw?: string) {
   // Already here: registerUser signs a just-made, same-password repeat in (a double click) or says "already exists".
   if (await findByEmail(email)) return registerUser(name, password, emailRaw);
 
-  const id = new mongoose.Types.ObjectId();
+  const id = newId();
   const displayName = (name ?? "").trim().slice(0, 60) || email.split("@")[0];
   const handle = await newHandle(email);
   const passwordHash = await bcryptjs.hash(plainPassword, 11);
 
-  const tokens = await localSync.createCloudAccount({ id: String(id), email, displayName, handle, passwordHash });
-  const created = await registerUser(displayName, "", email, { id: String(id), passwordHash, handle });
-  await localSync.adoptCloudSession(String(id), { handle, email }, tokens);
+  const tokens = await localSync.createCloudAccount({ id, email, displayName, handle, passwordHash });
+  const created = await registerUser(displayName, "", email, { id, passwordHash, handle });
+  await localSync.adoptCloudSession(id, { handle, email }, tokens);
   return created;
 }
 
@@ -287,13 +291,13 @@ async function loginUser(identifier: string, password: string) {
 
   if (!typed || !password) throw new AppError(SIGN_IN_WITH_EMAIL, 400);
 
-  let existingUser: any = null;
+  let existingUser: UserRow | null = null;
   if (EMAIL.test(typed)) {
     existingUser = await findByEmail(typed);
   } else {
     // One exception: on a PC, an account made before email sign-in that has no email yet still
     // signs in with its old name, and is then asked for an email. Everyone else uses email.
-    const legacy = !isCloud() ? await usermodel.findOne({ username: typed.toLowerCase() }) : null;
+    const legacy = !isCloud() ? await findUserByUsername(typed) : null;
     if (!legacy || legacy.email) throw new AppError(SIGN_IN_WITH_EMAIL, 400);
     existingUser = legacy;
   }
@@ -315,13 +319,9 @@ async function loginUser(identifier: string, password: string) {
   }
 
   // In the background: link an account that isn't syncing yet, or re-link one the cloud refused.
-  if (!isCloud()) void localSync.ensureLinked(String(existingUser._id), password).catch(() => undefined);
+  if (!isCloud()) void localSync.ensureLinked(existingUser.id, password).catch(() => undefined);
 
-  return {
-    userdata: userdata(existingUser),
-    accessToken: generateAccessToken(existingUser._id, existingUser.username),
-    refreshToken: await generateRefreshToken(existingUser._id),
-  };
+  return signedIn(existingUser);
 }
 
 /* ============================
@@ -336,10 +336,8 @@ async function loginUser(identifier: string, password: string) {
 async function setDisplayName(userId: string, nameRaw: unknown) {
   const name = typeof nameRaw === "string" ? nameRaw.trim().slice(0, 60) : "";
   if (!name) throw new AppError("Name can't be empty.", 400);
-  const user = await usermodel.findById(userId);
-  if (!user) throw new AppError("User not found", 404);
-  user.displayName = name;
-  await user.save();
+  if (!(await findUserById(userId))) throw new AppError("User not found", 404);
+  const user = await db().user.update({ where: { id: userId }, data: { displayName: name } });
   // A linked cloud account shows the same name; if the cloud can't be reached now, the PC name still changes.
   if (!isCloud()) {
     const link = await localSync.cloudSession(userId).catch(() => undefined);
@@ -350,11 +348,11 @@ async function setDisplayName(userId: string, nameRaw: unknown) {
 
 async function setEmail(userId: string, emailRaw: unknown, password: string) {
   const email = cleanEmail(emailRaw);
-  const user = await usermodel.findById(userId);
+  const user = await findUserById(userId);
   if (!user) throw new AppError("User not found", 404);
   if (!password || !(await passwordMatches(password, user.passwordHash))) throw new AppError("Wrong password.", 401);
   const other = await findByEmail(email);
-  if (other && String(other._id) !== String(user._id)) {
+  if (other && other.id !== user.id) {
     throw new AppError("Another account already uses this email.", 409);
   }
   const link = isCloud() ? undefined : await localSync.cloudSession(userId);
@@ -365,11 +363,17 @@ async function setEmail(userId: string, emailRaw: unknown, password: string) {
       throw localSync.cloudError(error, "RoninArc Cloud couldn't take that email.");
     }
   }
-  user.email = email;
-  await user.save();
+  let saved: UserRow;
+  try {
+    saved = await db().user.update({ where: { id: user.id }, data: { email } });
+  } catch (error) {
+    // Someone else took it between the check above and this save.
+    if (isUniqueViolation(error)) throw new AppError("Another account already uses this email.", 409);
+    throw error;
+  }
   // A PC waiting to sync for want of an email can try again now.
   if (!isCloud()) void localSync.autoLinkIfWaiting(userId).catch(() => undefined);
-  return userdata(user);
+  return userdata(saved);
 }
 
 /* ============================
@@ -380,23 +384,27 @@ async function refreshAccessToken(refreshToken: string) {
   // One atomic step claims the token (and removes it), so two requests with the same token
   // can't both succeed. An older raw-stored token is consumed the same way; its replacement is hashed.
   const forms = storedForms(String(refreshToken ?? ""));
-  const claimed = await RefreshToken.findOneAndDelete({ token: { $in: forms }, expiresAt: { $gt: new Date() } });
+  const [claimed] = await db().$queryRawUnsafe<{ user_id: string }[]>(
+    `DELETE FROM roninarc.refresh_tokens WHERE token = ANY($1::text[]) AND expires_at > $2::timestamptz RETURNING user_id`,
+    forms,
+    new Date().toISOString(),
+  );
 
   if (!claimed) {
     // Say why, as before: gone (used, signed out) or past its date.
-    const expired = await RefreshToken.exists({ token: { $in: forms } });
+    const expired = await db().refreshToken.findFirst({ where: { token: { in: forms } }, select: { id: true } });
     throw new AppError(expired ? "Refresh token expired" : "Refresh token revoked", 401);
   }
 
-  const user = await usermodel.findById(claimed.userId);
+  const user = await findUserById(claimed.user_id);
 
   if (!user) {
     throw new AppError("User not found", 404);
   }
 
-  const newRefreshToken = await generateRefreshToken(user._id);
+  const newRefreshToken = await generateRefreshToken(user.id);
 
-  const accessToken = generateAccessToken(user._id, user.username);
+  const accessToken = generateAccessToken(user.id, user.username);
 
   return {
     accessToken,
@@ -404,14 +412,14 @@ async function refreshAccessToken(refreshToken: string) {
   };
 }
 async function getCurrentUser(userId: string) {
-  const user = await usermodel.findById(userId);
+  const user = await findUserById(userId);
 
   if (!user) {
     throw new AppError("User not found", 404);
   }
 
   return {
-    id: user._id,
+    id: user.id,
     /** Internal handle; the apps show displayName. */
     username: user.username,
     displayName: displayNameOf(user),
@@ -427,7 +435,7 @@ async function changePassword(
   currentPassword: string,
   newPassword: string,
 ) {
-  const user = await usermodel.findById(userId);
+  const user = await findUserById(userId);
 
   if (!user) {
     throw new AppError("User not found", 404);
@@ -457,16 +465,14 @@ async function changePassword(
     }
   }
 
-  user.passwordHash = await bcryptjs.hash(newPassword, 11);
+  await db().user.update({ where: { id: user.id }, data: { passwordHash: await bcryptjs.hash(newPassword, 11) } });
 
-  await user.save();
-
-  await revokeAllUserTokens(user._id);
-  await cutOffTokens(String(user._id));
+  await revokeAllUserTokens(user.id);
+  await cutOffTokens(user.id);
 }
 
 async function deleteAccount(userId: string, password: string) {
-  const user = await usermodel.findById(userId);
+  const user = await findUserById(userId);
 
   if (!user) {
     throw new AppError("User not found", 404);
@@ -490,7 +496,7 @@ async function deleteAccount(userId: string, password: string) {
 
   await deleteUserData(userId);
 
-  await usermodel.findByIdAndDelete(userId);
+  await deleteAccountRows(userId);
 
   return {
     success: true,
@@ -499,9 +505,7 @@ async function deleteAccount(userId: string, password: string) {
 async function logoutAllDevices(
   userId: string
 ) {
-  await revokeAllUserTokens(
-    new mongoose.Types.ObjectId(userId)
-  );
+  await revokeAllUserTokens(userId);
   await cutOffTokens(userId);
 }
 export {
