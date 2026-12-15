@@ -127,6 +127,31 @@ test.describe("Sync with RoninArc Cloud", () => {
     expect((await json(await phone.get(`/notes/${onPhone._id}`))).Data.map((n: any) => n.content)).toEqual(["from the pc"]);
   });
 
+  test("a collection renamed here onto a name the phone made meanwhile merges into it: one collection on every device @negative", async ({ api, user, request }) => {
+    const hades = await api.addGame(byName("Hades"));
+    const celeste = await api.addGame(byName("Celeste"));
+    const mine = await api.createCollection("Old name");
+    await api.post(`/collection/${mine._id}/games`, { gameId: hades._id });
+    await link(api, user);
+    const phone = await cloudSignIn(request, user.email);
+    const theirs = await phone.createCollection("Favorites");
+    await phone.post(`/collection/${theirs._id}/games`, { gameId: celeste._id });
+
+    // Offline here the name is free: the rename is a normal edit. The cloud already has another "Favorites".
+    expect((await api.patch(`/collection/${mine._id}`, { name: "Favorites" })).status()).toBe(200);
+    await syncNow(api);
+    await syncNow(api);
+
+    for (const [label, who] of [["PC", api], ["phone", phone]] as const) {
+      const cols = ((await json(await who.get("/collection"))).Data as any[]).filter((c) => c.name === "Favorites");
+      expect(cols, label).toHaveLength(1);
+      expect(cols[0]._id, label).toBe(theirs._id);
+      expect(cols[0].gameIds.map((g: any) => String(g._id ?? g)).sort(), label).toEqual([hades._id, celeste._id].sort());
+      expect(((await json(await who.get("/collection"))).Data as any[]).map((c) => c._id), label).not.toContain(mine._id);
+    }
+    expect(await json(await api.get("/sync/status"))).toMatchObject({ lastError: null, pending: { changes: 0, deletes: 0 } });
+  });
+
   test("a game added on both keeps this PC's .exe path after the merge @negative", async ({ api, user, request }) => {
     await link(api, user);
     const phone = await cloudSignIn(request, user.email);

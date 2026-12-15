@@ -4,6 +4,7 @@ import { cloudApiUrl, isCloud } from "../../shared/runtimeMode";
 import { moduleLogger } from "../../shared/logging/logger";
 import { db } from "../../db/client";
 import { isId } from "../../db/ids";
+import { TX_OPTIONS } from "../../db/tombstones";
 import { createPersonalWorkspace, workspaceIdFor } from "../../db/workspace";
 import { displayNameOf, findUserByEmail, findUserById, findUserByUsername, moveAccountId, type UserRow } from "../auth/userStore";
 import { SYNCED, changedAt, rowsOf, syncedByName, type SyncedCollection } from "./syncCollections";
@@ -157,7 +158,7 @@ async function applyRemote(coll: SyncedCollection, wire: any) {
     await tx.$executeRawUnsafe(`DELETE FROM roninarc.${coll.table} WHERE id = $1`, twin.id);
     await rewriteLocalRefs(tx, coll.name, twin.id, next.id);
     await save(tx, merged);
-  });
+  }, TX_OPTIONS);
 }
 
 async function applyRemoteDelete(del: { coll: string; id: string; deletedAt: string }) {
@@ -258,7 +259,7 @@ export async function applyRemap(r: { coll: string; from: string; to: string }) 
       const data = rowColumns(coll, { ...mine, syncedUpdatedAt: mine.updatedAt }, { userId: mine.userId, workspaceId: mine.workspaceId });
       if (data) await delegate.create({ data: { id: r.to, ...data } });
     }
-  });
+  }, TX_OPTIONS);
 }
 
 /** Marks rows synced at the version that was sent; one edited again meanwhile has a newer updatedAt and goes up next round. */

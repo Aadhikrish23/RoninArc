@@ -310,3 +310,87 @@ test("the cloud's profile does not overwrite an account edit made while the pull
     assert.equal((await db().user.findUnique({ where: { id: user } }))!.displayName, "Old name", "a pull asked for after the edit is applied");
   });
 });
+
+const feedbackDoc = (id: string, ids: Record<string, number>, iso = "2026-12-02T10:00:00.000Z") => ({ _id: oid(id), title: "T", ...ids, updatedAt: at(iso) });
+
+test("cloud: a collection renamed onto a name another row has merges into that row, tells the sender, and leaves a tombstone for the old id", async () => {
+  await withDb(async () => {
+    const user = await makeUser(1);
+    await applyPush(user, { changes: { collections: [{ _id: oid(ID(40)), name: "Old name", gameIds: [oid(ID(1))], updatedAt: at("2026-12-01T10:00:00.000Z") }] } });
+    // Made on the phone meanwhile, under the name the PC is about to take.
+    await applyPush(user, { changes: { collections: [{ _id: oid(ID(41)), name: "Favorites", gameIds: [oid(ID(2))], updatedAt: at("2026-12-02T10:00:00.000Z") }] } });
+    await applyPush(user, { changes: { activities: [{ _id: oid(ID(60)), type: "COLLECTION_CREATED", message: "m", collectionId: oid(ID(40)), updatedAt: at("2026-12-02T10:00:00.000Z") }] } });
+
+    const result = await applyPush(user, { changes: { collections: [{ _id: oid(ID(40)), name: "Favorites", gameIds: [oid(ID(1))], updatedAt: at("2026-12-03T10:00:00.000Z") }] } });
+    assert.deepEqual(result.remapped, [{ coll: "collections", from: ID(40), to: ID(41) }]);
+    assert.deepEqual(result.accepted.collections.map((a) => a.id), [ID(40)]);
+    assert.deepEqual(result.rejected, {});
+    const all = await db().collection.findMany({ where: { userId: user } });
+    assert.deepEqual(all.map((c) => c.id), [ID(41)]);
+    assert.deepEqual([...all[0].gameIds].sort(), [ID(1), ID(2)].sort(), "one list from both");
+    assert.equal((await db().activity.findUnique({ where: { id: ID(60) } }))!.collectionId, ID(41), "what pointed at the old id follows");
+    assert.deepEqual((await pull(user)).deletes.map((d) => [d.coll, d.id]), [["collections", ID(40)]], "the other devices are told the old id is gone");
+  });
+});
+
+test("cloud: a dismissed game whose IGDB id is on one row and RAWG id on another merges all three into one, and lists every remap", async () => {
+  await withDb(async () => {
+    const user = await makeUser(1);
+    await applyPush(user, { changes: { feedback: [feedbackDoc(ID(70), { igdbId: 1 }), feedbackDoc(ID(71), { rawgId: 2 })] } });
+    const result = await applyPush(user, { changes: { feedback: [feedbackDoc(ID(72), { igdbId: 1, rawgId: 2 }, "2026-12-03T10:00:00.000Z")] } });
+    assert.deepEqual(result.remapped, [
+      { coll: "feedback", from: ID(72), to: ID(70) },
+      { coll: "feedback", from: ID(71), to: ID(70) },
+    ]);
+    assert.deepEqual(result.accepted.feedback.map((a) => a.id), [ID(72)]);
+    const rows = await db().recommendationFeedback.findMany({ where: { userId: user } });
+    assert.deepEqual(rows.map((r) => [r.id, r.igdbId, r.rawgId]), [[ID(70), 1, 2]]);
+    assert.deepEqual((await pull(user)).deletes.map((d) => d.id), [ID(71)]);
+  });
+});
+
+test("cloud: a document that lacks a required field is refused in `rejected`, not skipped and not remapped or accepted", async () => {
+  await withDb(async () => {
+    const user = await makeUser(1);
+    const bad = { _id: oid(ID(80)), gameId: oid(ID(1)), updatedAt: at("2026-12-02T10:00:00.000Z") }; // a note with no content
+    const first = await applyPush(user, { changes: { notes: [bad] } });
+    assert.deepEqual(first.accepted, {});
+    assert.deepEqual(first.remapped, []);
+    assert.deepEqual(first.rejected.notes, [bad], "answered with the document itself: the cloud has nothing else for it");
+    assert.equal(await db().note.count(), 0);
+
+    // Where the cloud has a copy, that copy comes back (the cloud wins).
+    await applyPush(user, { changes: { notes: [{ ...bad, content: "ok" }] } });
+    const again = await applyPush(user, { changes: { notes: [{ ...bad, updatedAt: at("2026-12-04T10:00:00.000Z") }] } });
+    assert.deepEqual(again.accepted, {});
+    assert.equal(again.rejected.notes.length, 1);
+    assert.equal(again.rejected.notes[0].content, "ok");
+    assert.equal((await db().note.findUnique({ where: { id: ID(80) } }))!.content, "ok");
+  });
+});
+
+test("cloud: a refused merge lists no remap (the sender keeps its copy)", async () => {
+  await withDb(async () => {
+    const user = await makeUser(1);
+    await applyPush(user, { changes: { reviews: [{ _id: oid(ID(90)), gameId: oid(ID(1)), rating: 8, updatedAt: at("2026-12-01T10:00:00.000Z") }] } });
+    // The same game's review under a new id, but without a rating: it would merge, and can't be written.
+    const result = await applyPush(user, { changes: { reviews: [{ _id: oid(ID(91)), gameId: oid(ID(1)), updatedAt: at("2026-12-03T10:00:00.000Z") }] } });
+    assert.deepEqual(result.remapped, []);
+    assert.deepEqual(result.accepted, {});
+    assert.equal(result.rejected.reviews.length, 1);
+    assert.equal(result.rejected.reviews[0]._id.$oid, ID(90), "the cloud's own review of that game is what comes back");
+  });
+});
+
+test("cloud: a push can't rewrite a row that belongs to another account, even by id", async () => {
+  await withDb(async () => {
+    const alice = await makeUser(1);
+    const bob = await makeUser(2);
+    await localGame(alice, ID(10), { title: "Alice's" });
+    const result = await applyPush(bob, { changes: { games: [{ _id: oid(ID(10)), title: "pwned", updatedAt: at("2030-01-01T00:00:00.000Z") }] } });
+    assert.deepEqual(result.accepted, {});
+    const row = (await db().game.findUnique({ where: { id: ID(10) } }))!;
+    assert.equal(row.title, "Alice's");
+    assert.equal(row.userId, alice);
+  });
+});

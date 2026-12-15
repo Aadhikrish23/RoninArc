@@ -1,5 +1,6 @@
 import AppError from "../../shared/errors/AppError";
 import { db } from "../../db/client";
+import { TX_OPTIONS } from "../../db/tombstones";
 import { isId } from "../../db/ids";
 import { workspaceIdFor } from "../../db/workspace";
 import { findUserById, isUniqueViolation } from "../auth/userStore";
@@ -99,53 +100,101 @@ export async function applyPush(userId: string, body: PushBody): Promise<PushRes
       const authored = sentAt > latest ? latest : sentAt;
       const sentId: string = doc.id;
 
-      let existing: any = await rows.findUnique({ where: { id: doc.id } });
-      if (existing && existing.userId !== userId) continue; // someone else's id: ignore
-      let mergedFrom: string | null = null;
-      if (!existing) {
-        for (const filter of naturalFilters(coll, doc)) {
-          existing = await rows.findFirst({ where: { userId, ...filter } });
-          if (existing) break;
-        }
-        if (existing) {
-          mergedFrom = doc.id;
-          remap.set(`${coll.name}:${sentId}`, existing.id);
-          result.remapped.push({ coll: coll.name, from: sentId, to: existing.id });
-          doc.id = existing.id;
-          await rewriteRefs(coll.name, mergedFrom!, existing.id, userId);
-        }
-      }
+      // The cloud's answer for a document it can't take: its own copy of the thing (the sender applies it, the cloud wins), or
+      // the document itself when the cloud has nothing to show for it. Never silence: a sender marks what it sent as synced.
+      const refuse = (row: any) => (result.rejected[coll.name] ??= []).push(row ? toWire(coll, row) : wire);
 
-      if (existing && changedAt(existing) >= authored && !mergedFrom) {
-        (result.rejected[coll.name] ??= []).push(toWire(coll, existing));
+      const own: any = await rows.findUnique({ where: { id: doc.id } });
+      if (own && own.userId !== userId) continue; // someone else's id: ignore
+      if (own && changedAt(own) >= authored) {
+        refuse(own);
         continue;
       }
+
+      // The row this document becomes (its own, or the one it is "the same thing" as) and the rows that merge away into it.
+      let target: any = own;
+      let mergedFrom: string | null = null;
+      if (!own) {
+        for (const filter of naturalFilters(coll, doc)) {
+          target = await rows.findFirst({ where: { userId, ...filter } });
+          if (target) break;
+        }
+      } else if (coll.uniqueKeys) {
+        // Its own row, but the key it now has (a collection renamed, a review moved to another game) belongs to another row:
+        // that row is the same thing, and the unique index would refuse it anyway.
+        for (const filter of naturalFilters(coll, doc)) {
+          const clash = await rows.findFirst({ where: { userId, id: { not: doc.id }, ...filter } });
+          if (clash) {
+            target = clash;
+            break;
+          }
+        }
+      }
+      if (target && target.id !== doc.id) mergedFrom = doc.id;
 
       const now = new Date();
       let next: any = { ...doc, updatedAt: now, changedAt: authored, appliedAt: now };
-      if (existing && mergedFrom) {
+      const away: any[] = own && mergedFrom ? [own] : []; // rows that merge away: deleted (with a tombstone) in the same transaction
+      if (target && mergedFrom) {
         // Same thing on two devices: keep the newer content, combine where that makes sense.
-        const existingNewer = changedAt(existing) >= authored;
-        const winner = existingNewer ? { ...existing } : next;
-        const loser = existingNewer ? next : existing;
+        const targetNewer = changedAt(target) >= authored;
+        const winner = targetNewer ? { ...target } : next;
+        const loser = targetNewer ? next : target;
         next = coll.merge ? coll.merge(winner, loser) : winner;
-        next = { ...next, id: existing.id, userId, updatedAt: now, changedAt: existingNewer ? changedAt(existing) : authored, appliedAt: now };
+        next = { ...next, id: target.id, userId, updatedAt: now, changedAt: targetNewer ? changedAt(target) : authored, appliedAt: now };
+        // The merged row's keys may belong to yet another row (a dismissed game known by its IGDB id on one row and its RAWG id on another).
+        if (coll.uniqueKeys) {
+          for (const filter of naturalFilters(coll, next)) {
+            const clash = await rows.findFirst({ where: { userId, id: { notIn: [target.id, doc.id, ...away.map((r) => r.id)] }, ...filter } });
+            if (!clash) continue;
+            away.push(clash);
+            next = { ...(coll.merge ? coll.merge(next, clash) : next), id: target.id, userId, updatedAt: now, changedAt: next.changedAt, appliedAt: now };
+          }
+        }
       }
-      next.createdAt = next.createdAt ?? existing?.createdAt ?? authored;
+      next.createdAt = next.createdAt ?? target?.createdAt ?? authored;
       const data = rowColumns(coll, next, { userId, workspaceId });
       if (!data) {
-        log.warn({ coll: coll.name }, "sync: skipped a document that lacks a required field");
+        log.warn({ coll: coll.name }, "sync: refused a document that lacks a required field");
+        refuse(target);
         continue;
       }
-      // The cloud never holds this-PC-only fields: an existing row keeps whatever it has.
-      const update = { ...data };
-      for (const f of coll.localOnly ?? []) delete update[f];
+
+      // Written under the owner's id only; the rows that merge away go in the same transaction, leaving tombstones for the other devices.
+      const save = async (client: any) => {
+        if (away.length) await client[coll.model].deleteMany({ where: { id: { in: away.map((r) => r.id) }, userId } });
+        // The cloud never holds this-PC-only fields: an existing row keeps whatever it has.
+        const update = { ...data };
+        for (const f of coll.localOnly ?? []) delete update[f];
+        const created = await client[coll.model].createMany({ data: [{ id: next.id, ...data }], skipDuplicates: true });
+        if (created.count > 0) return true;
+        // Already there: it is updated only if it is this account's. Nothing changed means the id is someone else's, or another unique key swallowed the insert.
+        return (await client[coll.model].updateMany({ where: { id: next.id, userId }, data: update })).count > 0;
+      };
+      let saved: boolean;
       try {
-        await rows.upsert({ where: { id: next.id }, create: { id: next.id, ...data }, update });
+        saved = away.length ? await db().$transaction(save, TX_OPTIONS) : await save(db());
       } catch (error) {
         if (!isUniqueViolation(error)) throw error;
-        log.warn({ coll: coll.name }, "sync: skipped a document that clashes with another one of this account");
+        saved = false;
+      }
+      if (!saved) {
+        log.warn({ coll: coll.name }, "sync: refused a document that clashes with another one of this account");
+        refuse(target ?? own);
         continue;
+      }
+
+      // Everything that pointed at a row that merged away now points at the survivor, here and in the rest of this push.
+      if (mergedFrom) {
+        remap.set(`${coll.name}:${sentId}`, target.id);
+        result.remapped.push({ coll: coll.name, from: sentId, to: target.id });
+        await rewriteRefs(coll.name, sentId, target.id, userId);
+      }
+      for (const row of away) {
+        if (row.id === sentId) continue;
+        remap.set(`${coll.name}:${row.id}`, target.id);
+        result.remapped.push({ coll: coll.name, from: row.id, to: target.id });
+        await rewriteRefs(coll.name, row.id, target.id, userId);
       }
       (result.accepted[coll.name] ??= []).push({ id: sentId, updatedAt: authored.toISOString() });
     }

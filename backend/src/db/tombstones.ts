@@ -28,7 +28,7 @@ type RowRef = { id: string; userId: string; workspaceId: string };
 
 /** Rows per INSERT: 4 parameters a row, far under Postgres' 65,535 limit and the ~500-row bulk rule. */
 const CHUNK = 500;
-const TX_OPTIONS = { maxWait: 60_000, timeout: 300_000 };
+export const TX_OPTIONS = { maxWait: 60_000, timeout: 300_000 };
 const SELECT = { id: true, userId: true, workspaceId: true } as const;
 
 const LIMIT_ERROR =
