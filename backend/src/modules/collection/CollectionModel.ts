@@ -1,3 +1,5 @@
+// Collections now live in PostgreSQL (collectionStore.ts). This model remains only for cloud sync (modules/sync), which
+// still reads and writes Mongo until it moves to Postgres.
 import mongoose, { Document, Types } from "mongoose";
 import { tombstonePlugin } from "../sync/tombstonePlugin";
 export interface ICollection extends Document {

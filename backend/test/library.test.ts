@@ -6,13 +6,13 @@ import { touch } from "../src/db/touch";
 import { workspaceIdFor } from "../src/db/workspace";
 import { deleteAccountRows, moveAccountId } from "../src/modules/auth/userStore";
 import { gameJson, gamesByIds, insertGames, withGame, withGameList } from "../src/modules/library/gameStore";
-import { mergeGames, type RecordMover } from "../src/modules/library/mergeGames";
+import { mergeGames } from "../src/modules/library/mergeGames";
 import libraryServices from "../src/modules/library/libraryServices";
 import activityService from "../src/modules/activity/activityService";
-import Review from "../src/modules/review/Reviewmodel";
 import syncService from "../src/modules/providers/syncService";
 import metadataEnrichmentService from "../src/modules/library/metadataEnrichmentService";
 import { testEnv } from "./helpers";
+import { makeActivity, makeCollection, makeNote, makeReview } from "./rows";
 
 async function withDb(run: () => Promise<void>) {
   const { env, cleanup } = await testEnv();
@@ -42,19 +42,6 @@ const makeGame = async (userId: string, data: Record<string, unknown> = {}) =>
   db().game.create({
     data: touch({ id: newId(), userId, workspaceId: await workspaceIdFor(userId), title: "Game", ...data }) as never,
   });
-
-/** What the Mongo side of a merge would see: records the test can look at. */
-function fakeRecords(log: string[], onDrop?: () => Promise<void>): RecordMover {
-  return {
-    async moveToKeep(userId, keepId, otherId) {
-      log.push(`move ${otherId} -> ${keepId}`);
-    },
-    async dropOther(userId, otherId) {
-      log.push(`drop ${otherId}`);
-      await onDrop?.();
-    },
-  };
-}
 
 /* ---------------------------------- shape ---------------------------------- */
 
@@ -168,18 +155,27 @@ test("deleting a game writes the tombstone sync needs and returns the game", () 
   withDb(async () => {
     const userId = await makeUser();
     const game = await makeGame(userId, { title: "Gone" });
-    // The Mongo side effects of a removal are not what this test is about.
-    const Collection = (await import("../src/modules/collection/CollectionModel")).default;
-    const Note = (await import("../src/modules/notes/Notemodel")).default;
-    mock.method(Collection, "updateMany", async () => ({}));
-    mock.method(Review, "deleteMany", async () => ({}));
-    mock.method(Note, "deleteMany", async () => ({}));
+    const keepGame = await makeGame(userId, { title: "Stays" });
+    const note = await makeNote(userId, game.id);
+    const keptNote = await makeNote(userId, keepGame.id);
+    const review = await makeReview(userId, game.id);
+    const keptReview = await makeReview(userId, keepGame.id);
+    const withIt = await makeCollection(userId, "Has it", { gameIds: [keepGame.id, game.id], updatedAt: new Date(0) });
+    const without = await makeCollection(userId, "Does not", { gameIds: [keepGame.id], updatedAt: new Date(0) });
     mock.method(activityService, "createActivity", async () => ({}));
     const removed = await libraryServices.deleteGame(userId, game.id);
     assert.equal((removed as any)?.title, "Gone");
-    assert.equal(await db().game.count({ where: { userId } }), 0);
-    const tombstones = await db().tombstone.findMany({ where: { userId } });
-    assert.deepEqual(tombstones.map((t) => [t.coll, t.docId]), [["games", game.id]]);
+    assert.equal(await db().game.count({ where: { userId, id: game.id } }), 0);
+    // Its place in the collections, its review and its notes go with it, and sync is told about each deletion.
+    assert.deepEqual((await db().collection.findUniqueOrThrow({ where: { id: withIt.id } })).gameIds, [keepGame.id]);
+    assert.ok((await db().collection.findUniqueOrThrow({ where: { id: withIt.id } })).updatedAt.getTime() > 0, "and it counts as edited, for sync");
+    assert.equal((await db().collection.findUniqueOrThrow({ where: { id: without.id } })).updatedAt.getTime(), 0, "a collection without the game is left alone");
+    assert.equal(await db().note.count({ where: { id: note.id } }), 0);
+    assert.equal(await db().review.count({ where: { id: review.id } }), 0);
+    assert.equal(await db().note.count({ where: { id: keptNote.id } }), 1);
+    assert.equal(await db().review.count({ where: { id: keptReview.id } }), 1);
+    const tombstones = await db().tombstone.findMany({ where: { userId }, orderBy: { coll: "asc" } });
+    assert.deepEqual(tombstones.map((t) => [t.coll, t.docId]), [["games", game.id], ["notes", note.id], ["reviews", review.id]]);
     assert.equal(await libraryServices.deleteGame(userId, game.id), null);
     assert.equal(await libraryServices.deleteGame(userId, "not-an-id"), null);
   }));
@@ -239,20 +235,17 @@ test("merging two duplicate games keeps the older id and moves notes, reviews an
     const played = await makeSession(userId, other.id);
     await db().playSession.update({ where: { id: played.id }, data: { updatedAt: new Date(0) } });
     const keptSession = await makeSession(userId, keep.id);
-    const log: string[] = [];
-    let otherWhileDropping: number | undefined;
-    const merged = (await mergeGames(
-      userId,
-      keep.id,
-      other.id,
-      fakeRecords(log, async () => {
-        otherWhileDropping = await db().game.count({ where: { id: other.id } });
-      }),
-    )) as any;
-
-    // The records are moved to the game that stays, before the other game goes.
-    assert.deepEqual(log, [`move ${other.id} -> ${keep.id}`, `drop ${other.id}`]);
-    assert.equal(otherWhileDropping, 1, "the other game is still there while its leftovers are cleared; it goes last");
+    // What points at the games: notes, activities, a review only the other has, and collections.
+    const epoch = new Date(0);
+    const note = await makeNote(userId, other.id, { updatedAt: epoch });
+    const activity = await makeActivity(userId, { gameId: other.id, updatedAt: epoch });
+    const review = await makeReview(userId, other.id, { rating: 9, updatedAt: epoch });
+    const both = await makeCollection(userId, "Both", { gameIds: [other.id, keep.id], updatedAt: epoch });
+    const onlyOther = await makeCollection(userId, "Only other", { gameIds: [other.id], updatedAt: epoch });
+    const neither = await makeCollection(userId, "Neither", { gameIds: [], updatedAt: epoch });
+    const stranger = await makeUser();
+    const strangersNote = await makeNote(stranger, other.id);
+    const merged = (await mergeGames(userId, keep.id, other.id)) as any;
 
     assert.equal(merged._id, keep.id);
     assert.equal(merged.id, keep.id);
@@ -271,28 +264,61 @@ test("merging two duplicate games keeps the older id and moves notes, reviews an
 
     assert.equal(await db().game.count({ where: { id: other.id } }), 0);
     assert.deepEqual((await db().tombstone.findMany({ where: { userId } })).map((t) => [t.coll, t.docId]), [["games", other.id]]);
+    // The records are moved to the game that stays, and sync sees them as changed.
+    const after = async (rows: { id: string }[]) => rows.map((r) => r.id);
+    assert.deepEqual(await after(await db().note.findMany({ where: { userId, gameId: keep.id } })), [note.id]);
+    assert.deepEqual(await after(await db().activity.findMany({ where: { userId, gameId: keep.id } })), [activity.id]);
+    assert.deepEqual(await after(await db().review.findMany({ where: { userId, gameId: keep.id } })), [review.id]);
+    assert.equal(await db().note.count({ where: { gameId: other.id } }), 1, "another account's note is not this merge's to move");
+    assert.equal((await db().note.findUniqueOrThrow({ where: { id: strangersNote.id } })).gameId, other.id);
+    for (const moved of [await db().note.findUniqueOrThrow({ where: { id: note.id } }), await db().activity.findUniqueOrThrow({ where: { id: activity.id } }), await db().review.findUniqueOrThrow({ where: { id: review.id } })]) {
+      assert.ok(moved.updatedAt.getTime() > 0);
+    }
+    const gameIds = async (id: string) => (await db().collection.findUniqueOrThrow({ where: { id } })).gameIds;
+    assert.deepEqual(await gameIds(both.id), [keep.id], "the game that stays is in the collection once, the other is out");
+    assert.deepEqual(await gameIds(onlyOther.id), [keep.id]);
+    assert.deepEqual(await gameIds(neither.id), []);
+    assert.equal((await db().collection.findUniqueOrThrow({ where: { id: neither.id } })).updatedAt.getTime(), 0);
+    assert.ok((await db().collection.findUniqueOrThrow({ where: { id: onlyOther.id } })).updatedAt.getTime() > 0);
     // The play sessions are in Postgres: the other game's go to the one that stays, and sync sees them as changed.
     assert.deepEqual((await db().playSession.findMany({ where: { userId }, orderBy: { id: "asc" } })).map((x) => [x.id, x.gameId]).sort(), [[played.id, keep.id], [keptSession.id, keep.id]].sort());
     assert.ok((await db().playSession.findUniqueOrThrow({ where: { id: played.id } })).updatedAt > new Date(0));
   }));
 
-test("a merge that fails part-way leaves both games, so nothing is lost and it can run again", () =>
+test("a merge that fails part-way changes nothing, and running it again does it all", () =>
   withDb(async () => {
     const userId = await makeUser();
     const keep = await makeGame(userId, { title: "A" });
-    const other = await makeGame(userId, { title: "A again" });
-    const failing: RecordMover = {
-      async moveToKeep() {},
-      async dropOther() {
-        throw new Error("mongo went away");
-      },
-    };
-    await assert.rejects(mergeGames(userId, keep.id, other.id, failing), /mongo went away/);
+    const other = await makeGame(userId, { title: "A again", exePath: "C:/a.exe" });
+    const session = await makeSession(userId, other.id);
+    const note = await makeNote(userId, other.id);
+    const keptReview = await makeReview(userId, keep.id, { rating: 6 });
+    const droppedReview = await makeReview(userId, other.id, { rating: 9 });
+    const collection = await makeCollection(userId, "C", { gameIds: [other.id] });
+    await assert.rejects(
+      mergeGames(userId, keep.id, other.id, {
+        beforeDelete: async () => {
+          throw new Error("went away");
+        },
+      }),
+      /went away/,
+    );
+    // Both games are findable and nothing moved: the moves, the merged fields and the collection change all rolled back.
     assert.equal(await db().game.count({ where: { userId } }), 2);
     assert.equal(await db().tombstone.count(), 0);
-    // Again, with Mongo back.
-    await mergeGames(userId, keep.id, other.id, fakeRecords([]));
+    assert.equal((await db().game.findUniqueOrThrow({ where: { id: keep.id } })).exePath, "");
+    assert.equal((await db().playSession.findUniqueOrThrow({ where: { id: session.id } })).gameId, other.id);
+    assert.equal((await db().note.findUniqueOrThrow({ where: { id: note.id } })).gameId, other.id);
+    assert.deepEqual((await db().collection.findUniqueOrThrow({ where: { id: collection.id } })).gameIds, [other.id]);
+    assert.equal(await db().review.count({ where: { userId } }), 2);
+    // Again, and it finishes: the game that stays keeps its own review, the other's is dropped (with a sync tombstone).
+    await mergeGames(userId, keep.id, other.id);
     assert.deepEqual((await db().game.findMany({ where: { userId } })).map((g) => g.id), [keep.id]);
+    assert.equal((await db().game.findUniqueOrThrow({ where: { id: keep.id } })).exePath, "C:/a.exe");
+    assert.deepEqual((await db().review.findMany({ where: { userId } })).map((r) => [r.id, r.gameId, r.rating]), [[keptReview.id, keep.id, 6]]);
+    assert.deepEqual((await db().tombstone.findMany({ where: { userId }, orderBy: { coll: "asc" } })).map((t) => [t.coll, t.docId]), [["games", other.id], ["reviews", droppedReview.id]]);
+    assert.deepEqual((await db().collection.findUniqueOrThrow({ where: { id: collection.id } })).gameIds, [keep.id]);
+    assert.equal((await db().note.findUniqueOrThrow({ where: { id: note.id } })).gameId, keep.id);
   }));
 
 test("merging refuses the same game twice, a missing game and another account's game", () =>
@@ -301,24 +327,21 @@ test("merging refuses the same game twice, a missing game and another account's 
     const stranger = await makeUser();
     const mine = await makeGame(userId);
     const theirs = await makeGame(stranger);
-    const log: string[] = [];
-    await assert.rejects(mergeGames(userId, mine.id, mine.id, fakeRecords(log)), /Pick two different games/);
-    await assert.rejects(mergeGames(userId, mine.id, theirs.id, fakeRecords(log)), /Game not found/);
-    await assert.rejects(mergeGames(userId, mine.id, newId(), fakeRecords(log)), /Game not found/);
-    assert.deepEqual(log, []);
+    await assert.rejects(mergeGames(userId, mine.id, mine.id), /Pick two different games/);
+    await assert.rejects(mergeGames(userId, mine.id, theirs.id), /Game not found/);
+    await assert.rejects(mergeGames(userId, mine.id, newId()), /Game not found/);
     assert.equal(await db().game.count(), 2);
   }));
 
 /* ------------------------------ Steam/Epic import ------------------------------ */
 
-/** The import writes activity entries (Mongo, until that module moves) and looks for reviews: neither is under test here. */
+/** The import writes an activity entry for each new game: it is not under test here, only counted. */
 function quietMongo() {
   const activities: unknown[][] = [];
   mock.method(activityService, "createActivity", async (...args: unknown[]) => {
     activities.push(args);
     return {};
   });
-  mock.method(Review, "exists", async () => null);
   // A finished import starts looking up details on the game database in the background: no network here.
   mock.method(metadataEnrichmentService, "enrichLibrary", async () => undefined);
   return activities;
@@ -470,7 +493,7 @@ test("Epic ownership: more than 500 rows save in batches, and saving again refre
 
 /* ----------------------------- account delete and move ----------------------------- */
 
-test("deleting an account removes its games, play sessions, Epic ownership and tombstones with the account, and nobody else's", () =>
+test("deleting an account removes its games, play sessions, notes, reviews, collections, activities, Epic ownership and tombstones with the account, and nobody else's", () =>
   withDb(async () => {
     const userId = await makeUser();
     const other = await makeUser();
@@ -478,6 +501,13 @@ test("deleting an account removes its games, play sessions, Epic ownership and t
     const theirs = await makeGame(other);
     await makeSession(userId, own.id);
     await makeSession(other, theirs.id);
+    for (const owner of [userId, other]) {
+      const game = owner === userId ? own : theirs;
+      await makeNote(owner, game.id);
+      await makeReview(owner, game.id);
+      await makeCollection(owner, "Mine", { gameIds: [game.id] });
+      await makeActivity(owner, { gameId: game.id });
+    }
     await db().epicOwnership.create({ data: { id: newId(), userId, workspaceId: await workspaceIdFor(userId), catalogItemId: "c1" } });
     await db().epicOwnership.create({ data: { id: newId(), userId: other, workspaceId: await workspaceIdFor(other), catalogItemId: "c1" } });
     const gone = await makeGame(userId);
@@ -488,6 +518,10 @@ test("deleting an account removes its games, play sessions, Epic ownership and t
     assert.equal(await db().game.count({ where: { userId } }), 0);
     assert.equal(await db().playSession.count({ where: { userId } }), 0);
     assert.equal(await db().playSession.count({ where: { userId: other } }), 1);
+    for (const table of ["note", "review", "collection", "activity"] as const) {
+      assert.equal(await (db()[table] as any).count({ where: { userId } }), 0, table);
+      assert.equal(await (db()[table] as any).count({ where: { userId: other } }), 1, `another account's ${table}`);
+    }
     assert.equal(await db().epicOwnership.count({ where: { userId } }), 0);
     assert.equal(await db().tombstone.count({ where: { userId } }), 0);
     assert.equal(await db().user.count({ where: { id: userId } }), 0);
@@ -495,7 +529,7 @@ test("deleting an account removes its games, play sessions, Epic ownership and t
     assert.equal(await db().epicOwnership.count({ where: { userId: other } }), 1);
   }));
 
-test("moving an account to another id takes its games, play sessions, Epic ownership and tombstones along in one go", () =>
+test("moving an account to another id takes its games, play sessions, notes, reviews, collections, activities, Epic ownership and tombstones along in one go", () =>
   withDb(async () => {
     const from = await makeUser();
     const to = newId();
@@ -503,11 +537,24 @@ test("moving an account to another id takes its games, play sessions, Epic owner
     const game = await makeGame(from, { title: "Mine" });
     await db().game.update({ where: { id: game.id }, data: { syncedUpdatedAt: new Date() } });
     const session = await makeSession(from, game.id, { syncedUpdatedAt: new Date() });
+    const synced = { syncedUpdatedAt: new Date() };
+    const rows = [
+      ["note", await makeNote(from, game.id, synced)],
+      ["review", await makeReview(from, game.id, synced)],
+      ["collection", await makeCollection(from, "Mine", { ...synced, gameIds: [game.id] })],
+      ["activity", await makeActivity(from, { ...synced, gameId: game.id })],
+    ] as const;
     await db().epicOwnership.create({ data: { id: newId(), userId: from, workspaceId, catalogItemId: "c1" } });
     const gone = await makeGame(from);
     await db().game.deleteMany({ where: { id: gone.id } });
 
     await moveAccountId(from, to);
+    for (const [table, row] of rows) {
+      const moved = await (db()[table] as any).findUniqueOrThrow({ where: { id: row.id } });
+      assert.equal(moved.userId, to, table);
+      assert.equal(moved.workspaceId, workspaceId, table);
+      assert.equal(moved.syncedUpdatedAt, null, table);
+    }
     const moved = await db().game.findUniqueOrThrow({ where: { id: game.id } });
     assert.equal(moved.userId, to);
     assert.equal(moved.workspaceId, workspaceId, "the workspace moves with its owner");

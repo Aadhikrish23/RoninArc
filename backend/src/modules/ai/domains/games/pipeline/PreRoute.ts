@@ -1,5 +1,4 @@
-import { Types } from "mongoose";
-import CollectionModel from "../../../../collection/CollectionModel";
+import { findCollectionByName } from "../../../../collection/collectionStore";
 import { db } from "../../../../../db/client";
 import { idsOf } from "../../../../library/gameStore";
 import { IntentPlan } from "../../../intent/IntentPlan";
@@ -159,7 +158,7 @@ export async function preRoute({ userId, requestId, message, client, session, re
   // "mark all the games in this collection as completed", "i completed all of them": one status change per game in it.
   const bulk = parseBulkStatus(message, requestContext.library.collections, recentExchanges.get(userId), page.collectionName);
   if (bulk) {
-    const col = (await CollectionModel.findOne({ userId: new Types.ObjectId(userId), name: bulk.collection }).select("gameIds").lean()) as any;
+    const col = await findCollectionByName(userId, bulk.collection);
     const ids = idsOf(col?.gameIds ?? []);
     const games = (await db().game.findMany({ where: { id: { in: ids }, userId }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { title: true } })).map((g) => g.title);
     if (games.length === 0) return reply({ success: true, message: `"${bulk.collection}" has no games in it, so nothing changed.` });

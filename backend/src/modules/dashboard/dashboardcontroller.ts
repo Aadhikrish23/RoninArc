@@ -1,7 +1,7 @@
 import { NextFunction, Request, Response } from "express";
 import dashboardOverviewService from "./dashboardOverviewService";
 import { gameJson, userGameRows } from "../library/gameStore";
-import Review from "../review/Reviewmodel";
+import { db } from "../../db/client";
 
 const getDashboardStats = async (req: Request, res: Response) => {
   try {
@@ -15,9 +15,7 @@ const getDashboardStats = async (req: Request, res: Response) => {
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || (a.id < b.id ? 1 : -1))
       .slice(0, 5)
       .map(gameJson);
-    const reviews = await Review.find({
-      userId,
-    });
+    const reviews = await db().review.findMany({ where: { userId }, select: { rating: true } });
     const reviewsWritten = reviews.length;
     const averageRating =
       reviews.length > 0

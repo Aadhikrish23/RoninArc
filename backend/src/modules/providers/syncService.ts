@@ -3,7 +3,7 @@ import { db } from "../../db/client";
 import { touch } from "../../db/touch";
 import { workspaceIdFor } from "../../db/workspace";
 import { insertGames, userGameRows, type GameInsert } from "../library/gameStore";
-import Review from "../review/Reviewmodel";
+import { hasReview } from "../review/reviewStore";
 import activityService from "../activity/activityService";
 import { normalizeTitle, isNonGame } from "./shared/matcher/matcher";
 import { statusFromHours } from "../playSession/playTotal";
@@ -360,10 +360,7 @@ async function runProviderSync({
       if (otherProviders.length === 0) {
         // No other providers. If the game has no user modifications (e.g. progressStatus is "none"/"plan", no ratings, no custom play session),
         // we can safely delete it. Otherwise, we just clear the provider fields.
-        const reviewExists = await Review.exists({
-          userId,
-          gameId: game.id,
-        });
+        const reviewExists = await hasReview(userId, game.id);
         if (
           (game.progressStatus === "none" ||
             game.progressStatus === "plan") &&
@@ -470,7 +467,7 @@ async function runDisconnect(userId: string, provider: string) {
     );
 
     if (otherProviders.length === 0) {
-      const reviewExists = await Review.exists({ userId, gameId: game.id });
+      const reviewExists = await hasReview(userId, game.id);
       if (
         (game.progressStatus === "none" || game.progressStatus === "plan") &&
         !reviewExists &&

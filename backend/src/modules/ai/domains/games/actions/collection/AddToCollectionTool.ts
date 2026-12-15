@@ -3,7 +3,7 @@ import { AIToolContext } from "../../../../sdk/AIToolContext";
 import { AIToolResult } from "../../../../sdk/AIToolResult";
 import collectionToolService from "../../services/CollectionToolService";
 import { gameTitleOf } from "../../../../../library/gameStore";
-import Collection from "../../../../../collection/CollectionModel";
+import { collectionJson, findCollectionByName } from "../../../../../collection/collectionStore";
 import collectionService from "../../../../../collection/collectionService";
 
 interface AddToCollectionInput {
@@ -34,24 +34,17 @@ export class AddToCollectionTool extends BaseTool<
       Awaited<ReturnType<typeof collectionToolService.addGameToCollection>>
     >
   > {
-    let collection = await Collection.findOne({
-      userId: context.userId,
-      name: input.collectionName.trim(),
-    });
-
-    if (!collection) {
-      collection = await collectionService.createCollection(
-        context.userId,
-        input.collectionName,
-      );
-    }
+    const found = await findCollectionByName(context.userId, input.collectionName.trim());
+    const collection = found
+      ? collectionJson(found)
+      : await collectionService.createCollection(context.userId, input.collectionName);
 
     // "already there" is reported as such, not as "I've added ...".
     const alreadyIn = collection.gameIds.some((id: any) => String(id) === String(input.gameId));
 
     const resultCollection = await collectionToolService.addGameToCollection(
       context.userId,
-      collection._id.toString(),
+      collection._id,
       input.gameId,
     );
 

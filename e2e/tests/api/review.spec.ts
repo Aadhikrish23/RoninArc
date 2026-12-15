@@ -2,6 +2,7 @@ import { test, expect } from "../../fixtures/test";
 import { Api, MISSING_ID, json, registerUser } from "../../helpers/api";
 import { byName } from "../../fixtures/catalog.mjs";
 import { API_URL } from "../../env";
+import { pcSql } from "../../helpers/sql";
 
 const hades = byName("Hades");
 
@@ -40,6 +41,26 @@ test.describe("Review API (/review)", () => {
     const activity = (await json(await api.get("/activity"))).Data;
     expect(activity.filter((a: any) => a.type === "REVIEW_CREATED")).toHaveLength(1);
     expect(activity.filter((a: any) => a.type === "REVIEW_UPDATED")).toHaveLength(1);
+  });
+
+  test("a second review of one game by one user updates the one review; two users may review the same game @negative", async ({ api, request }) => {
+    const game = await api.addGame(hades);
+    const first = (await json(await api.put(`/review/${game._id}`, { rating: 4, reviewText: "Meh" }))).Data;
+    const again = (await json(await api.put(`/review/${game._id}`, { rating: 9, reviewText: "Better" }))).Data;
+    expect(again._id).toBe(first._id);
+    const rows = await pcSql(`select id, user_id, workspace_id from roninarc.reviews where game_id = $1`, [game._id]);
+    expect(rows).toHaveLength(1);
+
+    // The table itself refuses a second row for the same user and game.
+    await expect(
+      pcSql(`insert into roninarc.reviews (id, user_id, workspace_id, game_id, rating, created_at, updated_at) values ('0000000000000000000000f2', $1, $2, $3, 5, now(), now())`, [rows[0].user_id, rows[0].workspace_id, game._id]),
+    ).rejects.toThrow(/unique|duplicate/i);
+
+    // Another user can rate their own copy of the same title.
+    const other = new Api(request, API_URL, (await registerUser(request, API_URL)).accessToken);
+    const theirGame = await other.addGame(hades);
+    expect((await other.put(`/review/${theirGame._id}`, { rating: 3 })).status()).toBe(200);
+    expect((await json(await api.get(`/review/${game._id}`))).Data.rating).toBe(9);
   });
 
   test("re-saving an identical review does not log another activity @positive", async ({ api }) => {

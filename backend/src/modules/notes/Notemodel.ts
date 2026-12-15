@@ -1,3 +1,5 @@
+// Notes now live in PostgreSQL (noteStore.ts). This model remains only for cloud sync (modules/sync), which
+// still reads and writes Mongo until it moves to Postgres.
 import mongoose from "mongoose";
 import { tombstonePlugin } from "../sync/tombstonePlugin";
 

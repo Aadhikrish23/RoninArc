@@ -1,11 +1,11 @@
 import { Types } from "mongoose";
 import { db } from "../../../../../db/client";
+import { touch } from "../../../../../db/touch";
 import { findGameRow, insertGames, updateGameRow, withMongoId, type GameInsert } from "../../../../library/gameStore";
 import libraryServices from "../../../../library/libraryServices";
-import Review from "../../../../review/Reviewmodel";
-import Note from "../../../../notes/Notemodel";
-import CollectionModel from "../../../../collection/CollectionModel";
-import Activity from "../../../../activity/ActivityModel";
+import { findReviewRow } from "../../../../review/reviewStore";
+import { insertNote } from "../../../../notes/noteStore";
+import { addGameToCollections, userCollectionRows } from "../../../../collection/collectionStore";
 import { clearNotInterested } from "../../../../recommendation/RecommendationFeedback";
 import reviewToolService from "../services/ReviewToolService";
 import { IntentPlan } from "../../../intent/IntentPlan";
@@ -79,9 +79,8 @@ export async function snapshotBefore(userId: string, plan: IntentPlan): Promise<
     .map((i) => i.targets?.[0]?.name ?? "")
     .filter((n) => n && !owned.some((t) => sameGame(n, t)));
 
-  const uid = new Types.ObjectId(userId);
   const games = (await db().game.findMany({ where: { userId, title: { in: ownedTitles } }, select: { id: true, title: true, progressStatus: true } })).map(withMongoId);
-  const reviews = (await Review.find({ userId: uid, gameId: { $in: games.map((g) => g._id) } }).lean()) as any[];
+  const reviews = await db().review.findMany({ where: { userId, gameId: { in: games.map((g) => g._id) } } });
 
   // A removal deletes the game with its review, notes and collection places: keep a copy.
   const removing = new Set(
@@ -95,23 +94,23 @@ export async function snapshotBefore(userId: string, plan: IntentPlan): Promise<
     const found = await db().game.findFirst({ where: { userId, title }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
     if (!found) continue;
     const game = withMongoId(found);
-    const review = reviews.find((r) => String(r.gameId) === String(game._id)) ?? ((await Review.findOne({ userId: uid, gameId: game._id }).lean()) as any);
-    const notes = ((await Note.find({ userId: uid, gameId: game._id }).sort({ createdAt: 1 }).lean()) as any[]).map((n) => n.content as string);
-    const collections = (await CollectionModel.find({ userId: uid, gameIds: game._id }).select("_id").lean()) as any[];
+    const review = reviews.find((r) => String(r.gameId) === String(game._id)) ?? (await findReviewRow(userId, game._id));
+    const notes = (await db().note.findMany({ where: { userId, gameId: game._id }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] })).map((n) => n.content);
+    const collections = await db().collection.findMany({ where: { userId, gameIds: { has: game._id } }, select: { id: true } });
     removed.push({
       game,
       review: review ? { rating: review.rating, reviewText: review.reviewText ?? "" } : null,
       notes,
-      collectionIds: collections.map((c) => String(c._id)),
+      collectionIds: collections.map((c) => c.id),
     });
   }
 
   // Collections are few and small: keep them all, so undo can put each back exactly.
   const collections = intents.some((i) => COLLECTION_CHANGES.has(i.type))
-    ? ((await CollectionModel.find({ userId: uid }).select("_id name gameIds").lean()) as any[]).map((c) => ({
-        id: String(c._id),
-        name: c.name as string,
-        gameIds: (c.gameIds ?? []).map(String),
+    ? (await userCollectionRows(userId)).map((c) => ({
+        id: c.id,
+        name: c.name,
+        gameIds: [...c.gameIds],
       }))
     : undefined;
 
@@ -185,13 +184,12 @@ function recentChange(userId: string): LastChange | undefined {
 /** Did this change actually alter the picked game (added, removed, or its status, rating or notes now differ)? */
 async function changedGame(userId: string, change: LastChange, pick: (title: string) => boolean): Promise<boolean> {
   if (change.adding.some(pick) || (change.removed ?? []).some((r) => pick(String(r.game.title)))) return true;
-  const uid = new Types.ObjectId(userId);
   for (const before of change.games.filter((g) => pick(g.title))) {
     const game = await findGameRow(userId, before.gameId);
     if (game && (game.progressStatus || "none") !== before.status) return true;
-    const review = (await Review.findOne({ userId: uid, gameId: before.gameId }).lean()) as any;
+    const review = await findReviewRow(userId, before.gameId);
     if (!!review !== !!before.review || (review && before.review && review.rating !== before.review.rating)) return true;
-    if (await Note.exists({ userId: uid, gameId: before.gameId, createdAt: { $gte: change.at } })) return true;
+    if ((await db().note.count({ where: { userId, gameId: before.gameId, createdAt: { gte: change.at } } })) > 0) return true;
   }
   return false;
 }
@@ -248,10 +246,10 @@ export async function undoLastChange(userId: string, only?: string): Promise<str
       // Put the status back as if it never changed: no new "marked as" entry, and the entries the
       // undone change made go too (the dashboard dates "planned" games by them).
       await updateGameRow(userId, before.gameId, { progressStatus: before.status });
-      await Activity.deleteMany({ userId: uid, gameId: before.gameId, type: "STATUS_CHANGED", createdAt: { $gte: change.at } });
+      await db().activity.deleteMany({ where: { userId, gameId: before.gameId, type: "STATUS_CHANGED", createdAt: { gte: change.at } } });
       parts.push(`status back to ${STATUS_WORDS[before.status] ?? before.status}`);
     }
-    const review = (await Review.findOne({ userId: uid, gameId: before.gameId }).lean()) as any;
+    const review = await findReviewRow(userId, before.gameId);
     const sameReview = review && before.review && review.rating === before.review.rating && (review.reviewText ?? "") === before.review.reviewText;
     if (!before.review && review) {
       await reviewToolService.deleteReview(userId, before.gameId);
@@ -260,8 +258,8 @@ export async function undoLastChange(userId: string, only?: string): Promise<str
       await reviewToolService.upsertReview(userId, before.gameId, before.review.rating, before.review.reviewText);
       parts.push(`rating back to ${before.review.rating}/10`);
     }
-    const notes = await Note.deleteMany({ userId: uid, gameId: before.gameId, createdAt: { $gte: change.at } });
-    if (notes.deletedCount) parts.push(notes.deletedCount === 1 ? "new note removed" : "new notes removed");
+    const notes = await db().note.deleteMany({ where: { userId, gameId: before.gameId, createdAt: { gte: change.at } } });
+    if (notes.count) parts.push(notes.count === 1 ? "new note removed" : "new notes removed");
     if (parts.length > 0) done.push(`${before.title}: ${parts.join(", ")}`);
   }
 
@@ -282,35 +280,33 @@ export async function undoLastChange(userId: string, only?: string): Promise<str
     const [backId] = await insertGames(userId, [fields as GameInsert]);
     const back = (await findGameRow(userId, backId))!;
     // The removal didn't stick, so the activity feed shouldn't say it happened.
-    await Activity.deleteMany({ userId: uid, type: "GAME_REMOVED", message: `Removed ${back.title} from library`, createdAt: { $gte: change.at } });
+    await db().activity.deleteMany({ where: { userId, type: "GAME_REMOVED", message: `Removed ${back.title} from library`, createdAt: { gte: change.at } } });
     // Removing marked it "not interested"; it's back, so that goes.
     await clearNotInterested(uid, { rawgId: back.rawgId, igdbId: back.igdbId });
     if (gone.review) await reviewToolService.upsertReview(userId, back.id, gone.review.rating, gone.review.reviewText);
-    for (const content of gone.notes) await Note.create({ userId: uid, gameId: back.id, content });
-    if (gone.collectionIds.length) {
-      await CollectionModel.updateMany({ _id: { $in: gone.collectionIds }, userId: uid }, { $addToSet: { gameIds: back.id } });
-    }
+    for (const content of gone.notes) await insertNote(userId, back.id, content);
+    if (gone.collectionIds.length) await addGameToCollections(userId, gone.collectionIds, back.id);
     done.push(`${back.title}: back in your library${gone.review || gone.notes.length ? " with its review and notes" : ""}`);
   }
 
   if (collectionsBefore) {
-    const now = (await CollectionModel.find({ userId: uid }).select("_id name gameIds createdAt").lean()) as any[];
+    const now = await userCollectionRows(userId);
     for (const c of now) {
-      const before = collectionsBefore.find((b) => b.id === String(c._id));
+      const before = collectionsBefore.find((b) => b.id === c.id);
       if (!before) {
         // Made by the undone change.
         if (c.createdAt >= change.at) {
-          await CollectionModel.deleteOne({ _id: c._id, userId: uid });
+          await db().collection.deleteMany({ where: { id: c.id, userId } });
           done.push(`The "${c.name}" collection is gone again`);
         }
         continue;
       }
-      const ids = (c.gameIds ?? []).map(String);
+      const ids = c.gameIds;
       const same = ids.length === before.gameIds.length && ids.every((id: string) => before.gameIds.includes(id));
       if (same) continue;
       // Games deleted from the library since then can't go back into a collection.
       const stillOwned = (await db().game.findMany({ where: { userId, id: { in: before.gameIds } }, select: { id: true } })).map((g) => g.id);
-      await CollectionModel.updateOne({ _id: c._id, userId: uid }, { $set: { gameIds: stillOwned } });
+      await db().collection.updateMany({ where: { id: c.id, userId }, data: touch({ gameIds: stillOwned }) });
       done.push(`"${c.name}" collection back to how it was`);
     }
   }

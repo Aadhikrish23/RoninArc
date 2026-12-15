@@ -1,45 +1,7 @@
-import mongoose from "mongoose";
 import { db } from "../../db/client";
 import { touch } from "../../db/touch";
 import { gameJson, type GameRow } from "./gameStore";
-import Review from "../review/Reviewmodel";
-import Note from "../notes/Notemodel";
-import Collection from "../collection/CollectionModel";
-import Activity from "../activity/ActivityModel";
 import AppError from "../../shared/errors/AppError";
-
-/**
- * What a merge does to the records that still live in Mongo (notes, reviews, activities and collections
- * refer to games by id; they move to Postgres in later tasks). Split in two so the game rows in Postgres can be written
- * between them, and so tests can stand in for Mongo.
- */
-export interface RecordMover {
-  /** Points the other game's notes, activities, review and collection entries at `keep`. Safe to run twice. */
-  moveToKeep(userId: string, keepId: string, otherId: string): Promise<void>;
-  /** Removes what is left of `other`: a review `keep` already had, and its place in any collection. */
-  dropOther(userId: string, otherId: string): Promise<void>;
-}
-
-export const mongoRecordMover: RecordMover = {
-  async moveToKeep(userId, keepId, otherId) {
-    const from = new mongoose.Types.ObjectId(otherId);
-    const to = new mongoose.Types.ObjectId(keepId);
-    const owner = new mongoose.Types.ObjectId(userId);
-    // timestamps stay on, so cloud sync sends the moved records up.
-    await Note.updateMany({ userId: owner, gameId: from }, { $set: { gameId: to } });
-    await Activity.updateMany({ userId: owner, gameId: from }, { $set: { gameId: to } });
-    if (!(await Review.exists({ userId: owner, gameId: to }))) {
-      await Review.updateMany({ userId: owner, gameId: from }, { $set: { gameId: to } });
-    }
-    await Collection.updateMany({ userId: owner, gameIds: from }, { $addToSet: { gameIds: to } });
-  },
-  async dropOther(userId, otherId) {
-    const from = new mongoose.Types.ObjectId(otherId);
-    const owner = new mongoose.Types.ObjectId(userId);
-    await Review.deleteMany({ userId: owner, gameId: from });
-    await Collection.updateMany({ userId: owner }, { $pull: { gameIds: from } });
-  },
-};
 
 /** What `keep` gains from `other` (where both have a value, `keep` wins). */
 export function mergedFields(keep: GameRow, other: GameRow): Record<string, unknown> {
@@ -66,15 +28,15 @@ export function mergedFields(keep: GameRow, other: GameRow): Record<string, unkn
  * Two entries for the same game become one: `keep` gains the other's store links, location, play
  * time, notes, collections and history, and the other is deleted. Where both have a value, `keep` wins.
  *
- * The games and play sessions are in Postgres and the records that point at them (notes, reviews, activities, collections)
- * are still in Mongo, so there is no transaction across both. The steps are ordered so that a failure at any point leaves
- * every record findable, and running the merge again finishes the job:
- *   1. move the sessions to `keep` (Postgres) and the other records (Mongo),
- *   2. write the merged fields to `keep` (Postgres),
- *   3. drop what is left of `other` in Mongo,
- *   4. delete `other`'s game row, last (Postgres, with its sync tombstone).
+ * Everything is in Postgres, so the whole merge is one transaction: it happens completely or not at all (a failure leaves
+ * both games and everything pointing at them as they were, and running the merge again does it all):
+ *   1. move the other game's play sessions, notes, activities and review (unless `keep` has one) to `keep`,
+ *   2. in every collection that has the other game, put `keep` (if it is not there) and take the other out,
+ *   3. write the merged fields to `keep`,
+ *   4. delete what is left of the other game: its review (when `keep` had one) and its row, with its sync tombstone.
+ * `hooks.beforeDelete` runs inside the transaction just before step 4 (tests use it to make a merge fail part-way).
  */
-export async function mergeGames(userId: string, keepId: string, otherId: string, records: RecordMover = mongoRecordMover) {
+export async function mergeGames(userId: string, keepId: string, otherId: string, hooks: { beforeDelete?: () => Promise<void> } = {}) {
   if (keepId === otherId) throw new AppError("Pick two different games", 400);
   const [keep, other] = await Promise.all([
     db().game.findFirst({ where: { id: keepId, userId } }),
@@ -82,12 +44,34 @@ export async function mergeGames(userId: string, keepId: string, otherId: string
   ]);
   if (!keep || !other) throw new AppError("Game not found", 404);
 
-  await db().playSession.updateMany({ where: { userId, gameId: otherId }, data: touch({ gameId: keepId }) });
-  await records.moveToKeep(userId, keepId, otherId);
-  await db().game.update({ where: { id: keep.id }, data: touch(mergedFields(keep, other)) as never });
-  await records.dropOther(userId, otherId);
-  // Not libraryServices.deleteGame: you didn't remove the game, you still have it.
-  await db().game.deleteMany({ where: { id: otherId, userId } });
+  await db().$transaction(
+    async (tx) => {
+      // Moved records are edited records: their updatedAt moves, so cloud sync sends them up.
+      await tx.playSession.updateMany({ where: { userId, gameId: otherId }, data: touch({ gameId: keepId }) });
+      await tx.note.updateMany({ where: { userId, gameId: otherId }, data: touch({ gameId: keepId }) });
+      await tx.activity.updateMany({ where: { userId, gameId: otherId }, data: touch({ gameId: keepId }) });
+      const keepHasReview = (await tx.review.count({ where: { userId, gameId: keepId } })) > 0;
+      if (!keepHasReview) await tx.review.updateMany({ where: { userId, gameId: otherId }, data: touch({ gameId: keepId }) });
+      // The other game's place in a collection goes to `keep` (at the end, unless it is already there).
+      await tx.$executeRawUnsafe(
+        `UPDATE roninarc.collections
+         SET game_ids = array_remove(CASE WHEN $3::text = ANY(game_ids) THEN game_ids ELSE array_append(game_ids, $3::text) END, $2::text),
+             updated_at = $4::timestamptz
+         WHERE user_id = $1 AND $2::text = ANY(game_ids)`,
+        userId,
+        otherId,
+        keepId,
+        new Date().toISOString(),
+      );
+      await tx.game.update({ where: { id: keep.id }, data: touch(mergedFields(keep, other)) as never });
+      await hooks.beforeDelete?.();
+      // A review the other game had that `keep` already had too: `keep`'s stays.
+      await tx.review.deleteMany({ where: { userId, gameId: otherId } });
+      // Not libraryServices.deleteGame: you didn't remove the game, you still have it.
+      await tx.game.deleteMany({ where: { id: otherId, userId } });
+    },
+    { maxWait: 60_000, timeout: 300_000 },
+  );
 
   const merged = await db().game.findFirst({ where: { id: keepId } });
   return merged ? gameJson(merged) : null;

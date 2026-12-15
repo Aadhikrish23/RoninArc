@@ -9,7 +9,6 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { initDb, db, closeDb } from "../src/db/client";
 import { workspaceIdFor } from "../src/db/workspace";
-import Activity from "../src/modules/activity/ActivityModel";
 import dashboardOverviewService from "../src/modules/dashboard/dashboardOverviewService";
 import { testEnv } from "./helpers";
 
@@ -17,30 +16,6 @@ const load = (name: string) => JSON.parse(fs.readFileSync(new URL(`./fixtures/${
 const fixture = load("dashboard-fixture.json");
 const expected = load("dashboard-expected.json");
 const date = (v: unknown) => (v ? new Date(v as string) : null);
-
-/** The activities are still in Mongo until they move: stand in for `Activity.find(filter).sort().limit().select().lean()`. */
-function standInForActivities(rows: any[]) {
-  mock.method(Activity, "find", ((filter: any) => {
-    let list = rows.filter(
-      (a) =>
-        String(a.userId) === String(filter.userId) &&
-        (filter.type === undefined || a.type === filter.type) &&
-        (filter.message === undefined || (filter.message as RegExp).test(a.message)) &&
-        (filter.createdAt?.$gte === undefined || new Date(a.createdAt) >= filter.createdAt.$gte),
-    );
-    const query: any = {
-      sort: (by: Record<string, number>) => {
-        const [[key, dir]] = Object.entries(by);
-        list = [...list].sort((a, b) => (new Date(a[key]).getTime() - new Date(b[key]).getTime()) * dir);
-        return query;
-      },
-      limit: (n: number) => ((list = list.slice(0, n)), query),
-      select: () => query,
-      lean: async () => list.map((a) => ({ ...a, createdAt: new Date(a.createdAt) })),
-    };
-    return query;
-  }) as never);
-}
 
 async function withFixture(run: () => Promise<void>) {
   const { env, cleanup } = await testEnv();
@@ -60,7 +35,11 @@ async function withFixture(run: () => Promise<void>) {
         manual: !!s.manual, precision: s.precision ?? "day", createdAt: date(s.startedAt)!, updatedAt: date(s.startedAt)!,
       })),
     });
-    standInForActivities(fixture.activities);
+    await db().activity.createMany({
+      data: fixture.activities.map((a: any) => ({
+        id: a._id, userId: a.userId, workspaceId, type: a.type, message: a.message, gameId: a.gameId ?? null, createdAt: date(a.createdAt)!, updatedAt: date(a.updatedAt)!,
+      })),
+    });
     await run();
   } finally {
     mock.restoreAll();

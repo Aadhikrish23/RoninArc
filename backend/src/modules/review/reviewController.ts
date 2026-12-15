@@ -1,6 +1,6 @@
 import reviewService from "./reviewService";
 import { Request, Response } from "express";
-import { Types } from "mongoose";
+import { isId } from "../../db/ids";
 import { gameExists } from "../library/gameStore";
 
 const invalidId = (res: Response) =>
@@ -13,7 +13,7 @@ const getReview = async (
   try {
     const userId = req.user.id;
     const { gameId } = req.params;
-    if (!Types.ObjectId.isValid(gameId)) return invalidId(res);
+    if (!isId(gameId)) return invalidId(res);
 
     const review = await reviewService.getReview(
       userId,
@@ -45,7 +45,7 @@ const upsertReview = async (
       reviewText,
     } = req.body;
 
-    if (!Types.ObjectId.isValid(gameId)) return invalidId(res);
+    if (!isId(gameId)) return invalidId(res);
 
     // Half points are allowed (8.5); anything else is rejected.
     if (typeof rating !== "number" || !Number.isInteger(rating * 2) || rating < 1 || rating > 10) {
@@ -97,7 +97,7 @@ const deleteReview = async (
     const userId = req.user.id;
 
     const { gameId } = req.params;
-    if (!Types.ObjectId.isValid(gameId)) return invalidId(res);
+    if (!isId(gameId)) return invalidId(res);
 
     const review = await reviewService.deleteReview(
       userId,

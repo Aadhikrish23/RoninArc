@@ -7,7 +7,7 @@ import { workspaceIdFor } from "../src/db/workspace";
 import playSessionService, { parseWhen } from "../src/modules/playSession/playSessionService";
 import { sessionJson } from "../src/modules/playSession/playSessionStore";
 import { lastTouched } from "../src/modules/library/backlog";
-import Activity from "../src/modules/activity/ActivityModel";
+import { makeActivity } from "./rows";
 import { testEnv } from "./helpers";
 
 async function withDb(run: () => Promise<void>) {
@@ -203,7 +203,9 @@ test("lastTouched takes the latest exact session and the latest 'marked as playi
     await addSession(userId, game.id, { startedAt: day });
     await addSession(userId, game.id, { startedAt: hoursAgo(1), manual: true, precision: "month" });
     const marked = hoursAgo(24);
-    mock.method(Activity, "find", (() => ({ select: () => ({ lean: async () => [{ gameId: game.id, createdAt: marked }] }) })) as never);
+    await makeActivity(userId, { type: "STATUS_CHANGED", message: `${game.title} marked as Playing`, gameId: game.id, createdAt: hoursAgo(72) });
+    await makeActivity(userId, { type: "STATUS_CHANGED", message: `${game.title} marked as Playing`, gameId: game.id, createdAt: marked });
+    await makeActivity(userId, { type: "STATUS_CHANGED", message: `${game.title} marked as Paused`, gameId: game.id, createdAt: hoursAgo(0.1) });
     const touched = await lastTouched(userId);
     assert.equal(touched.get(game.id)!.getTime(), marked.getTime());
   }));

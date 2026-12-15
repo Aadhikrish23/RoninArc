@@ -2,6 +2,7 @@ import { test, expect } from "../../fixtures/test";
 import { Api, MISSING_ID, json, registerUser, uniqueName } from "../../helpers/api";
 import { byName } from "../../fixtures/catalog.mjs";
 import { API_URL } from "../../env";
+import { pcSql } from "../../helpers/sql";
 
 const hades = byName("Hades");
 const celeste = byName("Celeste");
@@ -176,6 +177,33 @@ test.describe("Collection API (/collection)", () => {
       const res = await api.patch(`/collection/${c._id}`, { name: "Taken" });
       expect(res.status()).toBe(400);
       expect((await json(res)).Message).toBe("Collection with this name already exists");
+    });
+
+    test("a collection name used twice by one user is refused with today's message, by two users is allowed @negative", async ({ api, request }) => {
+      const name = uniqueName("dup");
+      const first = await api.createCollection(name);
+      const second = await api.createCollection(uniqueName("other"));
+
+      // Renaming onto a taken name: the same 400 and message as before the move to Postgres.
+      const refused = await api.patch(`/collection/${second._id}`, { name });
+      expect(refused.status()).toBe(400);
+      expect((await json(refused)).Message).toBe("Collection with this name already exists");
+      // Creating the name again hands back the one collection, not a second.
+      expect((await json(await api.post("/collection", { name: ` ${name.toUpperCase()} ` }))).Data._id).toBe(first._id);
+      expect(await pcSql(`select id from roninarc.collections where lower(name) = $1`, [name.toLowerCase()])).toHaveLength(1);
+
+      // The table itself refuses a second row for the same user and name.
+      const [row] = await pcSql(`select user_id, workspace_id from roninarc.collections where id = $1`, [first._id]);
+      await expect(
+        pcSql(`insert into roninarc.collections (id, user_id, workspace_id, name, created_at, updated_at) values ('0000000000000000000000f1', $1, $2, $3, now(), now())`, [row.user_id, row.workspace_id, name]),
+      ).rejects.toThrow(/unique|duplicate/i);
+
+      // Another user may use the same name.
+      const other = new Api(request, API_URL, (await registerUser(request, API_URL)).accessToken);
+      const theirs = await other.post("/collection", { name });
+      expect(theirs.status()).toBe(201);
+      expect((await json(theirs)).Data._id).not.toBe(first._id);
+      expect(await pcSql(`select id from roninarc.collections where name = $1`, [name])).toHaveLength(2);
     });
 
     test("rejects updating a missing collection @negative", async ({ api }) => {

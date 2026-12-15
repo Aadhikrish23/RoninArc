@@ -1,9 +1,8 @@
 import { isExact, lastPlayedAt, totalPlayedMinutes } from "../playSession/playTotal";
-import { Types } from "mongoose";
 
 import { userGameRows, withGame, withMongoId } from "../library/gameStore";
 import { userSessionRows } from "../playSession/playSessionStore";
-import Activity from "../activity/ActivityModel";
+import { recentActivityRows, statusChangeRows } from "../activity/activityStore";
 import { isBacklog, lastTouched } from "../library/backlog";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -80,22 +79,16 @@ const dayKey = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
 const getOverview = async (userId: string, now = new Date()): Promise<DashboardOverview> => {
-  const uid = new Types.ObjectId(userId);
   const yearStart = new Date(now.getFullYear(), 0, 1);
 
   const [games, sessions, completions, activities, planned] = await Promise.all([
     userGameRows(userId).then((rows) => rows.map(withMongoId)),
     userSessionRows(userId),
-    Activity.find({ userId: uid, type: "STATUS_CHANGED", message: / marked as completed$/i, createdAt: { $gte: yearStart } })
-      .select("gameId")
-      .lean(),
-    // The games live in Postgres: the latest ten activities, each with its game (what populate did).
-    Activity.find({ userId: uid }).sort({ createdAt: -1 }).limit(10).lean().then((rows) => withGame(userId, rows)),
+    statusChangeRows(userId, ["completed"], yearStart),
+    // The latest ten activities, each with its game (what populate did).
+    recentActivityRows(userId, 10).then((rows) => withGame(userId, rows.map(withMongoId))),
     // When each game was last set to Plan to Play (newest first, so the first hit per game wins).
-    Activity.find({ userId: uid, type: "STATUS_CHANGED", message: / marked as (plan|plan to play)$/i })
-      .sort({ createdAt: -1 })
-      .select("gameId createdAt")
-      .lean(),
+    statusChangeRows(userId, ["plan", "plan to play"]),
   ]);
 
   // Per-game playtime and last session, from play sessions.

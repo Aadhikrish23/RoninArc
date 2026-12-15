@@ -1,11 +1,9 @@
-import { Types } from "mongoose";
-import CollectionModel from "../../../../collection/CollectionModel";
+import { findCollectionByName, userCollectionRows, withCollectionId } from "../../../../collection/collectionStore";
 import collectionService from "../../../../collection/collectionService";
 import type { CollectionCommand } from "./FollowUps";
 import { db } from "../../../../../db/client";
 import { gameByTitle, withMongoId } from "../../../../library/gameStore";
-import Review from "../../../../review/Reviewmodel";
-import Note from "../../../../notes/Notemodel";
+import { findReviewRow } from "../../../../review/reviewStore";
 import reviewToolService from "../services/ReviewToolService";
 import libraryToolService from "../services/LibraryToolService";
 import igdbService from "../../../../igdb/igdbService";
@@ -25,7 +23,8 @@ export async function runCollectionCommand(userId: string, command: CollectionCo
       message: `Which collection should I ${which}? You have: ${collections.map((c) => `"${c}"`).join(", ")}.`,
     };
   }
-  const col = await CollectionModel.findOne({ userId: new Types.ObjectId(userId), name: command.name }).select("_id name gameIds").lean();
+  const found = await findCollectionByName(userId, command.name);
+  const col = found ? withCollectionId(found) : null;
   if (!col) return { kind: "reply", success: false, message: `I couldn't find a collection called "${command.name}".` };
 
   if (command.kind === "rename") {
@@ -53,19 +52,17 @@ export async function runCollectionCommand(userId: string, command: CollectionCo
 
 /** The text of the user's existing review of a library game, if they wrote one. */
 export async function existingReviewText(userId: string, title: string): Promise<string | undefined> {
-  const uid = new Types.ObjectId(userId);
   const game = await gameByTitle(userId, title);
   if (!game) return undefined;
-  const review = (await Review.findOne({ userId: uid, gameId: game._id }).select("reviewText").lean()) as any;
+  const review = await findReviewRow(userId, game._id);
   return review?.reviewText?.trim() || undefined;
 }
 
 /** "change my review on it to: ..." -- new text; the score stays unless a new one was given. */
 export async function editReview(userId: string, title: string, text: string, rating?: number): Promise<{ success: boolean; message: string }> {
-  const uid = new Types.ObjectId(userId);
   const game = await gameByTitle(userId, title);
   if (!game) return { success: false, message: `${title} isn't in your library.` };
-  const existing = (await Review.findOne({ userId: uid, gameId: game._id }).select("rating").lean()) as any;
+  const existing = await findReviewRow(userId, game._id);
   const score = rating ?? existing?.rating;
   if (typeof score !== "number") {
     return { success: false, message: `What score should ${game.title} get? Say something like "review ${game.title} 9: ${text}".` };
@@ -106,13 +103,12 @@ const listNames = (names: string[]) =>
 const STILL_PLAYING = /(been|still|currently|keep|now) playing|playing (it )?(nonstop|non-stop|rn|right now|a lot|every day|daily|again)|still (on|in|into) it|nonstop|non-stop|addicted|cant stop|can.t stop|endless|roguelike|roguelite|so far|for now|halfway|half way|still going/i;
 
 export async function followUpOffer(userId: string, intents: { type: string; targets?: { type: string; name: string }[] }[], message = ""): Promise<FollowUpOffer | undefined> {
-  const uid = new Types.ObjectId(userId);
   const types = new Set(intents.map((i) => i.type));
 
   if (types.has("CreateCollection") && !types.has("OrganizeCollection")) {
     const name = intents.find((i) => i.type === "CreateCollection")?.targets?.find((t) => t.type === "Collection")?.name;
     // The newest collection is the one just made; its stored name may differ in case from the model's.
-    const newest = (await CollectionModel.find({ userId: uid }).sort({ createdAt: -1 }).limit(5).lean()) as any[];
+    const newest = (await userCollectionRows(userId, true)).slice(0, 5).map(withCollectionId);
     const col = newest.find((c) => name && c.name.toLowerCase() === name.toLowerCase()) ?? newest[0];
     const style = col ? COLLECTION_STYLES.find(([re]) => re.test(col.name))?.[1] : undefined;
     if (!col || !style || (col.gameIds ?? []).length > 0) return undefined;
@@ -157,13 +153,12 @@ export async function followUpOffer(userId: string, intents: { type: string; tar
 
 /** "review and notes", "review", "notes" -- what the user wrote about these games, if anything. */
 export async function writtenFor(userId: string, titles: string[]): Promise<string | undefined> {
-  const uid = new Types.ObjectId(userId);
   const games = await db().game.findMany({ where: { userId, title: { in: titles } }, select: { id: true } });
   const ids = games.map((g) => g.id);
   if (ids.length === 0) return undefined;
   const [reviews, notes] = await Promise.all([
-    Review.countDocuments({ userId: uid, gameId: { $in: ids } }),
-    Note.countDocuments({ userId: uid, gameId: { $in: ids } }),
+    db().review.count({ where: { userId, gameId: { in: ids } } }),
+    db().note.count({ where: { userId, gameId: { in: ids } } }),
   ]);
   if (reviews && notes) return "review and notes";
   if (reviews) return "review";

@@ -8,7 +8,7 @@ import { test, expect } from "../../fixtures/test";
 import { Api, json, registerUser, uniqueName } from "../../helpers/api";
 import { byName } from "../../fixtures/catalog.mjs";
 import { API_URL, CLOUD_URL, IGDB_PORT, LOG_DIR, MONGO_URL, RESEND_URL } from "../../env";
-import { CLOUD_DB, PC_DATABASE, insertLegacyRefreshToken, insertPlaySession, insertRaw, pgIndexNames, storedRefreshTokens } from "../../helpers/db";
+import { CLOUD_DB, PC_DATABASE, insertActivity, insertCollection, insertLegacyRefreshToken, insertPlaySession, pgIndexNames, storedRefreshTokens } from "../../helpers/db";
 
 // Findings from the 2026-11-11 security and engineering review (issues/SECURITY-AND-ENGINEERING-FEEDBACK.md).
 
@@ -72,8 +72,8 @@ test.describe("RA-004: a pushed document can't point at someone else's data", ()
 
     // Written straight into the database, past every check the API has.
     const uid = await userId(request, bob.accessToken);
-    await insertRaw(CLOUD_DB, "collections", { userId: uid, name: "Planted", gameIds: [aliceGame._id, bobGame._id], createdAt: now, updatedAt: now });
-    await insertRaw(CLOUD_DB, "activities", { userId: uid, type: "GAME_ADDED", message: "planted", gameId: aliceGame._id, createdAt: now, updatedAt: now });
+    await insertCollection(CLOUD_DB, { userId: uid, name: "Planted", gameIds: [aliceGame._id, bobGame._id] });
+    await insertActivity(CLOUD_DB, { userId: uid, type: "GAME_ADDED", message: "planted", gameId: aliceGame._id });
     await insertPlaySession(CLOUD_DB, { userId: uid, gameId: aliceGame._id, startedAt: now, endedAt: now, durationMinutes: 5 });
 
     for (const [label, call] of [

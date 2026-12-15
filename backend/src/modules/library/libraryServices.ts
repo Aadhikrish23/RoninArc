@@ -14,9 +14,7 @@ import { workspaceIdFor } from "../../db/workspace";
 import { findGameRow, gameJson, updateGameRow, userGameRows } from "./gameStore";
 import { markNotInterested } from "../recommendation/RecommendationFeedback";
 import AppError from "../../shared/errors/AppError";
-import Review from "../review/Reviewmodel";
-import Note from "../notes/Notemodel";
-import Collection from "../collection/CollectionModel";
+import { removeGameFromAllCollections } from "../collection/collectionStore";
 import activityService from "../activity/activityService";
 import metadataEnrichmentService from "./metadataEnrichmentService";
 import { normalizeTitle } from "../providers/shared/matcher/matcher";
@@ -111,13 +109,11 @@ async function addGameToLibrary(
 async function getUserLibrary(userId: string) {
   const games = await userGameRows(userId);
 
-  const reviews = await Review.find({
-    userId: userId,
-  }).lean();
+  const reviews = isId(userId) ? await db().review.findMany({ where: { userId }, select: { gameId: true, rating: true } }) : [];
 
   const reviewMap = new Map(
     reviews.map((review) => [
-      review.gameId.toString(),
+      review.gameId,
       review.rating,
     ])
   );
@@ -241,30 +237,17 @@ async function deleteGame(
     return null;
   }
 
-  // The tombstone sync needs is written in the same transaction as the delete.
-  const { count } = await db().game.deleteMany({ where: { id: data.id, userId } });
-  if (count === 0) return null; // someone else deleted it first
-
-  await Collection.updateMany(
-    {
-      userId: userId,
-    },
-    {
-      $pull: {
-        gameIds: gameid,
-      },
-    }
-  );
-
-  await Review.deleteMany({
-    userId: userId,
-    gameId: gameid,
+  // The game, its place in the collections, its review and its notes go together, and the tombstones sync needs are
+  // written in the same transaction as the deletes.
+  const count = await db().$transaction(async (tx) => {
+    const { count } = await tx.game.deleteMany({ where: { id: data.id, userId } });
+    if (count === 0) return 0; // someone else deleted it first
+    await removeGameFromAllCollections(userId, data.id, tx);
+    await tx.review.deleteMany({ where: { userId, gameId: data.id } });
+    await tx.note.deleteMany({ where: { userId, gameId: data.id } });
+    return count;
   });
-
-  await Note.deleteMany({
-    userId: userId,
-    gameId: gameid,
-  });
+  if (count === 0) return null;
 
   // Removing a game says "not for me": don't recommend it straight back.
   await markNotInterested(userId, { rawgId: data.rawgId, igdbId: data.igdbId }, data.title).catch(() => undefined);

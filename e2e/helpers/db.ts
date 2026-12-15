@@ -40,17 +40,28 @@ export async function makeLegacyPcAccount(email: string): Promise<string> {
 /** Makes a game look untouched for this many days: added, and marked Playing, that long ago. */
 export async function ageGame(gameId: string, days: number) {
   const then = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
-  // The game is a row in PostgreSQL; its activity entries are still in Mongo (they move with the activity port).
+  // The game and its activity entries are rows in PostgreSQL.
   await pcSql(`update roninarc.games set created_at = $2 where id = $1`, [gameId, then.toISOString()]);
-  const client = new MongoClient(MONGO_URL);
-  try {
-    await client.connect();
-    const db = client.db(PC_DB);
-    await db.collection("activities").updateMany({ gameId: new ObjectId(gameId) }, { $set: { createdAt: then } });
-  } finally {
-    await client.close();
-  }
+  await pcSql(`update roninarc.activities set created_at = $2 where game_id = $1`, [gameId, then.toISOString()]);
 }
+
+/** A collection written straight into the table, as a bug or a bypass of the API could (its game ids need not be the user's). */
+export const insertCollection = async (dbName: string, c: { userId: string; name: string; gameIds: string[] }): Promise<void> => {
+  await sqlFor(dbName)(
+    `insert into roninarc.collections (id, user_id, workspace_id, name, game_ids, created_at, updated_at)
+     select $1, id, personal_workspace_id, $3, $4::text[], now(), now() from roninarc.users where id = $2`,
+    [crypto.randomBytes(12).toString("hex"), c.userId, c.name, c.gameIds],
+  );
+};
+
+/** An activity written straight into the table, as a bug or a bypass of the API could (even for a game that is not the user's). */
+export const insertActivity = async (dbName: string, a: { userId: string; type: string; message: string; gameId: string }): Promise<void> => {
+  await sqlFor(dbName)(
+    `insert into roninarc.activities (id, user_id, workspace_id, type, message, game_id, created_at, updated_at)
+     select $1, id, personal_workspace_id, $3, $4, $5, now(), now() from roninarc.users where id = $2`,
+    [crypto.randomBytes(12).toString("hex"), a.userId, a.type, a.message, a.gameId],
+  );
+};
 
 /** The cloud's database in the e2e run (see playwright.config.ts). */
 export const CLOUD_DB = "RoninArc_cloud_e2e";

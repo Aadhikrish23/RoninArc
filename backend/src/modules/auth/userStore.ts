@@ -35,9 +35,9 @@ export const isUniqueViolation = (error: unknown): boolean => (error as { code?:
 
 /**
  * Removes the account's own rows: the account, its sign-in tokens and reset links, its personal workspace, and the data it
- * owns that is in Postgres (games, play sessions, Epic ownership, the deletion records sync keeps) in the same transaction as the user row.
- * (What is still in Mongo, such as notes, goes first: see `deleteUserData`.) The games go by plain SQL, with no sync
- * tombstones: the whole account is going, so there is nobody left to tell.
+ * owns that is in Postgres (games, play sessions, notes, reviews, collections, activities, Epic ownership, the deletion records sync
+ * keeps) in the same transaction as the user row. (What is still in Mongo, recommendation feedback, goes first: see
+ * `deleteUserData`.) The records go by plain SQL, with no sync tombstones: the whole account is going, so there is nobody left to tell.
  */
 export async function deleteAccountRows(userId: string): Promise<void> {
   if (!isId(userId)) return;
@@ -46,6 +46,9 @@ export async function deleteAccountRows(userId: string): Promise<void> {
     await tx.passwordReset.deleteMany({ where: { userId } });
     await tx.$executeRawUnsafe(`DELETE FROM roninarc.games WHERE user_id = $1`, userId);
     await tx.$executeRawUnsafe(`DELETE FROM roninarc.play_sessions WHERE user_id = $1`, userId);
+    for (const table of ["notes", "reviews", "collections", "activities"]) {
+      await tx.$executeRawUnsafe(`DELETE FROM roninarc.${table} WHERE user_id = $1`, userId);
+    }
     await tx.epicOwnership.deleteMany({ where: { userId } });
     await tx.tombstone.deleteMany({ where: { userId } });
     await tx.workspace.deleteMany({ where: { ownerUserId: userId } });
@@ -138,17 +141,19 @@ export async function clearProvider(userId: string, key: ProviderKey): Promise<v
 
 /**
  * A PC account takes the cloud account's id (linking to an existing cloud account): the account row and its personal
- * workspace move to the new id (and so do its games, play sessions, Epic ownership and sync tombstones), its sign-in tokens are dropped (the app signs in again with new ones). Does nothing if
+ * workspace move to the new id (and so do its games, play sessions, notes, reviews, collections, activities, Epic ownership and sync tombstones), its sign-in tokens are dropped (the app signs in again with new ones). Does nothing if
  * there is no account with the old id.
  */
 export async function moveAccountId(from: string, to: string): Promise<void> {
   await db().$transaction(async (tx) => {
     await tx.refreshToken.deleteMany({ where: { userId: from } });
     await tx.$executeRawUnsafe(`UPDATE roninarc.users SET id = $2 WHERE id = $1`, from, to);
-    // The rows keep their workspace: it moves with its owner. A game or a play session is a synced record, so its sync marker is cleared
-    // (the cloud account has not seen it) and it counts as changed.
+    // The rows keep their workspace: it moves with its owner. Games, play sessions, notes, reviews, collections and activities are synced
+    // records, so their sync marker is cleared (the cloud account has not seen them) and they count as changed.
     await tx.$executeRawUnsafe(`UPDATE roninarc.games SET user_id = $2, synced_updated_at = NULL WHERE user_id = $1`, from, to);
-    await tx.$executeRawUnsafe(`UPDATE roninarc.play_sessions SET user_id = $2, synced_updated_at = NULL WHERE user_id = $1`, from, to);
+    for (const table of ["play_sessions", "notes", "reviews", "collections", "activities"]) {
+      await tx.$executeRawUnsafe(`UPDATE roninarc.${table} SET user_id = $2, synced_updated_at = NULL WHERE user_id = $1`, from, to);
+    }
     await tx.$executeRawUnsafe(`UPDATE roninarc.epic_ownerships SET user_id = $2 WHERE user_id = $1`, from, to);
     await tx.$executeRawUnsafe(`UPDATE roninarc.tombstones SET user_id = $2 WHERE user_id = $1`, from, to);
     await tx.workspace.updateMany({ where: { ownerUserId: from }, data: { ownerUserId: to } });

@@ -1,7 +1,7 @@
 import { Request, Response } from "express";
-import { Types } from "mongoose";
 
 import activityService from "./activityService";
+import { isId } from "../../db/ids";
 import { findGameRow } from "../library/gameStore";
 
 const getRecentActivities = async (
@@ -37,7 +37,7 @@ const recordLaunch = async (
 
     const { gameId } = req.params;
 
-    if (!Types.ObjectId.isValid(gameId)) {
+    if (!isId(gameId)) {
       return res.status(400).json({
         Status: "Failed",
         Message: "Invalid game id",

@@ -3,7 +3,7 @@ import { AIToolContext } from "../../../../sdk/AIToolContext";
 import { AIToolResult } from "../../../../sdk/AIToolResult";
 import collectionToolService from "../../services/CollectionToolService";
 import { gameTitleOf } from "../../../../../library/gameStore";
-import Collection from "../../../../../collection/CollectionModel";
+import { findCollectionByName } from "../../../../../collection/collectionStore";
 
 interface RemoveFromCollectionInput {
   collectionName: string;
@@ -33,21 +33,18 @@ export class RemoveFromCollectionTool extends BaseTool<
       Awaited<ReturnType<typeof collectionToolService.removeGameFromCollection>>
     >
   > {
-    const collection = await Collection.findOne({
-      userId: context.userId,
-      name: input.collectionName.trim(),
-    });
+    const collection = await findCollectionByName(context.userId, input.collectionName.trim());
 
     if (!collection) {
       return this.failure(`Collection "${input.collectionName}" not found.`);
     }
 
     // "wasn't in there" is reported as such, not as "I've removed ...".
-    const wasIn = collection.gameIds.some((id: any) => String(id) === String(input.gameId));
+    const wasIn = collection.gameIds.some((id) => id === String(input.gameId));
 
     const resultCollection = await collectionToolService.removeGameFromCollection(
       context.userId,
-      collection._id.toString(),
+      collection.id,
       input.gameId,
     );
 

@@ -1,10 +1,9 @@
 import { isBacklog, lastTouched } from "../../../../library/backlog";
-import { Types } from "mongoose";
-import CollectionModel from "../../../../collection/CollectionModel";
-import Note from "../../../../notes/Notemodel";
-import Review from "../../../../review/Reviewmodel";
+import { collectionJson, findCollectionByName } from "../../../../collection/collectionStore";
+import { gameNoteRows } from "../../../../notes/noteStore";
+import { findReviewRow, reviewsWithGame } from "../../../../review/reviewStore";
 import { db } from "../../../../../db/client";
-import { gameByTitle, withGame, withGameList, withMongoId } from "../../../../library/gameStore";
+import { gameByTitle, withGameList, withMongoId } from "../../../../library/gameStore";
 import igdbService from "../../../../igdb/igdbService";
 import { rankByTitle } from "../../../../igdb/titleMatch";
 import { gameFacts, gamesInQuestion, playtimeFor } from "./GameFacts";
@@ -79,7 +78,8 @@ async function describeCollection(question: string, ctx: DirectAnswerContext): P
     const have = ctx.collections.length ? ` Your collections: ${ctx.collections.map((c) => `"${c}"`).join(", ")}.` : " You don't have any collections yet.";
     return `I couldn't find a collection called "${asked}".${have}`;
   }
-  const found = await CollectionModel.findOne({ userId: new Types.ObjectId(ctx.userId), name }).lean();
+  const row = await findCollectionByName(ctx.userId, name);
+  const found = row ? collectionJson(row) : null;
   if (!found) return undefined;
   const [col] = await withGameList(ctx.userId, [found]);
   const titles = (col.gameIds ?? []).map((g: any) => g?.title).filter(Boolean) as string[];
@@ -95,11 +95,10 @@ async function describeNotes(question: string, ctx: DirectAnswerContext): Promis
   if (!title) return undefined;
   const game = await libraryGame(ctx.userId, title);
   if (!game) return undefined;
-  const uid = new Types.ObjectId(ctx.userId);
   const [notes, review] = await Promise.all([
-    Note.find({ userId: uid, gameId: game._id }).sort({ createdAt: -1 }).lean(),
+    gameNoteRows(ctx.userId, game._id),
     // "what did I write about X" covers the review too.
-    aboutWriting || /\breview\b/i.test(question) ? Review.findOne({ userId: uid, gameId: game._id }).lean() : null,
+    aboutWriting || /\breview\b/i.test(question) ? findReviewRow(ctx.userId, game._id) : null,
   ]);
   const parts: string[] = [];
   if (review) {
@@ -156,7 +155,7 @@ async function describeFeature(question: string, ctx: DirectAnswerContext): Prom
 
 async function describeFavourite(question: string, ctx: DirectAnswerContext): Promise<string | undefined> {
   if (!FAVOURITE.test(question) || !MY_LIBRARY.test(question) || ACTION.test(question) || /\b(like|similar|recommend|suggest)\b/i.test(question)) return undefined;
-  const reviews = (await withGame(ctx.userId, await Review.find({ userId: new Types.ObjectId(ctx.userId) }).sort({ rating: -1, updatedAt: -1 }).lean())) as any[];
+  const reviews = (await reviewsWithGame(ctx.userId, { orderBy: [{ rating: "desc" }, { updatedAt: "desc" }, { id: "asc" }] })) as any[];
   const rated = reviews.filter((r) => r.gameId?.title);
   // "whats my fav genre based on my ratings": the genre of the games rated highest, not a game list.
   if (/\bgenres?\b/i.test(question) && rated.length > 0) {
@@ -198,7 +197,8 @@ async function describeInCollection(question: string, ctx: DirectAnswerContext):
   if (!name) return undefined;
   const title = namedTitles(m[1], ctx.owned)[0] ?? franchiseMatch(m[1], ctx.owned);
   if (!title) return undefined;
-  const found = await CollectionModel.findOne({ userId: new Types.ObjectId(ctx.userId), name }).lean();
+  const row = await findCollectionByName(ctx.userId, name);
+  const found = row ? collectionJson(row) : null;
   if (!found) return undefined;
   const [col] = await withGameList(ctx.userId, [found]);
   const has = (col.gameIds ?? []).some((g: any) => g?.title === title);
@@ -328,7 +328,7 @@ async function describeCompletion(question: string, ctx: DirectAnswerContext): P
 
 async function describeAverage(question: string, ctx: DirectAnswerContext): Promise<string | undefined> {
   if (!/\b(average|avg|mean)\b[^.?!]*\b(rating|score)s?\b/i.test(question) || PLAYTIME.test(question)) return undefined;
-  const reviews = (await Review.find({ userId: new Types.ObjectId(ctx.userId) }).select("rating").lean()) as any[];
+  const reviews = await db().review.findMany({ where: { userId: ctx.userId }, select: { rating: true } });
   if (reviews.length === 0) return "You haven't rated any games yet.";
   const avg = reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length;
   return `Your average rating is ${avg.toFixed(1)}/10 across ${reviews.length} rated ${reviews.length === 1 ? "game" : "games"}.`;
@@ -343,7 +343,7 @@ async function describeRating(question: string, ctx: DirectAnswerContext): Promi
   if (!title) return undefined;
   const game = await libraryGame(ctx.userId, title);
   if (!game) return undefined;
-  const review = (await Review.findOne({ userId: new Types.ObjectId(ctx.userId), gameId: game._id }).lean()) as any;
+  const review = await findReviewRow(ctx.userId, game._id);
   if (!review) return `You haven't rated ${game.title} yet.`;
   return `You rated ${game.title} ${review.rating}/10${review.reviewText ? ` -- "${review.reviewText}"` : "."}`;
 }

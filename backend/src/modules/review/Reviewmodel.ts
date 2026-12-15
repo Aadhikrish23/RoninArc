@@ -1,3 +1,5 @@
+// Reviews now live in PostgreSQL (reviewStore.ts). This model remains only for cloud sync (modules/sync), which
+// still reads and writes Mongo until it moves to Postgres.
 // backend/src/models/Review.ts
 import mongoose from "mongoose";
 import { tombstonePlugin } from "../sync/tombstonePlugin";

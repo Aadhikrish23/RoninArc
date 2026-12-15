@@ -1,6 +1,6 @@
 import { Request, Response } from "express";
-import { Types } from "mongoose";
 import noteService from "./noteService";
+import { isId } from "../../db/ids";
 import { gameExists } from "../library/gameStore";
 
 const MAX_NOTE_LENGTH = 2000;
@@ -20,7 +20,7 @@ const getNotesForGame = async (req: Request, res: Response) => {
   try {
     const userId = req.user.id;
     const { gameId } = req.params;
-    if (!Types.ObjectId.isValid(gameId)) {
+    if (!isId(gameId)) {
       return res.status(400).json({ Status: "Failed", Message: "Invalid game id" });
     }
     const notes = await noteService.getNotesForGame(userId, gameId);
@@ -40,7 +40,7 @@ const createNote = async (req: Request, res: Response) => {
     if (contentError) {
       return res.status(400).json({ Status: "Failed", Message: contentError });
     }
-    if (!Types.ObjectId.isValid(gameId)) {
+    if (!isId(gameId)) {
       return res.status(400).json({ Status: "Failed", Message: "Invalid game id" });
     }
     if (!(await gameExists(userId, gameId))) {
@@ -64,7 +64,7 @@ const updateNote = async (req: Request, res: Response) => {
     if (contentError) {
       return res.status(400).json({ Status: "Failed", Message: contentError });
     }
-    if (!Types.ObjectId.isValid(noteId)) {
+    if (!isId(noteId)) {
       return res.status(404).json({ Status: "Failed", Message: "Note not found" });
     }
 
@@ -82,7 +82,7 @@ const deleteNote = async (req: Request, res: Response) => {
   try {
     const userId = req.user.id;
     const { noteId } = req.params;
-    if (!Types.ObjectId.isValid(noteId)) {
+    if (!isId(noteId)) {
       return res.status(404).json({ Status: "Failed", Message: "Note not found" });
     }
     const note = await noteService.deleteNote(userId, noteId);

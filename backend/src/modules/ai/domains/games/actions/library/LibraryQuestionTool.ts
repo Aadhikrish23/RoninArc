@@ -1,13 +1,12 @@
 import { isStale, lastTouched } from "../../../../../library/backlog";
-import { Types } from "mongoose";
 import { BaseTool } from "../../../../sdk/BaseTool";
 import { AIToolContext } from "../../../../sdk/AIToolContext";
 import { AIToolResult } from "../../../../sdk/AIToolResult";
 import { db } from "../../../../../../db/client";
-import { withGame, withMongoId } from "../../../../../library/gameStore";
-import Review from "../../../../../review/Reviewmodel";
-import Note from "../../../../../notes/Notemodel";
-import CollectionModel from "../../../../../collection/CollectionModel";
+import { withMongoId } from "../../../../../library/gameStore";
+import { findReviewRow, reviewsWithGame } from "../../../../../review/reviewStore";
+import { gameNoteRows } from "../../../../../notes/noteStore";
+import { userCollectionRows } from "../../../../../collection/collectionStore";
 import { namedTitles } from "../../conversation/TargetGrounding";
 
 interface LibraryQuestionInput {
@@ -66,7 +65,6 @@ export class LibraryQuestionTool extends BaseTool<LibraryQuestionInput, any> {
 
   async execute(input: LibraryQuestionInput, context: AIToolContext): Promise<AIToolResult<any>> {
     const q = (input.question || "").toLowerCase();
-    const uid = new Types.ObjectId(context.userId);
     const games = (
       await db().game.findMany({
         where: { userId: context.userId },
@@ -100,7 +98,7 @@ export class LibraryQuestionTool extends BaseTool<LibraryQuestionInput, any> {
     const bestTitle = namedTitles(q, games.map((g: any) => g.title as string))[0];
     const named = (bestTitle ? games.find((g: any) => g.title === bestTitle) : undefined) as any;
     if (named) {
-      const review = await Review.findOne({ userId: uid, gameId: named._id }).lean();
+      const review = await findReviewRow(context.userId, named._id);
       const status = STATUS_LABEL[named.progressStatus || "none"];
       const rated = review
         ? `You rated it ${review.rating}/10${review.reviewText ? `: "${review.reviewText}"` : "."}`
@@ -108,7 +106,7 @@ export class LibraryQuestionTool extends BaseTool<LibraryQuestionInput, any> {
       const statusText = status === STATUS_LABEL.none ? "has no status yet" : `is ${status === "Plan to Play" ? "on your Plan to Play list" : `marked ${status}`}`;
       let notesText = "";
       if (/\bnotes?\b/.test(q)) {
-        const notes = await Note.find({ userId: uid, gameId: named._id }).sort({ createdAt: -1 }).lean();
+        const notes = await gameNoteRows(context.userId, named._id);
         notesText = notes.length
           ? `\n\nYour ${notes.length === 1 ? "note" : `${notes.length} notes`}:\n${notes.map((n: any) => `- ${n.content}`).join("\n")}`
           : " You haven't written any notes on it yet.";
@@ -124,7 +122,7 @@ export class LibraryQuestionTool extends BaseTool<LibraryQuestionInput, any> {
 
     // "how many collections do i have": the collections, not the game summary.
     if (has("collections?")) {
-      const collections = (await CollectionModel.find({ userId: uid }).sort({ createdAt: 1 }).select("name gameIds").lean()) as any[];
+      const collections = await userCollectionRows(context.userId);
       if (collections.length === 0) {
         return this.success({ collections: [] }, "You don't have any collections yet. Try \"make a collection called cozy games\".");
       }
@@ -134,7 +132,7 @@ export class LibraryQuestionTool extends BaseTool<LibraryQuestionInput, any> {
     }
 
     if (has("top", "best", "favou?rite", "highest", "rated", "rating")) {
-      const reviews = await withGame(context.userId, await Review.find({ userId: uid }).sort({ rating: -1 }).limit(5).lean());
+      const reviews = await reviewsWithGame(context.userId, { orderBy: [{ rating: "desc" }, { id: "asc" }], take: 5 });
       const rated = reviews.filter((r: any) => r.gameId?.title).map((r: any) => `${r.gameId.title} (${r.rating}/10)`);
       return this.success({ rated }, rated.length
         ? `Your top rated: ${listTitles(rated)}.`
@@ -177,7 +175,7 @@ export class LibraryQuestionTool extends BaseTool<LibraryQuestionInput, any> {
       const label = STATUS_LABEL[status].toLowerCase();
       // "what have i beaten and what did i rate them": the ratings go with the list.
       if (titles.length && has("rate", "rating", "score")) {
-        const reviews = await withGame(context.userId, await Review.find({ userId: uid }).lean());
+        const reviews = await reviewsWithGame(context.userId);
         const ratingOf = new Map(reviews.filter((r: any) => r.gameId?.title).map((r: any) => [r.gameId.title as string, r.rating as number]));
         titles = titles.map((t) => (ratingOf.has(t) ? `${t} (${ratingOf.get(t)}/10)` : `${t} (not rated)`));
       }
