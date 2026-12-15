@@ -27,3 +27,9 @@ export const BROWSER_SENTRY_DSN = `http://e2ekey@127.0.0.1:${SENTRY_PORT}/2`;
 
 // Where the backend writes its JSON-lines logs during the suite (tests read them).
 export const LOG_DIR = path.join(os.tmpdir(), "roninarc-e2e-logs");
+
+// PostgreSQL. The cloud backend runs on a real server (embedded-postgres, started by servers/start-postgres.mjs);
+// the PC backend runs on PGlite in a folder that is emptied before every run (servers/reset-dir.mjs).
+export const PG_PORT = Number(process.env.E2E_PG_PORT || 54329);
+export const CLOUD_DATABASE_URL = `postgres://postgres:postgres@127.0.0.1:${PG_PORT}/roninarc_cloud_e2e`;
+export const PC_PGLITE_DIR = path.join(__dirname, ".tmp", "pc-pg");

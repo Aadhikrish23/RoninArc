@@ -1,10 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { PGlite } from "@electric-sql/pglite";
+import { rawDatabase, type RawDb } from "./helpers";
 import { MIGRATIONS } from "../src/db/migrations.generated";
 
 async function freshDb() {
-  const pg = await PGlite.create();
+  const pg = await rawDatabase();
   for (const m of MIGRATIONS) await pg.exec(m.sql);
   return pg;
 }
@@ -12,21 +12,21 @@ async function freshDb() {
 const ID = (n: number) => n.toString(16).padStart(24, "0");
 const WS = ID(900);
 
-function user(pg: PGlite, id: number, username: string, email: string | null) {
+function user(pg: RawDb, id: number, username: string, email: string | null) {
   return pg.query(
     `insert into roninarc.users (id, username, email, password_hash, created_at, updated_at) values ($1,$2,$3,'x',now(),now())`,
     [ID(id), username, email],
   );
 }
 
-function feedback(pg: PGlite, id: number, userId: number, igdbId: number | null, rawgId: number | null) {
+function feedback(pg: RawDb, id: number, userId: number, igdbId: number | null, rawgId: number | null) {
   return pg.query(
     `insert into roninarc.recommendation_feedbacks (id, user_id, workspace_id, igdb_id, rawg_id, created_at, updated_at) values ($1,$2,$3,$4,$5,now(),now())`,
     [ID(id), ID(userId), WS, igdbId, rawgId],
   );
 }
 
-function game(pg: PGlite, id: number, userId: number, igdbId: number | null) {
+function game(pg: RawDb, id: number, userId: number, igdbId: number | null) {
   return pg.query(
     `insert into roninarc.games (id, user_id, workspace_id, igdb_id, title, created_at, updated_at) values ($1,$2,$3,$4,'Elden Ring',now(),now())`,
     [ID(id), ID(userId), WS, igdbId],

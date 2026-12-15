@@ -27,6 +27,7 @@ import { cloudAiQuota } from "./modules/sync/aiQuota";
 import { syncSoon } from "./modules/sync/localSync";
 import { isCloud } from "./shared/runtimeMode";
 import { rateLimit } from "./shared/rateLimit";
+import { mountE2eHook } from "./db/e2eHook";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -90,6 +91,9 @@ if (!isCloud()) {
 }
 
 app.use(express.json());
+
+// Test-only SQL access to the database: mounted only when the e2e suite asks for it (never in the cloud or the packaged app).
+mountE2eHook(app);
 
 // API documentation: interactive UI at /api/docs, raw OpenAPI 3.1 JSON at /api/docs.json.
 app.get("/api/docs.json", (req: Request, res: Response) => res.json(openApiDocument));

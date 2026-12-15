@@ -13,12 +13,38 @@ export const TOMBSTONED = {
   recommendationFeedback: "feedback",
 } as const;
 
+/** Prisma model -> its table, for the one DELETE ... RETURNING statement. */
+const TABLES: Record<string, string> = {
+  game: "games",
+  collection: "collections",
+  review: "reviews",
+  note: "notes",
+  playSession: "play_sessions",
+  activity: "activities",
+  recommendationFeedback: "recommendation_feedbacks",
+};
+
 type RowRef = { id: string; userId: string; workspaceId: string };
 
 /** Rows per INSERT: 4 parameters a row, far under Postgres' 65,535 limit and the ~500-row bulk rule. */
 const CHUNK = 500;
 const TX_OPTIONS = { maxWait: 60_000, timeout: 300_000 };
 const SELECT = { id: true, userId: true, workspaceId: true } as const;
+
+const LIMIT_ERROR =
+  "deleteMany with `limit` is not supported on synced models: a tombstone is written for every row it matches, so it could not match what is deleted. Select the ids first and delete those";
+
+/** The row fields a tombstone needs. If the caller selected fields, adds the missing ones (`forced` says so). */
+function withRowFields(args: any): { forced: boolean; args: any } {
+  if (!args?.select) return { forced: false, args };
+  const missing = (Object.keys(SELECT) as (keyof typeof SELECT)[]).filter((key) => !args.select[key]);
+  if (missing.length === 0) return { forced: false, args };
+  return { forced: true, args: { ...args, select: { ...args.select, ...Object.fromEntries(missing.map((key) => [key, true])) } } };
+}
+
+/** Only the fields the caller asked for. */
+const pick = (row: any, select: Record<string, unknown>) =>
+  Object.fromEntries(Object.keys(select).filter((key) => select[key]).map((key) => [key, row[key]]));
 
 const lowerFirst = (name: string) => name[0].toLowerCase() + name.slice(1);
 
@@ -36,6 +62,15 @@ async function writeTombstones(tx: any, coll: string, rows: RowRef[]): Promise<v
       ...params,
     );
   }
+}
+
+/** Deletes the rows with these ids in one statement and returns the ones it deleted. */
+async function deleteReturning(tx: any, table: string, ids: string[]): Promise<RowRef[]> {
+  const rows: { id: string; user_id: string; workspace_id: string }[] = await tx.$queryRawUnsafe(
+    `DELETE FROM roninarc.${table} WHERE id = ANY($1::text[]) RETURNING id, user_id, workspace_id`,
+    ids,
+  );
+  return rows.map((row) => ({ id: row.id, userId: row.user_id, workspaceId: row.workspace_id }));
 }
 
 /** The transaction client a caller got from `db().$transaction(async (tx) => ...)`, so the delete hooks can join it. */
@@ -60,40 +95,42 @@ export function withTombstones(client: PrismaClient) {
         async delete({ model, args, query, __internalParams }: any) {
           const coll = (TOMBSTONED as Record<string, string>)[lowerFirst(model)];
           if (!coll) return query(args);
+          // The tombstone is made from the row the DELETE itself returns, so it always matches what was deleted.
+          const { forced, args: wide } = withRowFields(args);
           if (__internalParams?.transaction) {
             const tx = currentTx.getStore();
             if (!tx) throw new Error(BATCH_ERROR);
-            const row: RowRef | null = await tx[lowerFirst(model)].findFirst({ where: args.where, select: SELECT });
-            const deleted = await query(args);
-            if (row) await writeTombstones(tx, coll, [row]);
-            return deleted;
+            const deleted = await query(wide);
+            await writeTombstones(tx, coll, [deleted]);
+            return forced ? pick(deleted, args.select) : deleted;
           }
           return client.$transaction(async (tx: any) => {
-            const delegate = tx[lowerFirst(model)];
-            const row: RowRef | null = await delegate.findFirst({ where: args.where, select: SELECT });
-            const deleted = await delegate.delete(args);
-            if (row) await writeTombstones(tx, coll, [row]);
-            return deleted;
+            const deleted = await tx[lowerFirst(model)].delete(wide);
+            await writeTombstones(tx, coll, [deleted]);
+            return forced ? pick(deleted, args.select) : deleted;
           }, TX_OPTIONS);
         },
         async deleteMany({ model, args, query, __internalParams }: any) {
           const coll = (TOMBSTONED as Record<string, string>)[lowerFirst(model)];
           if (!coll) return query(args);
+          if (args?.limit !== undefined) throw new Error(LIMIT_ERROR);
+          // The rows that match are found first, then removed with ONE statement, DELETE ... RETURNING, and the
+          // tombstones are made from what it returns: the rows this call really deleted, even when another connection
+          // deletes some of the same rows at the same time (a select-then-delete would write tombstones for both).
+          const deleteAndTombstone = async (tx: any) => {
+            const key = lowerFirst(model);
+            const found: { id: string }[] = await tx[key].findMany({ where: args?.where, select: { id: true } });
+            if (found.length === 0) return { count: 0 };
+            const rows = await deleteReturning(tx, TABLES[key], found.map((row) => row.id));
+            if (rows.length > 0) await writeTombstones(tx, coll, rows);
+            return { count: rows.length };
+          };
           if (__internalParams?.transaction) {
             const tx = currentTx.getStore();
             if (!tx) throw new Error(BATCH_ERROR);
-            const rows: RowRef[] = await tx[lowerFirst(model)].findMany({ where: args?.where, select: SELECT });
-            const result = await query(args);
-            if (rows.length > 0) await writeTombstones(tx, coll, rows);
-            return result;
+            return deleteAndTombstone(tx);
           }
-          return client.$transaction(async (tx: any) => {
-            const delegate = tx[lowerFirst(model)];
-            const rows: RowRef[] = await delegate.findMany({ where: args?.where, select: SELECT });
-            const result = await delegate.deleteMany(args);
-            if (rows.length > 0) await writeTombstones(tx, coll, rows);
-            return result;
-          }, TX_OPTIONS);
+          return client.$transaction(deleteAndTombstone, TX_OPTIONS);
         },
       },
     },

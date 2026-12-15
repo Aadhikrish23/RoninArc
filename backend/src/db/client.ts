@@ -26,11 +26,18 @@ export function initDb(env: NodeJS.ProcessEnv = process.env): Promise<Db> {
   return starting;
 }
 
+/**
+ * The adapter for a Postgres server. The session time zone is pinned to UTC: Prisma sends dates as zone-less text, so on a
+ * server set to another zone (a developer machine, a differently configured host) every stored instant would be shifted
+ * by the offset.
+ */
+export const pgAdapter = (connectionString: string) => new PrismaPg({ connectionString, options: "-c timezone=UTC" });
+
 async function connect(env: NodeJS.ProcessEnv): Promise<Db> {
   let pglite: PGlite | null = null;
   let adapter: PrismaPg | PrismaPGlite;
   if (env.DATABASE_URL) {
-    adapter = new PrismaPg({ connectionString: env.DATABASE_URL });
+    adapter = pgAdapter(env.DATABASE_URL);
   } else if (env.PGLITE_DIR) {
     pglite = await PGlite.create(env.PGLITE_DIR);
     adapter = new PrismaPGlite(pglite);

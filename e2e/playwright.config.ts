@@ -1,5 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
 import { CLOUD_AI_LIMIT, CLOUD_PORT, CLOUD_URL, RESEND_PORT, RESEND_URL } from "./env";
+import { CLOUD_DATABASE_URL, PC_PGLITE_DIR, PG_PORT } from "./env";
 import { API_PORT, API_URL, BACKEND_SENTRY_DSN, BROWSER_SENTRY_DSN, LOG_DIR, MONGO_PORT, MONGO_URL, IGDB_PORT, SENTRY_PORT, WEB_PORT, WEB_URL } from "./env";
 
 export default defineConfig({
@@ -40,6 +41,15 @@ export default defineConfig({
       timeout: 60_000,
     },
     {
+      // RoninArc Cloud's database: a real PostgreSQL server, fresh for every run.
+      name: "postgres",
+      command: "node servers/start-postgres.mjs",
+      port: PG_PORT,
+      env: { E2E_PG_PORT: String(PG_PORT) },
+      reuseExistingServer: false,
+      timeout: 120_000,
+    },
+    {
       name: "igdb-mock",
       command: "node servers/igdb-mock.mjs",
       port: IGDB_PORT,
@@ -62,7 +72,8 @@ export default defineConfig({
     },
     {
       name: "backend",
-      command: "npm run build && node dist/server.js",
+      // The PC backend's PGlite folder is emptied first, so every run starts from a fresh database.
+      command: `node ../e2e/servers/reset-dir.mjs "${PC_PGLITE_DIR}" && npm run build && node dist/server.js`,
       cwd: "../backend",
       url: `${API_URL}/health`,
       reuseExistingServer: false,
@@ -74,6 +85,9 @@ export default defineConfig({
         // Every test call comes from one address; the PC backend limits sign-in and sign-up too.
         RATE_LIMIT_MULTIPLIER: "1000",
         MONGO_URI: `${MONGO_URL}/RoninArc_e2e`,
+        // The PC app's PostgreSQL (PGlite in a folder), and the test-only SQL route the helpers in helpers/sql.ts use.
+        PGLITE_DIR: PC_PGLITE_DIR,
+        E2E_SQL_HOOK: "1",
         ALLOWED_ORIGIN: WEB_URL,
         JWT_SECRET: "roninarc-e2e-secret",
         IGDB_BASE_URL: `http://127.0.0.1:${IGDB_PORT}`,
@@ -108,6 +122,7 @@ export default defineConfig({
         CLOUD_MODE: "true",
         PORT: String(CLOUD_PORT),
         MONGO_URI: `${MONGO_URL}/RoninArc_cloud_e2e`,
+        DATABASE_URL: CLOUD_DATABASE_URL,
         PUBLIC_URL: CLOUD_URL,
         JWT_SECRET: "roninarc-cloud-e2e-secret",
         RESEND_API_KEY: "re_e2e",

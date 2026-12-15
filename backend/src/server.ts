@@ -6,6 +6,8 @@ import metadataEnrichmentService from "./modules/library/metadataEnrichmentServi
 import { syncFeedbackIndexes } from "./modules/recommendation/RecommendationFeedback";
 import { ensureEmailIndex } from "./modules/auth/models/User";
 import { isCloud } from "./shared/runtimeMode";
+import { initDb, db, closeDb } from "./db/client";
+import { startCleanup } from "./db/cleanup";
 import { logger, LOG_DIR, appLogFile } from "./shared/logging/logger";
 import { flushErrorReporting, reportError, sentryEnabled } from "./shared/logging/errorReporter";
 
@@ -36,8 +38,23 @@ const connectDB = async () => {
   await ensureEmailIndex();
 };
 
+// PostgreSQL (PGlite on a PC, a hosted Postgres in the cloud) runs next to Mongo until the modules have moved over.
+const connectPostgres = async () => {
+  try {
+    await initDb();
+    // Never the URL: it carries the password. The engine and, for PGlite, the folder are enough to find the data.
+    const engine = process.env.DATABASE_URL ? "postgres" : "pglite";
+    log.info(engine === "pglite" ? { engine, dir: process.env.PGLITE_DIR } : { engine }, "PostgreSQL connected");
+    startCleanup(db(), (err) => reportError(err, { phase: "db-cleanup" }));
+  } catch (error) {
+    reportError(error, { phase: "postgres-connect" });
+    await shutdown(1);
+  }
+};
+
 async function shutdown(code: number) {
   await flushErrorReporting();
+  await closeDb().catch(() => undefined);
   appLogFile.end();
   process.exit(code);
 }
@@ -61,6 +78,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 
 const startserver = async () => {
   await connectDB();
+  await connectPostgres();
   // A PC linked to RoninArc Cloud syncs every minute (and soon after each change).
   startSyncScheduler();
   // Fills in tags and art for anything imported or synced without them. The cloud only gets games

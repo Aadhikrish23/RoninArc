@@ -293,6 +293,7 @@ test.describe.serial("RA-003: the PC's backend only answers this machine", () =>
         ELECTRON_EMBEDDED: "1",
         PORT: String(PORT),
         MONGO_URI: `${MONGO_URL}/RoninArc_embedded_e2e`,
+        PGLITE_DIR: "memory://",
         JWT_SECRET: "roninarc-e2e-embedded",
         IGDB_BASE_URL: `http://127.0.0.1:${IGDB_PORT}`,
         IGDB_API_KEY: "e2e-key",

@@ -8,7 +8,8 @@
     "db:migrations": "node scripts/gen-migrations.mjs",
     "build": "npm run db:generate && node -e \"require('fs').rmSync('dist', { recursive: true, force: true })\" && tsc",
     "start": "node dist/server.js",
-    "test": "tsx --test test/*.test.ts"
+    "test": "tsx --test test/*.test.ts",
+    "test:pg": "node scripts/test-pg.mjs"
   },
   "keywords": [],
   "author": "",
@@ -42,6 +43,7 @@
     "@types/node": "^24.10.1",
     "@types/pg": "8.23.1",
     "@types/swagger-ui-express": "^4.1.8",
+    "embedded-postgres": "17.12.0-beta.19",
     "prisma": "7.10.1",
     "ts-node-dev": "^2.0.0",
     "tsx": "4.23.16",

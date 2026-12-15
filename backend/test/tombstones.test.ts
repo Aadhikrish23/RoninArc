@@ -121,3 +121,43 @@ test("a synced delete inside a batch $transaction([...]) is refused with a clear
   assert.equal(await client.tombstone.count(), 0);
   await close();
 });
+
+test("deleteMany with limit is refused with a clear message and deletes nothing", async () => {
+  const { client, db, note, close } = await setup();
+  await client.note.createMany({ data: [note(1), note(2), note(3)] });
+  await assert.rejects(db.note.deleteMany({ where: { userId: USER }, limit: 1 } as any), /deleteMany with `limit` is not supported on synced models/);
+  await assert.rejects(db.$transaction(async (tx) => tx.note.deleteMany({ where: { userId: USER }, limit: 1 } as any)), /not supported/);
+  assert.equal(await client.note.count(), 3);
+  assert.equal(await client.tombstone.count(), 0);
+  // The same call on a model that is not synced is not affected.
+  await client.user.createMany({ data: [{ id: ID(1), username: "a", passwordHash: "x" }, { id: ID(2), username: "b", passwordHash: "x" }] });
+  assert.equal((await db.user.deleteMany({ limit: 1 } as any)).count, 1);
+  await close();
+});
+
+test("delete with select returns only the selected fields and still writes the tombstone", async () => {
+  const { client, db, note, close } = await setup();
+  await client.note.create({ data: note(1) });
+  const deleted = await db.note.delete({ where: { id: ID(1) }, select: { content: true } });
+  assert.deepEqual(deleted, { content: "n1" });
+  const t = await client.tombstone.findMany();
+  assert.deepEqual(t.map((x) => [x.coll, x.docId, x.userId, x.workspaceId]), [["notes", ID(1), USER, WS]]);
+  await close();
+});
+
+test("two deleteMany calls racing for the same rows leave exactly one tombstone per row", async () => {
+  const { pg, client, db, close } = await setup();
+  await pg.exec(
+    `insert into roninarc.notes (id, user_id, workspace_id, game_id, content, updated_at)
+     select lpad(to_hex(g), 24, '0'), '${USER}', '${WS}', '${ID(50)}', 'x', now() from generate_series(1, 3000) g`,
+  );
+  for (let round = 0; round < 3; round++) {
+    const [a, b] = await Promise.all([db.note.deleteMany({ where: { userId: USER } }), db.note.deleteMany({ where: { userId: USER } })]);
+    assert.equal(a.count + b.count, round === 0 ? 3000 : 0, "every row is deleted by exactly one of the calls");
+    if (round === 0) {
+      assert.equal(await client.tombstone.count(), 3000, "one tombstone per deleted row, none doubled");
+      assert.equal((await client.tombstone.groupBy({ by: ["docId"], _count: true })).length, 3000);
+    }
+  }
+  await close();
+});
