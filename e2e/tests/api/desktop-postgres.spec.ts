@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -51,6 +51,13 @@ const alive = (pid: number) => {
   } catch {
     return false;
   }
+};
+
+/** postgres.exe / initdb.exe processes whose command line names this folder (the data folder is on every one of them). */
+const programsUsing = (dir: string) => {
+  const needle = dir.toLowerCase().replace(/'/g, "''");
+  const script = `Get-CimInstance Win32_Process | Where-Object { ($_.Name -eq 'postgres.exe' -or $_.Name -eq 'initdb.exe') -and $_.CommandLine -and $_.CommandLine.ToLower().Contains('${needle}') } | Select-Object -ExpandProperty ProcessId`;
+  return execFileSync("powershell", ["-NoProfile", "-Command", script], { encoding: "utf8" }).split(/\s+/).filter(Boolean).map(Number);
 };
 
 const logText = (dir: string) => fs.readFileSync(path.join(dir, "postgres.log"), "utf8");
@@ -277,16 +284,146 @@ test.describe("server lifecycle (postgres.js)", () => {
     again.stop();
   });
 
-  test("an initdb that was cut short leaves a folder that is cleared and made again @negative", async () => {
+  test("an initdb that was cut short (the real shapes) is cleared and redone, with a working password @negative", async () => {
+    const shapes: Record<string, (dataDir: string, passwordFile: string) => Promise<void>> = {
+      // initdb writes PG_VERSION first; a folder with only that (and the password file) must not count as a cluster.
+      "PG_VERSION only": async (dataDir, passwordFile) => {
+        fs.mkdirSync(dataDir, { recursive: true });
+        fs.writeFileSync(path.join(dataDir, "PG_VERSION"), "17\n");
+        fs.writeFileSync(passwordFile, "old-password-from-the-cut-short-run");
+      },
+      // The real thing: run initdb and end it (and its bootstrap child) the moment PG_VERSION appears.
+      "initdb killed mid-run": async (dataDir, passwordFile) => {
+        fs.writeFileSync(passwordFile, "old-password-from-the-cut-short-run");
+        const pwfile = path.join(path.dirname(dataDir), ".pw-for-test");
+        fs.writeFileSync(pwfile, "old-password-from-the-cut-short-run\n");
+        const child = spawn(
+          path.join(binDir, "bin", "initdb.exe"),
+          [`--pgdata=${dataDir}`, "-U", "postgres", "--auth=scram-sha-256", `--pwfile=${pwfile}`, "--no-sync", "--encoding=UTF8", "--locale-provider=builtin", "--locale=C", "--builtin-locale=C.UTF-8"],
+          { stdio: "ignore", windowsHide: true },
+        );
+        const exited = new Promise((resolve) => child.once("exit", resolve));
+        const deadline = Date.now() + 20_000;
+        while (!fs.existsSync(path.join(dataDir, "PG_VERSION")) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 1));
+        spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { windowsHide: true }); // only this test's own initdb
+        await exited;
+        await new Promise((r) => setTimeout(r, 700)); // let the bootstrap child go
+        expect(fs.existsSync(path.join(dataDir, "PG_VERSION"))).toBe(true);
+        fs.rmSync(pwfile, { force: true });
+      },
+      // The older, simpler shape.
+      "junk, no PG_VERSION": async (dataDir, passwordFile) => {
+        fs.mkdirSync(path.join(dataDir, "base"), { recursive: true });
+        fs.writeFileSync(path.join(dataDir, "base", "junk"), "half-written");
+        fs.writeFileSync(passwordFile, "old-password-from-the-cut-short-run");
+      },
+    };
+    for (const [name, make] of Object.entries(shapes)) {
+      const root = fresh("userdata");
+      const dataDir = path.join(root, "pgdata");
+      await make(dataDir, path.join(root, "pg-password"));
+      expect(fs.existsSync(path.join(dataDir, ".roninarc-initdb-done")), name).toBe(false);
+
+      const handle = await postgres.startPostgres({ dataDir, binDir });
+      started.push(handle);
+      expect(handle.created, name).toBe(true);
+      expect(handle.password, name).not.toBe("old-password-from-the-cut-short-run");
+      expect(fs.readFileSync(path.join(root, "pg-password"), "utf8").trim(), name).toBe(handle.password);
+      expect((await query(handle, "select 1 as one"))[0].one, name).toBe(1);
+      expect(fs.existsSync(path.join(dataDir, ".roninarc-initdb-done")), name).toBe(true);
+      handle.stop();
+
+      // From now on it is a real cluster: reused, never cleared.
+      const again = await postgres.startPostgres({ dataDir, binDir });
+      started.push(again);
+      expect(again.created, name).toBe(false);
+      expect(again.password, name).toBe(handle.password);
+      again.stop();
+    }
+  });
+
+  test("closing the app during the first start's initdb leaves no process behind and the next start recovers @negative", async () => {
     const root = fresh("userdata");
     const dataDir = path.join(root, "pgdata");
-    fs.mkdirSync(path.join(dataDir, "base"), { recursive: true });
-    fs.writeFileSync(path.join(dataDir, "base", "junk"), "half-written");
+    const pending = postgres.startPostgres({ dataDir, binDir });
+    const outcome = expect(pending).rejects.toThrow(/closing/);
+    const deadline = Date.now() + 20_000;
+    while (!fs.existsSync(path.join(dataDir, "PG_VERSION")) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 5));
+    postgres.stopPostgres(); // what main.js does on quit
+    await outcome;
+    await new Promise((r) => setTimeout(r, 1500));
+    expect(programsUsing(dataDir)).toEqual([]);
+
     const handle = await postgres.startPostgres({ dataDir, binDir });
     started.push(handle);
     expect(handle.created).toBe(true);
     expect((await query(handle, "select 1 as one"))[0].one).toBe(1);
     handle.stop();
+  });
+
+  test("closing the app while postgres is starting stops it and starts no further attempt @negative", async () => {
+    const root = fresh("userdata");
+    const dataDir = path.join(root, "pgdata");
+    const first = await postgres.startPostgres({ dataDir, binDir });
+    first.stop();
+
+    const pending = postgres.startPostgres({ dataDir, binDir });
+    const outcome = expect(pending).rejects.toThrow(/closing/);
+    const pidFile = path.join(dataDir, "postmaster.pid");
+    let pid = 0;
+    const deadline = Date.now() + 20_000;
+    while (!pid && Date.now() < deadline) {
+      try {
+        pid = Number(fs.readFileSync(pidFile, "utf8").split(/\r?\n/)[0]);
+      } catch {
+        await new Promise((r) => setTimeout(r, 2));
+      }
+    }
+    expect(pid).toBeGreaterThan(0);
+    postgres.stopPostgres();
+    await outcome;
+    await expect.poll(() => alive(pid), { timeout: 10_000 }).toBe(false);
+    await new Promise((r) => setTimeout(r, 1500)); // a runaway retry would have started a new postmaster by now
+    expect(programsUsing(dataDir)).toEqual([]);
+
+    // Nothing is left to refuse the next launch.
+    const again = await postgres.startPostgres({ dataDir, binDir });
+    started.push(again);
+    expect((await query(again, "select 1 as one"))[0].one).toBe(1);
+    again.stop();
+  });
+
+  test("onExit: silent for an attempt that is retried, loud for a server that dies later, quiet on a clean stop @negative", async () => {
+    const root = fresh("userdata");
+    const calls: Array<{ code: number; unexpected: boolean }> = [];
+    const blocker = net.createServer();
+    await new Promise<void>((resolve) => blocker.listen(0, "127.0.0.1", () => resolve()));
+    const busy = (blocker.address() as net.AddressInfo).port;
+    let handle;
+    try {
+      // Attempt 1 dies on the bind error; attempt 2 works. The caller must hear nothing about attempt 1.
+      handle = await postgres.startPostgres({ dataDir: path.join(root, "pgdata"), binDir, port: busy, onExit: (e: { code: number; unexpected: boolean }) => calls.push(e) });
+      started.push(handle);
+    } finally {
+      blocker.close();
+    }
+    expect(handle.port).not.toBe(busy);
+    expect(logText(root)).toMatch(/could not bind|Only one usage|Address already in use/i);
+    await new Promise((r) => setTimeout(r, 500));
+    expect(calls).toEqual([]);
+
+    // A hard kill of the running server is unexpected, and reported once.
+    spawnSync("taskkill", ["/PID", String(handle.pid), "/T", "/F"], { windowsHide: true });
+    await expect.poll(() => calls.length, { timeout: 10_000 }).toBe(1);
+    expect(calls[0].unexpected).toBe(true);
+
+    // A clean stop is not.
+    const calls2: Array<{ code: number; unexpected: boolean }> = [];
+    const second = await postgres.startPostgres({ dataDir: path.join(root, "pgdata"), binDir, onExit: (e: { code: number; unexpected: boolean }) => calls2.push(e) });
+    started.push(second);
+    second.stop();
+    await expect.poll(() => calls2.length, { timeout: 10_000 }).toBe(1);
+    expect(calls2[0].unexpected).toBe(false);
   });
 
   test("stopPostgres() stops every server this process started and is safe to call twice @positive", async () => {

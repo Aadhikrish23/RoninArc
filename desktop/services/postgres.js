@@ -51,6 +51,11 @@ const USER = "postgres";
 const DATABASE = "postgres";
 const MAX_ATTEMPTS = 3;
 const MAX_LOG_BYTES = 2 * 1024 * 1024;
+/**
+ * Written into the data folder once initdb has finished. initdb creates PG_VERSION FIRST, long before global/pg_control and
+ * the template databases exist, so PG_VERSION alone does not mean "a usable cluster": a cut-short initdb leaves it behind.
+ */
+const INIT_DONE = ".roninarc-initdb-done";
 
 const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -166,22 +171,38 @@ function writePassword(file, password) {
 
 // ── Cluster ────────────────────────────────────────────────────────────────────
 
+/** initdb processes this process started (stopPostgres ends them: a quit during the first start must not leave one running). */
+const initdbRuns = new Set();
+
 function runInitdb(binDir, args) {
   return new Promise((resolve, reject) => {
     const child = spawn(path.join(binDir, "bin", "initdb.exe"), args, { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+    initdbRuns.add(child);
     let output = "";
     child.stdout.on("data", (chunk) => (output += chunk));
     child.stderr.on("data", (chunk) => (output += chunk));
-    child.on("error", reject);
-    child.on("exit", (code) => (code === 0 ? resolve(output) : reject(new Error(`initdb failed (exit ${code}):\n${lastLines(output)}`))));
+    child.on("error", (err) => (initdbRuns.delete(child), reject(err)));
+    child.on("exit", (code) => {
+      initdbRuns.delete(child);
+      code === 0 ? resolve(output) : reject(new Error(`initdb failed (exit ${code}):\n${lastLines(output)}`));
+    });
   });
+}
+
+/** Has a cluster that was finished by initdb and started at least once ever been here? (Only such a folder can hold user data.) */
+function isCompleteCluster(dir) {
+  if (!fs.existsSync(path.join(dir, "PG_VERSION"))) return false;
+  // The marker is ours. A folder made before the marker existed has been started, which leaves postmaster.opts.
+  return fs.existsSync(path.join(dir, INIT_DONE)) || fs.existsSync(path.join(dir, "postmaster.opts"));
 }
 
 /**
  * Makes sure `dataDir` holds a Postgres cluster. First run: initdb (`--no-sync`: the cluster is brand new and holds no user
  * data, the first checkpoint syncs it; saves 2.3 s) with a random superuser password written to `passwordFile` (default
- * <dataDir>/../pg-password, i.e. <userData>/pg-password). A later run reuses both. A folder left half-made by an initdb that
- * was cut short (no PG_VERSION, so it cannot hold user data) is cleared and made again.
+ * <dataDir>/../pg-password, i.e. <userData>/pg-password). A later run reuses both. initdb ends by writing a completion
+ * marker (INIT_DONE): a folder without it (or without PG_VERSION) is the leftover of an initdb that was cut short (window closed,
+ * power cut, antivirus) and has never been started, so it cannot hold user data: it is cleared and made again, with a new
+ * password written the same way as on a first run.
  * Returns { created, password, passwordFile, dataDir (the path to give the server tools), binDir, realDataDir }.
  */
 async function ensureCluster(dataDir, { binDir, passwordFile, roots } = {}) {
@@ -190,7 +211,7 @@ async function ensureCluster(dataDir, { binDir, passwordFile, roots } = {}) {
   const pwFile = passwordFile ? path.resolve(passwordFile) : path.join(path.dirname(realDataDir), "pg-password");
   const tools = asciiPath(path.resolve(binDir), "bin", roots);
   fs.mkdirSync(realDataDir, { recursive: true });
-  const existing = fs.existsSync(path.join(realDataDir, "PG_VERSION"));
+  const existing = isCompleteCluster(realDataDir);
   let password = readPassword(pwFile);
 
   if (existing) {
@@ -222,9 +243,15 @@ async function ensureCluster(dataDir, { binDir, passwordFile, roots } = {}) {
       "--builtin-locale=C.UTF-8",
       "--no-sync",
     ]);
+    fs.writeFileSync(path.join(realDataDir, INIT_DONE), `${new Date().toISOString()}\n`);
   } catch (err) {
-    fs.rmSync(realDataDir, { recursive: true, force: true });
-    fs.rmSync(pwFile, { force: true });
+    // Best effort: a leftover (a dying bootstrap process can still hold a file) is cleared on the next start by the marker rule.
+    try {
+      fs.rmSync(realDataDir, { recursive: true, force: true });
+      fs.rmSync(pwFile, { force: true });
+    } catch {
+      // see above
+    }
     throw err;
   } finally {
     fs.rmSync(initPw, { force: true });
@@ -345,6 +372,12 @@ function probeSelectOne({ port, password, timeoutMs = 5000 }) {
 
 /** Servers this process started and has not stopped. */
 const running = new Set();
+/**
+ * Bumped by stopPostgres(). A startPostgres() that began before the bump is abandoned (it stops what it started and throws);
+ * one that begins after it is a new start. Without this, a quit during startup would let the start loop launch more attempts
+ * that nothing stops, and a postgres.exe would outlive the app.
+ */
+let stopGeneration = 0;
 
 /** Stops one server: `pg_ctl stop -m fast -w`, and only if that fails or the process lingers, a kill of that one PID tree. */
 function stopInstance(instance, timeoutSeconds = 15) {
@@ -352,7 +385,12 @@ function stopInstance(instance, timeoutSeconds = 15) {
   instance.stopping = true;
   let graceful = true;
   let detail = "";
-  if (pidAlive(instance.pid)) {
+  if (!instance.ready && pidAlive(instance.pid)) {
+    // Still starting (maybe in crash recovery): there is no clean stop to ask for yet, and ending it is safe.
+    graceful = false;
+    spawnSync("taskkill", ["/PID", String(instance.pid), "/T", "/F"], { windowsHide: true });
+    for (let i = 0; i < 60 && pidAlive(instance.pid); i++) sleepSync(50);
+  } else if (pidAlive(instance.pid)) {
     const result = spawnSync(
       path.join(instance.binDir, "bin", "pg_ctl.exe"),
       ["stop", "-D", instance.dataDir, "-m", "fast", "-w", "-t", String(timeoutSeconds)],
@@ -385,7 +423,15 @@ function stopInstance(instance, timeoutSeconds = 15) {
 async function startPostgres(options = {}) {
   const { dataDir, binDir, passwordFile, logFile, onExit, port: preferredPort, roots, readyTimeoutMs = 60000 } = options;
   const t0 = Date.now();
-  const cluster = await ensureCluster(dataDir, { binDir, passwordFile, roots });
+  const generation = stopGeneration;
+  const closing = () => Object.assign(new Error("RoninArc is closing: the database start was cancelled."), { code: "ROINARC_CLOSING" });
+  let cluster;
+  try {
+    cluster = await ensureCluster(dataDir, { binDir, passwordFile, roots });
+  } catch (err) {
+    throw generation !== stopGeneration ? closing() : err;
+  }
+  if (generation !== stopGeneration) throw closing();
   const log = logFile ? path.resolve(logFile) : path.join(path.dirname(cluster.realDataDir), "postgres.log");
   fs.mkdirSync(path.dirname(log), { recursive: true });
   try {
@@ -396,10 +442,15 @@ async function startPostgres(options = {}) {
 
   let lastProblem = "";
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    if (generation !== stopGeneration) throw closing();
     const port = attempt === 1 && preferredPort ? preferredPort : await freePort();
     const fd = fs.openSync(log, "a");
     const offset = fs.fstatSync(fd).size;
     const args = ["-D", cluster.dataDir, "-p", String(port), ...SETTINGS.flatMap((setting) => ["-c", setting])];
+    if (generation !== stopGeneration) {
+      fs.closeSync(fd);
+      throw closing();
+    }
     const child = spawn(path.join(cluster.binDir, "bin", "postgres.exe"), args, { stdio: ["ignore", fd, fd], windowsHide: true });
     fs.closeSync(fd);
 
@@ -414,6 +465,8 @@ async function startPostgres(options = {}) {
       logFile: log,
       created: cluster.created,
       stopping: false,
+      ready: false,
+      handedOut: false,
       exited: null,
       options: { dataDir, binDir, passwordFile, logFile, onExit, roots, readyTimeoutMs },
     };
@@ -421,7 +474,9 @@ async function startPostgres(options = {}) {
     child.on("exit", (code) => {
       instance.exited = { code };
       running.delete(instance);
-      if (typeof onExit === "function") onExit({ code, unexpected: !instance.stopping });
+      // Only a server the caller already holds can "stop unexpectedly". An attempt this loop is still judging (a port that
+      // could not be bound, a failed test query) is the loop's business: it retries or throws, and the caller hears of it then.
+      if (instance.handedOut && typeof onExit === "function") onExit({ code, unexpected: !instance.stopping });
     });
     let spawnError = null;
     child.on("error", (err) => (spawnError = err));
@@ -430,7 +485,7 @@ async function startPostgres(options = {}) {
     let ready = false;
     const waitStart = Date.now();
     while (Date.now() - waitStart < readyTimeoutMs) {
-      if (spawnError) break;
+      if (spawnError || generation !== stopGeneration) break;
       const text = readFrom(log, offset);
       if (text.includes("database system is ready to accept connections")) {
         ready = true;
@@ -439,24 +494,41 @@ async function startPostgres(options = {}) {
       if (instance.exited) break;
       await sleep(10);
     }
+    if (generation !== stopGeneration) {
+      // The app is quitting: end this attempt (stopPostgres may have been called before the process was registered as ready).
+      instance.stopping = true;
+      if (child.pid && pidAlive(child.pid)) spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { windowsHide: true });
+      running.delete(instance);
+      throw closing();
+    }
     if (ready) {
+      instance.ready = true;
       try {
         for (let i = 0; ; i++) {
           try {
             await probeSelectOne({ port, password: cluster.password });
             break;
           } catch (err) {
-            if (i >= 20 || instance.exited) throw err;
+            if (i >= 20 || instance.exited || generation !== stopGeneration) throw err;
             await sleep(50);
           }
         }
+        if (generation !== stopGeneration) throw closing();
         const handle = Object.assign(instance, {
           startMs: Date.now() - t0,
           stop: () => stopInstance(instance),
           url: () => `postgres://${USER}:${encodeURIComponent(cluster.password)}@127.0.0.1:${port}/${DATABASE}`,
         });
+        instance.handedOut = true;
+        if (instance.exited && typeof onExit === "function") onExit({ code: instance.exited.code, unexpected: !instance.stopping }); // died between ready and return
         return handle;
       } catch (err) {
+        if (generation !== stopGeneration) {
+          instance.stopping = true;
+          if (child.pid && pidAlive(child.pid)) spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { windowsHide: true });
+          running.delete(instance);
+          throw closing();
+        }
         lastProblem = `The server started but a test query failed: ${err.message}`;
       }
     } else {
@@ -477,6 +549,10 @@ async function startPostgres(options = {}) {
 
 /** Stops every server this process started (called on every quit path). Returns what happened to each. Safe to call twice. */
 function stopPostgres() {
+  stopGeneration++; // any start still in progress gives up at its next check
+  for (const child of [...initdbRuns]) {
+    if (child.pid) spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { windowsHide: true });
+  }
   return [...running].map((instance) => stopInstance(instance));
 }
 

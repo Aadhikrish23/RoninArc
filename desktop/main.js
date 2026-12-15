@@ -658,6 +658,8 @@ app.whenReady().then(async () => {
       // Both databases start at the same time (until Task 13 removes mongod); wait for both so a failure of one never
       // leaves the other starting in the background while the app quits.
       const databases = await Promise.allSettled([startEmbeddedMongo(), startEmbeddedPostgres()]);
+      // Closed while starting: nothing failed, there is just nobody to start for. No error dialog, no crash report.
+      if (quitting) return;
       const failed = databases.find((outcome) => outcome.status === "rejected");
       if (failed) throw failed.reason;
       debugLog("app.whenReady: embedded mongo and postgres ready, starting backend...");
@@ -675,6 +677,10 @@ app.whenReady().then(async () => {
       await startBackend(onlineEnv);
       debugLog("app.whenReady: backend ready");
     } catch (err) {
+      if (quitting || err?.code === "ROINARC_CLOSING") {
+        debugLog("app.whenReady: startup cancelled, the app is closing");
+        return;
+      }
       debugLog("app.whenReady: FAILED", err.message || String(err));
       await reportCrash({ error: err instanceof Error ? err : undefined, message: String(err?.message ?? err), where: "startup.failed", level: "fatal" });
       console.error("[startup] Failed to start embedded backend/database:", err);
@@ -705,6 +711,7 @@ app.whenReady().then(async () => {
 });
 
 app.on("window-all-closed", () => {
+  quitting = true; // closing the splash while the database is still starting is a quit, not a failed start
   stopChildProcesses();
   if (process.platform !== "darwin") {
     app.quit();
