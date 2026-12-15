@@ -286,6 +286,9 @@ function createMainWindow() {
   const { workAreaSize } = require("electron").screen.getPrimaryDisplay();
   const win = new BrowserWindow({
     ...windowFit.windowSize(workAreaSize),
+    // Still resizable by dragging an edge, but no maximize button or full screen.
+    maximizable: false,
+    fullscreenable: false,
     title: "RoninArc",
     // Title bar in the app's red, not the Windows accent colour.
     accentColor: "#e5322d",
