@@ -68,22 +68,23 @@ All checks ran on Node 24 and on Electron 39's own Node (how the backend runs).
 
 ## Gates (stop and decide)
 
-- **Gate A, after #2**: install a packaged build on a clean Windows machine. Pass if: starts without errors, first start under ~10 s, memory acceptable next to today's mongod, backup and restore work, no antivirus or path problems. Fail means: fall back to a bundled real PostgreSQL (Prisma supports it officially) or keep SQLite-style simplicity, before any module is ported.
+- **Gate A, after #2**: install a packaged build on this PC with a fresh, separate app-data folder (no clean machine is available). Pass if: starts without errors, first start under ~10 s, memory acceptable next to today's mongod, backup and restore work, no antivirus or path problems. Fail means: fall back to a bundled real PostgreSQL (Prisma supports it officially) or keep SQLite-style simplicity, before any module is ported.
 - **Gate B, after #4**: the whole e2e suite passes on Postgres, and the PC to cloud sync tests pass against the real two-backend setup.
 - **Gate C, after #5**: the switch-over rehearsed on copies of the developer's real data and on each friend's account; row counts and spot-checked content match the cloud; the old data is untouched.
 
-## Migrating existing installs (decided: re-sync from the cloud)
+## Migrating existing installs (decided 15 Dec: one-time importer)
 
-Decision 3 is **no per-PC importer**. A PC's data comes back from the cloud:
+Decision 3 (re-sync from the cloud) was **replaced** on 15 Dec. On the owner's PC every sync round since 8 Dec times out after 20 s, so the PC has never marked anything as synced and has never pulled. The pushes do reach the cloud (a status change on the PC showed up on the phone), but the PC cannot confirm it, so re-syncing from the cloud is not something to trust with the owner's data. Copying the PC's own database does not depend on sync at all. The sync timeout is a separate task, not part of this migration.
 
-1. 3.0.0 ships PGlite. On first launch, if the old Mongo data folder exists, the app first copies it aside (a plain backup, never deleted by the app), then starts a fresh Postgres database and signs in to the cloud with the linked account and does a full pull.
-2. Anything on the PC that never reached the cloud would be lost, so before the switch the app runs one last sync on the old database and **refuses to switch if that sync fails or the PC has unsynced changes** ("Connect to the internet to finish updating"). PC-only fields (each game's `.exe` path) are not in the cloud: the old Mongo copy is read once, only for those paths and the folders list, and applied to the new database.
-3. Accounts that were never linked to the cloud (no sync) are the exception: for those, a small one-off read of the old Mongo data is still needed, or they link first. Friends' accounts are linked at sign-up in 2.x, so this should be rare; check each before releasing.
-4. 3.1.0 removes `mongod`.
+One importer serves both sides:
 
-**Cloud cutover**: export Atlas into Render Postgres with a one-time script (this is the only importer), switch the env var, smoke test with the sync suite. A short maintenance window is fine at this stage. Atlas stays untouched as a rollback for a few weeks.
+1. **PC**: 3.0.0 still ships `mongod`. On the first start, if the old `mongodb-data` folder exists and the new database has no import marker, the app starts the old `mongod` once, the backend copies every collection into Postgres in one transaction, checks the row counts, writes the marker, and stops `mongod`. The old folder is never changed or deleted. If anything fails, nothing is committed, the app says so and does not start; reinstalling 2.3.0 gets the old app back with its data.
+2. **Cloud**: the same importer runs as a command, Atlas to the new cloud Postgres, in a short maintenance window. Atlas stays untouched for a few weeks as the rollback.
+3. **Friends' data is not important** (owner, 15 Dec): the importer only has to be proven on the owner's data. Friends' installs go through the same path, with no extra safety for them.
+4. The importer also reads an EJSON dump folder, so it is rehearsed on the 15 Dec backup (`E:\RoninArc-backups\2026-12-15\`, 1,009 documents) without touching the live database.
+5. 3.1.0 removes `mongod` and the importer.
 
-**Rollback**: the old Mongo folder is kept next to the new data, and the cloud keeps Atlas until the cutover is verified.
+**Rollback**: the old Mongo folder stays next to the new data on every PC, the 15 Dec backup is outside the repo, and the cloud keeps Atlas until the cutover is verified.
 
 ## Order of release
 
@@ -100,5 +101,9 @@ Use a `roninarc` Postgres schema from day one, `workspace_id` + `user_id` on eve
 
 1. `workspace_id`: **add now**, during the migration.
 2. Ids: **keep 24-character hex text** (sync format and phones unchanged).
-3. Friends' installs: **re-sync from the cloud** (see above; no per-PC importer).
-4. Start: **after 2.3.0 ships** and the current testing list is finished.
+3. Friends' installs: ~~re-sync from the cloud~~ replaced on 15 Dec by **one-time importer** (see above). Friends' data is not important.
+4. Start: **after 2.3.0 ships** (released 15 Dec). Work happens on branch `postgres-migration`.
+5. Gate A has **no clean machine** (owner, 15 Dec): it runs on this PC with a fresh, separate app-data folder.
+6. Backup of the owner's PC data taken 15 Dec before any work: `E:\RoninArc-backups\2026-12-15\` (never commit; holds secrets).
+
+The step-by-step build plan is `docs/superpowers/plans/2026-12-15-postgres-migration.md`.
