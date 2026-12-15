@@ -1,0 +1,1290 @@
+{
+  "_about": "Sync wire format captured from the MongoDB-era sync code (RoninArc 2.3.0, commit da3437a: cloudSync.applyPush / pull and forWire + EJSON.serialize) by docs/postgres-spike/capture-sync-wire-mongo.ts on 2026-12-15, before the port to Postgres. pushed = what a PC sends (its documents); pushResult = the cloud answer to that push; pulled = what GET /sync/pull returned; rejected / deletes / merged = the other answers. Server clocks (updatedAt, _appliedAt, serverTime, cursor, deletedAt) are real values of that run: the test treats them as volatile.",
+  "pushed": {
+    "games": [
+      {
+        "_id": {
+          "$oid": "6a0000000000000000000b01"
+        },
+        "userId": {
+          "$oid": "6a0000000000000000000a01"
+        },
+        "rawgId": 3328,
+        "igdbId": 1942,
+        "title": "The Witcher 3: Wild Hunt",
+        "description": "An open world RPG.",
+        "tags": [
+          "RPG",
+          "Open World"
+        ],
+        "styleTags": [
+          "story-rich"
+        ],
+        "artwork": {
+          "selectedSource": "igdb",
+          "sources": {
+            "igdb": "https://images.example.com/igdb/w3.jpg",
+            "manual": "https://images.example.com/manual/w3.jpg"
+          }
+        },
+        "developer": "CD Projekt Red",
+        "custom": true,
+        "priorMinutes": 90,
+        "lastPlayedAt": {
+          "$date": "2026-11-30T20:15:00Z"
+        },
+        "progressStatus": "playing",
+        "providers": {
+          "steam": {
+            "providerGameId": "292030",
+            "providerTitle": "The Witcher 3",
+            "owned": true,
+            "installed": true,
+            "launcher": "steam",
+            "installPath": "D:\\Steam\\w3",
+            "syncedAt": {
+              "$date": "2026-12-01T09:00:00Z"
+            }
+          },
+          "epic": {
+            "providerGameId": "abc",
+            "owned": true,
+            "installed": false,
+            "namespace": "ns",
+            "appName": "Sugar",
+            "productSlug": "w3",
+            "syncedAt": {
+              "$date": "2026-12-01T09:00:01Z"
+            }
+          }
+        },
+        "provider": "steam",
+        "providerGameId": "292030",
+        "providerTitle": "The Witcher 3",
+        "normalizedTitle": "witcher 3 wild hunt",
+        "metadataSyncedAt": {
+          "$date": "2026-12-01T09:30:00Z"
+        },
+        "screenshots": [
+          "https://images.example.com/s1.jpg"
+        ],
+        "trailers": [
+          "https://videos.example.com/t1.mp4"
+        ],
+        "communityRating": 87.5,
+        "criticScore": 92,
+        "website": "https://thewitcher.com",
+        "playtime": 12.5,
+        "developers": [
+          "CD Projekt Red"
+        ],
+        "series": [
+          "The Witcher"
+        ],
+        "publishers": [
+          "CD Projekt"
+        ],
+        "metadataState": {
+          "status": "complete",
+          "lastAttempt": {
+            "$date": "2026-12-01T09:29:00Z"
+          },
+          "lastSuccess": {
+            "$date": "2026-12-01T09:30:00Z"
+          },
+          "lastError": "none"
+        },
+        "createdAt": {
+          "$date": "2026-12-01T10:00:00.123Z"
+        },
+        "updatedAt": {
+          "$date": "2026-12-02T11:30:45.678Z"
+        }
+      },
+      {
+        "_id": {
+          "$oid": "6a0000000000000000000b02"
+        },
+        "userId": {
+          "$oid": "6a0000000000000000000a01"
+        },
+        "rawgId": null,
+        "igdbId": null,
+        "title": "Just A Title",
+        "description": "",
+        "tags": [],
+        "styleTags": [],
+        "artwork": {
+          "selectedSource": "manual"
+        },
+        "developer": "",
+        "custom": false,
+        "priorMinutes": 0,
+        "progressStatus": "none",
+        "provider": "manual",
+        "screenshots": [],
+        "trailers": [],
+        "communityRating": 0,
+        "criticScore": null,
+        "website": "",
+        "playtime": 0,
+        "developers": [],
+        "series": [],
+        "publishers": [],
+        "metadataState": {
+          "status": "none"
+        },
+        "createdAt": {
+          "$date": "2026-12-01T10:00:00.123Z"
+        },
+        "updatedAt": {
+          "$date": "2026-12-02T11:30:45.678Z"
+        }
+      },
+      {
+        "_id": {
+          "$oid": "6a0000000000000000000b03"
+        },
+        "userId": {
+          "$oid": "6a0000000000000000000a01"
+        },
+        "rawgId": 77,
+        "igdbId": null,
+        "title": "Old Game",
+        "description": "",
+        "tags": [],
+        "styleTags": [],
+        "artwork": {
+          "selectedSource": "manual"
+        },
+        "developer": "",
+        "custom": false,
+        "priorMinutes": 0,
+        "progressStatus": "completed",
+        "provider": "manual",
+        "screenshots": [],
+        "trailers": [],
+        "communityRating": 0,
+        "criticScore": null,
+        "website": "",
+        "playtime": 0,
+        "developers": [],
+        "series": [],
+        "publishers": [],
+        "metadataState": {
+          "status": "none"
+        },
+        "createdAt": {
+          "$date": "2026-12-01T10:00:00.123Z"
+        },
+        "updatedAt": {
+          "$date": "2026-12-02T11:30:45.678Z"
+        }
+      }
+    ],
+    "collections": [
+      {
+        "_id": {
+          "$oid": "6a0000000000000000000c01"
+        },
+        "userId": {
+          "$oid": "6a0000000000000000000a01"
+        },
+        "name": "Soulslikes",
+        "description": "Hard ones",
+        "gameIds": [
+          {
+            "$oid": "6a0000000000000000000b01"
+          },
+          {
+            "$oid": "6a0000000000000000000b02"
+          }
+        ],
+        "createdAt": {
+          "$date": "2026-12-01T10:00:00.123Z"
+        },
+        "updatedAt": {
+          "$date": "2026-12-02T11:30:45.678Z"
+        }
+      },
+      {
+        "_id": {
+          "$oid": "6a0000000000000000000c02"
+        },
+        "userId": {
+          "$oid": "6a0000000000000000000a01"
+        },
+        "name": "Empty",
+        "description": "",
+        "gameIds": [],
+        "createdAt": {
+          "$date": "2026-12-01T10:00:00.123Z"
+        },
+        "updatedAt": {
+          "$date": "2026-12-02T11:30:45.678Z"
+        }
+      }
+    ],
+    "reviews": [
+      {
+        "_id": {
+          "$oid": "6a0000000000000000000d01"
+        },
+        "userId": {
+          "$oid": "6a0000000000000000000a01"
+        },
+        "gameId": {
+          "$oid": "6a0000000000000000000b01"
+        },
+        "rating": 8.5,
+        "reviewText": "Great.",
+        "createdAt": {
+          "$date": "2026-12-01T10:00:00.123Z"
+        },
+        "updatedAt": {
+          "$date": "2026-12-02T11:30:45.678Z"
+        }
+      },
+      {
+        "_id": {
+          "$oid": "6a0000000000000000000d02"
+        },
+        "userId": {
+          "$oid": "6a0000000000000000000a01"
+        },
+        "gameId": {
+          "$oid": "6a0000000000000000000b02"
+        },
+        "rating": 7,
+        "reviewText": "",
+        "createdAt": {
+          "$date": "2026-12-01T10:00:00.123Z"
+        },
+        "updatedAt": {
+          "$date": "2026-12-02T11:30:45.678Z"
+        }
+      }
+    ],
+    "notes": [
+      {
+        "_id": {
+          "$oid": "6a0000000000000000000e01"
+        },
+        "userId": {
+          "$oid": "6a0000000000000000000a01"
+        },
+        "gameId": {
+          "$oid": "6a0000000000000000000b01"
+        },
+        "content": "Skip the side quests.",
+        "createdAt": {
+          "$date": "2026-12-01T10:00:00.123Z"
+        },
+        "updatedAt": {
+          "$date": "2026-12-02T11:30:45.678Z"
+        }
+      }
+    ],
+    "playSessions": [
+      {
+        "_id": {
+          "$oid": "6a0000000000000000000f01"
+        },
+        "userId": {
+          "$oid": "6a0000000000000000000a01"
+        },
+        "gameId": {
+          "$oid": "6a0000000000000000000b01"
+        },
+        "startedAt": {
+          "$date": "2026-11-29T18:00:00Z"
+        },
+        "endedAt": {
+          "$date": "2026-11-29T19:30:00Z"
+        },
+        "durationMinutes": 90,
+        "manual": true,
+        "precision": "month",
+        "createdAt": {
+          "$date": "2026-12-01T10:00:00.123Z"
+        },
+        "updatedAt": {
+          "$date": "2026-12-02T11:30:45.678Z"
+        }
+      },
+      {
+        "_id": {
+          "$oid": "6a0000000000000000000f02"
+        },
+        "userId": {
+          "$oid": "6a0000000000000000000a01"
+        },
+        "gameId": {
+          "$oid": "6a0000000000000000000b02"
+        },
+        "startedAt": {
+          "$date": "2026-11-30T18:00:00Z"
+        },
+        "endedAt": null,
+        "durationMinutes": 0,
+        "manual": false,
+        "precision": "day",
+        "createdAt": {
+          "$date": "2026-12-01T10:00:00.123Z"
+        },
+        "updatedAt": {
+          "$date": "2026-12-02T11:30:45.678Z"
+        }
+      }
+    ],
+    "activities": [
+      {
+        "_id": {
+          "$oid": "6a000000000000000000a001"
+        },
+        "userId": {
+          "$oid": "6a0000000000000000000a01"
+        },
+        "type": "GAME_ADDED_TO_COLLECTION",
+        "message": "Added a game to Soulslikes",
+        "gameId": {
+          "$oid": "6a0000000000000000000b01"
+        },
+        "collectionId": {
+          "$oid": "6a0000000000000000000c01"
+        },
+        "createdAt": {
+          "$date": "2026-12-01T10:00:00.123Z"
+        },
+        "updatedAt": {
+          "$date": "2026-12-02T11:30:45.678Z"
+        }
+      },
+      {
+        "_id": {
+          "$oid": "6a000000000000000000a002"
+        },
+        "userId": {
+          "$oid": "6a0000000000000000000a01"
+        },
+        "type": "GAME_ADDED",
+        "message": "Added a game",
+        "createdAt": {
+          "$date": "2026-12-01T10:00:00.123Z"
+        },
+        "updatedAt": {
+          "$date": "2026-12-02T11:30:45.678Z"
+        }
+      }
+    ],
+    "feedback": [
+      {
+        "_id": {
+          "$oid": "6a000000000000000000a101"
+        },
+        "userId": {
+          "$oid": "6a0000000000000000000a01"
+        },
+        "igdbId": 555,
+        "title": "Not for me",
+        "createdAt": {
+          "$date": "2026-12-01T10:00:00.123Z"
+        },
+        "updatedAt": {
+          "$date": "2026-12-02T11:30:45.678Z"
+        }
+      },
+      {
+        "_id": {
+          "$oid": "6a000000000000000000a102"
+        },
+        "userId": {
+          "$oid": "6a0000000000000000000a01"
+        },
+        "rawgId": 666,
+        "title": "",
+        "createdAt": {
+          "$date": "2026-12-01T10:00:00.123Z"
+        },
+        "updatedAt": {
+          "$date": "2026-12-02T11:30:45.678Z"
+        }
+      }
+    ]
+  },
+  "pushResult": {
+    "accepted": {
+      "games": [
+        {
+          "id": "6a0000000000000000000b01",
+          "updatedAt": "2026-12-02T11:30:45.678Z"
+        },
+        {
+          "id": "6a0000000000000000000b02",
+          "updatedAt": "2026-12-02T11:30:45.678Z"
+        },
+        {
+          "id": "6a0000000000000000000b03",
+          "updatedAt": "2026-12-02T11:30:45.678Z"
+        }
+      ],
+      "collections": [
+        {
+          "id": "6a0000000000000000000c01",
+          "updatedAt": "2026-12-02T11:30:45.678Z"
+        },
+        {
+          "id": "6a0000000000000000000c02",
+          "updatedAt": "2026-12-02T11:30:45.678Z"
+        }
+      ],
+      "reviews": [
+        {
+          "id": "6a0000000000000000000d01",
+          "updatedAt": "2026-12-02T11:30:45.678Z"
+        },
+        {
+          "id": "6a0000000000000000000d02",
+          "updatedAt": "2026-12-02T11:30:45.678Z"
+        }
+      ],
+      "notes": [
+        {
+          "id": "6a0000000000000000000e01",
+          "updatedAt": "2026-12-02T11:30:45.678Z"
+        }
+      ],
+      "playSessions": [
+        {
+          "id": "6a0000000000000000000f01",
+          "updatedAt": "2026-12-02T11:30:45.678Z"
+        },
+        {
+          "id": "6a0000000000000000000f02",
+          "updatedAt": "2026-12-02T11:30:45.678Z"
+        }
+      ],
+      "activities": [
+        {
+          "id": "6a000000000000000000a001",
+          "updatedAt": "2026-12-02T11:30:45.678Z"
+        },
+        {
+          "id": "6a000000000000000000a002",
+          "updatedAt": "2026-12-02T11:30:45.678Z"
+        }
+      ],
+      "feedback": [
+        {
+          "id": "6a000000000000000000a101",
+          "updatedAt": "2026-12-02T11:30:45.678Z"
+        },
+        {
+          "id": "6a000000000000000000a102",
+          "updatedAt": "2026-12-02T11:30:45.678Z"
+        }
+      ]
+    },
+    "rejected": {},
+    "remapped": [],
+    "deletesAccepted": []
+  },
+  "pulled": {
+    "serverTime": "2026-12-15T17:30:04.032Z",
+    "cursor": "2026-12-15T17:30:04.032Z",
+    "hasMore": false,
+    "changes": {
+      "games": [
+        {
+          "_id": {
+            "$oid": "6a0000000000000000000b01"
+          },
+          "userId": {
+            "$oid": "6a0000000000000000000a01"
+          },
+          "rawgId": 3328,
+          "igdbId": 1942,
+          "title": "The Witcher 3: Wild Hunt",
+          "description": "An open world RPG.",
+          "tags": [
+            "RPG",
+            "Open World"
+          ],
+          "styleTags": [
+            "story-rich"
+          ],
+          "artwork": {
+            "selectedSource": "igdb",
+            "sources": {
+              "igdb": "https://images.example.com/igdb/w3.jpg",
+              "manual": "https://images.example.com/manual/w3.jpg"
+            }
+          },
+          "developer": "CD Projekt Red",
+          "custom": true,
+          "priorMinutes": 90,
+          "lastPlayedAt": {
+            "$date": "2026-11-30T20:15:00Z"
+          },
+          "progressStatus": "playing",
+          "providers": {
+            "steam": {
+              "providerGameId": "292030",
+              "providerTitle": "The Witcher 3",
+              "owned": true,
+              "installed": true,
+              "launcher": "steam",
+              "installPath": "D:\\Steam\\w3",
+              "syncedAt": {
+                "$date": "2026-12-01T09:00:00Z"
+              }
+            },
+            "epic": {
+              "providerGameId": "abc",
+              "owned": true,
+              "installed": false,
+              "namespace": "ns",
+              "appName": "Sugar",
+              "productSlug": "w3",
+              "syncedAt": {
+                "$date": "2026-12-01T09:00:01Z"
+              }
+            }
+          },
+          "provider": "steam",
+          "providerGameId": "292030",
+          "providerTitle": "The Witcher 3",
+          "normalizedTitle": "witcher 3 wild hunt",
+          "metadataSyncedAt": {
+            "$date": "2026-12-01T09:30:00Z"
+          },
+          "screenshots": [
+            "https://images.example.com/s1.jpg"
+          ],
+          "trailers": [
+            "https://videos.example.com/t1.mp4"
+          ],
+          "communityRating": 87.5,
+          "criticScore": 92,
+          "website": "https://thewitcher.com",
+          "playtime": 12.5,
+          "developers": [
+            "CD Projekt Red"
+          ],
+          "series": [
+            "The Witcher"
+          ],
+          "publishers": [
+            "CD Projekt"
+          ],
+          "metadataState": {
+            "status": "complete",
+            "lastAttempt": {
+              "$date": "2026-12-01T09:29:00Z"
+            },
+            "lastSuccess": {
+              "$date": "2026-12-01T09:30:00Z"
+            },
+            "lastError": "none"
+          },
+          "createdAt": {
+            "$date": "2026-12-01T10:00:00.123Z"
+          },
+          "updatedAt": {
+            "$date": "2026-12-15T17:30:03.979Z"
+          },
+          "_changedAt": {
+            "$date": "2026-12-02T11:30:45.678Z"
+          },
+          "_appliedAt": {
+            "$date": "2026-12-15T17:30:03.979Z"
+          }
+        },
+        {
+          "_id": {
+            "$oid": "6a0000000000000000000b02"
+          },
+          "userId": {
+            "$oid": "6a0000000000000000000a01"
+          },
+          "rawgId": null,
+          "igdbId": null,
+          "title": "Just A Title",
+          "description": "",
+          "tags": [],
+          "styleTags": [],
+          "artwork": {
+            "selectedSource": "manual"
+          },
+          "developer": "",
+          "custom": false,
+          "priorMinutes": 0,
+          "progressStatus": "none",
+          "provider": "manual",
+          "screenshots": [],
+          "trailers": [],
+          "communityRating": 0,
+          "criticScore": null,
+          "website": "",
+          "playtime": 0,
+          "developers": [],
+          "series": [],
+          "publishers": [],
+          "metadataState": {
+            "status": "none"
+          },
+          "createdAt": {
+            "$date": "2026-12-01T10:00:00.123Z"
+          },
+          "updatedAt": {
+            "$date": "2026-12-15T17:30:03.984Z"
+          },
+          "_changedAt": {
+            "$date": "2026-12-02T11:30:45.678Z"
+          },
+          "_appliedAt": {
+            "$date": "2026-12-15T17:30:03.984Z"
+          }
+        },
+        {
+          "_id": {
+            "$oid": "6a0000000000000000000b03"
+          },
+          "userId": {
+            "$oid": "6a0000000000000000000a01"
+          },
+          "rawgId": 77,
+          "igdbId": null,
+          "title": "Old Game",
+          "description": "",
+          "tags": [],
+          "styleTags": [],
+          "artwork": {
+            "selectedSource": "manual"
+          },
+          "developer": "",
+          "custom": false,
+          "priorMinutes": 0,
+          "progressStatus": "completed",
+          "provider": "manual",
+          "screenshots": [],
+          "trailers": [],
+          "communityRating": 0,
+          "criticScore": null,
+          "website": "",
+          "playtime": 0,
+          "developers": [],
+          "series": [],
+          "publishers": [],
+          "metadataState": {
+            "status": "none"
+          },
+          "createdAt": {
+            "$date": "2026-12-01T10:00:00.123Z"
+          },
+          "updatedAt": {
+            "$date": "2026-12-15T17:30:03.987Z"
+          },
+          "_changedAt": {
+            "$date": "2026-12-02T11:30:45.678Z"
+          },
+          "_appliedAt": {
+            "$date": "2026-12-15T17:30:03.987Z"
+          }
+        }
+      ],
+      "collections": [
+        {
+          "_id": {
+            "$oid": "6a0000000000000000000c01"
+          },
+          "userId": {
+            "$oid": "6a0000000000000000000a01"
+          },
+          "name": "Soulslikes",
+          "description": "Hard ones",
+          "gameIds": [
+            {
+              "$oid": "6a0000000000000000000b01"
+            },
+            {
+              "$oid": "6a0000000000000000000b02"
+            }
+          ],
+          "createdAt": {
+            "$date": "2026-12-01T10:00:00.123Z"
+          },
+          "updatedAt": {
+            "$date": "2026-12-15T17:30:03.994Z"
+          },
+          "_changedAt": {
+            "$date": "2026-12-02T11:30:45.678Z"
+          },
+          "_appliedAt": {
+            "$date": "2026-12-15T17:30:03.994Z"
+          }
+        },
+        {
+          "_id": {
+            "$oid": "6a0000000000000000000c02"
+          },
+          "userId": {
+            "$oid": "6a0000000000000000000a01"
+          },
+          "name": "Empty",
+          "description": "",
+          "gameIds": [],
+          "createdAt": {
+            "$date": "2026-12-01T10:00:00.123Z"
+          },
+          "updatedAt": {
+            "$date": "2026-12-15T17:30:03.997Z"
+          },
+          "_changedAt": {
+            "$date": "2026-12-02T11:30:45.678Z"
+          },
+          "_appliedAt": {
+            "$date": "2026-12-15T17:30:03.997Z"
+          }
+        }
+      ],
+      "reviews": [
+        {
+          "_id": {
+            "$oid": "6a0000000000000000000d01"
+          },
+          "userId": {
+            "$oid": "6a0000000000000000000a01"
+          },
+          "gameId": {
+            "$oid": "6a0000000000000000000b01"
+          },
+          "rating": 8.5,
+          "reviewText": "Great.",
+          "createdAt": {
+            "$date": "2026-12-01T10:00:00.123Z"
+          },
+          "updatedAt": {
+            "$date": "2026-12-15T17:30:04.002Z"
+          },
+          "_changedAt": {
+            "$date": "2026-12-02T11:30:45.678Z"
+          },
+          "_appliedAt": {
+            "$date": "2026-12-15T17:30:04.002Z"
+          }
+        },
+        {
+          "_id": {
+            "$oid": "6a0000000000000000000d02"
+          },
+          "userId": {
+            "$oid": "6a0000000000000000000a01"
+          },
+          "gameId": {
+            "$oid": "6a0000000000000000000b02"
+          },
+          "rating": 7,
+          "reviewText": "",
+          "createdAt": {
+            "$date": "2026-12-01T10:00:00.123Z"
+          },
+          "updatedAt": {
+            "$date": "2026-12-15T17:30:04.008Z"
+          },
+          "_changedAt": {
+            "$date": "2026-12-02T11:30:45.678Z"
+          },
+          "_appliedAt": {
+            "$date": "2026-12-15T17:30:04.008Z"
+          }
+        }
+      ],
+      "notes": [
+        {
+          "_id": {
+            "$oid": "6a0000000000000000000e01"
+          },
+          "userId": {
+            "$oid": "6a0000000000000000000a01"
+          },
+          "gameId": {
+            "$oid": "6a0000000000000000000b01"
+          },
+          "content": "Skip the side quests.",
+          "createdAt": {
+            "$date": "2026-12-01T10:00:00.123Z"
+          },
+          "updatedAt": {
+            "$date": "2026-12-15T17:30:04.012Z"
+          },
+          "_changedAt": {
+            "$date": "2026-12-02T11:30:45.678Z"
+          },
+          "_appliedAt": {
+            "$date": "2026-12-15T17:30:04.012Z"
+          }
+        }
+      ],
+      "playSessions": [
+        {
+          "_id": {
+            "$oid": "6a0000000000000000000f01"
+          },
+          "userId": {
+            "$oid": "6a0000000000000000000a01"
+          },
+          "gameId": {
+            "$oid": "6a0000000000000000000b01"
+          },
+          "startedAt": {
+            "$date": "2026-11-29T18:00:00Z"
+          },
+          "endedAt": {
+            "$date": "2026-11-29T19:30:00Z"
+          },
+          "durationMinutes": 90,
+          "manual": true,
+          "precision": "month",
+          "createdAt": {
+            "$date": "2026-12-01T10:00:00.123Z"
+          },
+          "updatedAt": {
+            "$date": "2026-12-15T17:30:04.016Z"
+          },
+          "_changedAt": {
+            "$date": "2026-12-02T11:30:45.678Z"
+          },
+          "_appliedAt": {
+            "$date": "2026-12-15T17:30:04.016Z"
+          }
+        },
+        {
+          "_id": {
+            "$oid": "6a0000000000000000000f02"
+          },
+          "userId": {
+            "$oid": "6a0000000000000000000a01"
+          },
+          "gameId": {
+            "$oid": "6a0000000000000000000b02"
+          },
+          "startedAt": {
+            "$date": "2026-11-30T18:00:00Z"
+          },
+          "endedAt": null,
+          "durationMinutes": 0,
+          "manual": false,
+          "precision": "day",
+          "createdAt": {
+            "$date": "2026-12-01T10:00:00.123Z"
+          },
+          "updatedAt": {
+            "$date": "2026-12-15T17:30:04.019Z"
+          },
+          "_changedAt": {
+            "$date": "2026-12-02T11:30:45.678Z"
+          },
+          "_appliedAt": {
+            "$date": "2026-12-15T17:30:04.019Z"
+          }
+        }
+      ],
+      "activities": [
+        {
+          "_id": {
+            "$oid": "6a000000000000000000a001"
+          },
+          "userId": {
+            "$oid": "6a0000000000000000000a01"
+          },
+          "type": "GAME_ADDED_TO_COLLECTION",
+          "message": "Added a game to Soulslikes",
+          "gameId": {
+            "$oid": "6a0000000000000000000b01"
+          },
+          "collectionId": {
+            "$oid": "6a0000000000000000000c01"
+          },
+          "createdAt": {
+            "$date": "2026-12-01T10:00:00.123Z"
+          },
+          "updatedAt": {
+            "$date": "2026-12-15T17:30:04.023Z"
+          },
+          "_changedAt": {
+            "$date": "2026-12-02T11:30:45.678Z"
+          },
+          "_appliedAt": {
+            "$date": "2026-12-15T17:30:04.023Z"
+          }
+        },
+        {
+          "_id": {
+            "$oid": "6a000000000000000000a002"
+          },
+          "userId": {
+            "$oid": "6a0000000000000000000a01"
+          },
+          "type": "GAME_ADDED",
+          "message": "Added a game",
+          "createdAt": {
+            "$date": "2026-12-01T10:00:00.123Z"
+          },
+          "updatedAt": {
+            "$date": "2026-12-15T17:30:04.025Z"
+          },
+          "_changedAt": {
+            "$date": "2026-12-02T11:30:45.678Z"
+          },
+          "_appliedAt": {
+            "$date": "2026-12-15T17:30:04.025Z"
+          }
+        }
+      ],
+      "feedback": [
+        {
+          "_id": {
+            "$oid": "6a000000000000000000a101"
+          },
+          "userId": {
+            "$oid": "6a0000000000000000000a01"
+          },
+          "igdbId": 555,
+          "title": "Not for me",
+          "createdAt": {
+            "$date": "2026-12-01T10:00:00.123Z"
+          },
+          "updatedAt": {
+            "$date": "2026-12-15T17:30:04.028Z"
+          },
+          "_changedAt": {
+            "$date": "2026-12-02T11:30:45.678Z"
+          },
+          "_appliedAt": {
+            "$date": "2026-12-15T17:30:04.028Z"
+          }
+        },
+        {
+          "_id": {
+            "$oid": "6a000000000000000000a102"
+          },
+          "userId": {
+            "$oid": "6a0000000000000000000a01"
+          },
+          "rawgId": 666,
+          "title": "",
+          "createdAt": {
+            "$date": "2026-12-01T10:00:00.123Z"
+          },
+          "updatedAt": {
+            "$date": "2026-12-15T17:30:04.030Z"
+          },
+          "_changedAt": {
+            "$date": "2026-12-02T11:30:45.678Z"
+          },
+          "_appliedAt": {
+            "$date": "2026-12-15T17:30:04.030Z"
+          }
+        }
+      ]
+    },
+    "deletes": [],
+    "user": {
+      "id": "6a0000000000000000000a01",
+      "username": "capture",
+      "displayName": "Capture",
+      "email": "capture@example.com",
+      "passwordHash": "x",
+      "phoneLinkedAt": null
+    }
+  },
+  "rejected": {
+    "accepted": {},
+    "rejected": {
+      "games": [
+        {
+          "_id": {
+            "$oid": "6a0000000000000000000b01"
+          },
+          "userId": {
+            "$oid": "6a0000000000000000000a01"
+          },
+          "rawgId": 3328,
+          "igdbId": 1942,
+          "title": "The Witcher 3: Wild Hunt",
+          "description": "An open world RPG.",
+          "tags": [
+            "RPG",
+            "Open World"
+          ],
+          "styleTags": [
+            "story-rich"
+          ],
+          "artwork": {
+            "selectedSource": "igdb",
+            "sources": {
+              "igdb": "https://images.example.com/igdb/w3.jpg",
+              "manual": "https://images.example.com/manual/w3.jpg"
+            }
+          },
+          "developer": "CD Projekt Red",
+          "custom": true,
+          "priorMinutes": 90,
+          "lastPlayedAt": {
+            "$date": "2026-11-30T20:15:00Z"
+          },
+          "progressStatus": "playing",
+          "providers": {
+            "steam": {
+              "providerGameId": "292030",
+              "providerTitle": "The Witcher 3",
+              "owned": true,
+              "installed": true,
+              "launcher": "steam",
+              "installPath": "D:\\Steam\\w3",
+              "syncedAt": {
+                "$date": "2026-12-01T09:00:00Z"
+              }
+            },
+            "epic": {
+              "providerGameId": "abc",
+              "owned": true,
+              "installed": false,
+              "namespace": "ns",
+              "appName": "Sugar",
+              "productSlug": "w3",
+              "syncedAt": {
+                "$date": "2026-12-01T09:00:01Z"
+              }
+            }
+          },
+          "provider": "steam",
+          "providerGameId": "292030",
+          "providerTitle": "The Witcher 3",
+          "normalizedTitle": "witcher 3 wild hunt",
+          "metadataSyncedAt": {
+            "$date": "2026-12-01T09:30:00Z"
+          },
+          "screenshots": [
+            "https://images.example.com/s1.jpg"
+          ],
+          "trailers": [
+            "https://videos.example.com/t1.mp4"
+          ],
+          "communityRating": 87.5,
+          "criticScore": 92,
+          "website": "https://thewitcher.com",
+          "playtime": 12.5,
+          "developers": [
+            "CD Projekt Red"
+          ],
+          "series": [
+            "The Witcher"
+          ],
+          "publishers": [
+            "CD Projekt"
+          ],
+          "metadataState": {
+            "status": "complete",
+            "lastAttempt": {
+              "$date": "2026-12-01T09:29:00Z"
+            },
+            "lastSuccess": {
+              "$date": "2026-12-01T09:30:00Z"
+            },
+            "lastError": "none"
+          },
+          "createdAt": {
+            "$date": "2026-12-01T10:00:00.123Z"
+          },
+          "updatedAt": {
+            "$date": "2026-12-15T17:30:03.979Z"
+          },
+          "_changedAt": {
+            "$date": "2026-12-02T11:30:45.678Z"
+          },
+          "_appliedAt": {
+            "$date": "2026-12-15T17:30:03.979Z"
+          }
+        }
+      ],
+      "collections": [
+        {
+          "_id": {
+            "$oid": "6a0000000000000000000c01"
+          },
+          "userId": {
+            "$oid": "6a0000000000000000000a01"
+          },
+          "name": "Soulslikes",
+          "description": "Hard ones",
+          "gameIds": [
+            {
+              "$oid": "6a0000000000000000000b01"
+            },
+            {
+              "$oid": "6a0000000000000000000b02"
+            }
+          ],
+          "createdAt": {
+            "$date": "2026-12-01T10:00:00.123Z"
+          },
+          "updatedAt": {
+            "$date": "2026-12-15T17:30:03.994Z"
+          },
+          "_changedAt": {
+            "$date": "2026-12-02T11:30:45.678Z"
+          },
+          "_appliedAt": {
+            "$date": "2026-12-15T17:30:03.994Z"
+          }
+        }
+      ]
+    },
+    "remapped": [],
+    "deletesAccepted": []
+  },
+  "deletes": {
+    "pushResult": {
+      "accepted": {},
+      "rejected": {},
+      "remapped": [],
+      "deletesAccepted": [
+        "6a0000000000000000000e01"
+      ]
+    },
+    "pulled": [
+      {
+        "coll": "notes",
+        "id": "6a0000000000000000000e01",
+        "deletedAt": "2026-12-15T17:30:04.061Z"
+      }
+    ]
+  },
+  "userId": "6a0000000000000000000a01",
+  "merged": {
+    "accepted": {
+      "games": [
+        {
+          "id": "6a0000000000000000000b99",
+          "updatedAt": "2026-12-15T17:30:09.082Z"
+        }
+      ]
+    },
+    "rejected": {},
+    "remapped": [
+      {
+        "coll": "games",
+        "from": "6a0000000000000000000b99",
+        "to": "6a0000000000000000000b01"
+      }
+    ],
+    "deletesAccepted": []
+  },
+  "mergedGame": {
+    "_id": {
+      "$oid": "6a0000000000000000000b01"
+    },
+    "userId": {
+      "$oid": "6a0000000000000000000a01"
+    },
+    "rawgId": 3328,
+    "igdbId": 1942,
+    "title": "The Witcher 3: Wild Hunt",
+    "description": "An open world RPG.",
+    "tags": [
+      "RPG",
+      "Open World"
+    ],
+    "styleTags": [
+      "story-rich"
+    ],
+    "artwork": {
+      "selectedSource": "igdb",
+      "sources": {
+        "igdb": "https://images.example.com/igdb/w3.jpg",
+        "manual": "https://images.example.com/manual/w3.jpg"
+      }
+    },
+    "developer": "CD Projekt Red",
+    "custom": true,
+    "priorMinutes": 90,
+    "lastPlayedAt": {
+      "$date": "2026-11-30T20:15:00Z"
+    },
+    "progressStatus": "playing",
+    "providers": {
+      "steam": {
+        "providerGameId": "292030",
+        "providerTitle": "The Witcher 3",
+        "owned": true,
+        "installed": true,
+        "launcher": "steam",
+        "installPath": "D:\\Steam\\w3",
+        "syncedAt": {
+          "$date": "2026-12-01T09:00:00Z"
+        }
+      },
+      "epic": {
+        "providerGameId": "abc",
+        "owned": true,
+        "installed": false,
+        "namespace": "ns",
+        "appName": "Sugar",
+        "productSlug": "w3",
+        "syncedAt": {
+          "$date": "2026-12-01T09:00:01Z"
+        }
+      }
+    },
+    "provider": "steam",
+    "providerGameId": "292030",
+    "providerTitle": "The Witcher 3",
+    "normalizedTitle": "witcher 3 wild hunt",
+    "metadataSyncedAt": {
+      "$date": "2026-12-01T09:30:00Z"
+    },
+    "screenshots": [
+      "https://images.example.com/s1.jpg"
+    ],
+    "trailers": [
+      "https://videos.example.com/t1.mp4"
+    ],
+    "communityRating": 87.5,
+    "criticScore": 92,
+    "website": "https://thewitcher.com",
+    "playtime": 12.5,
+    "developers": [
+      "CD Projekt Red"
+    ],
+    "series": [
+      "The Witcher"
+    ],
+    "publishers": [
+      "CD Projekt"
+    ],
+    "metadataState": {
+      "status": "complete",
+      "lastAttempt": {
+        "$date": "2026-12-01T09:29:00Z"
+      },
+      "lastSuccess": {
+        "$date": "2026-12-01T09:30:00Z"
+      },
+      "lastError": "none"
+    },
+    "createdAt": {
+      "$date": "2026-12-01T10:00:00.123Z"
+    },
+    "updatedAt": {
+      "$date": "2026-12-15T17:30:04.091Z"
+    },
+    "_changedAt": {
+      "$date": "2026-12-15T17:30:09.082Z"
+    },
+    "_appliedAt": {
+      "$date": "2026-12-15T17:30:04.091Z"
+    }
+  }
+}

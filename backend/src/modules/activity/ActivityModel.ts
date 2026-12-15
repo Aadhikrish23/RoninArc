@@ -1,7 +1,6 @@
 // Activities now live in PostgreSQL (activityStore.ts). This model remains only for cloud sync (modules/sync), which
 // still reads and writes Mongo until it moves to Postgres.
 import mongoose, { Document, Types } from "mongoose";
-import { tombstonePlugin } from "../sync/tombstonePlugin";
 
 export interface IActivity extends Document {
   userId: Types.ObjectId;
@@ -74,7 +73,5 @@ const activitySchema = new mongoose.Schema<IActivity>(
   },
 );
 
-// Deletions are recorded so sync can pass them on (modules/sync).
-activitySchema.plugin(tombstonePlugin, { coll: "activities" });
 
 export default mongoose.model<IActivity>("Activity", activitySchema);

@@ -1,7 +1,6 @@
-// The library moved to Postgres (the games table; see gameStore.ts and db/schema.prisma). This Mongo model is only
-// still imported by modules/sync, which reads and writes games in Mongo until Task 10 ports it. Nothing else may use it.
+// The library moved to Postgres (the games table; see gameStore.ts and db/schema.prisma). Nothing imports this Mongo model any more;
+// it stays only until the Mongo code is removed (Task 11).
 import mongoose from "mongoose";
-import { tombstonePlugin } from "../sync/tombstonePlugin";
 
 export interface IProviderOwnership {
   providerGameId: string;
@@ -235,8 +234,6 @@ gameLibraryschema.virtual("imageURL").get(function (this: IGameLibrary) {
   return this.artwork?.sources?.[this.artwork?.selectedSource] || "";
 });
 
-// Deletions are recorded so sync can pass them on (modules/sync).
-gameLibraryschema.plugin(tombstonePlugin, { coll: "games" });
 
 const gameLibrarymodel = mongoose.model<IGameLibrary>(
   "GameLibrary",

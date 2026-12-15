@@ -1,6 +1,6 @@
-import mongoose from "mongoose";
 import type { Request, Response, NextFunction } from "express";
-import { DailyUsage } from "./syncModels";
+import { isId } from "../../db/ids";
+import { countUse } from "./syncStore";
 
 /**
  * In the cloud everyone shares one server and one keygate token, so each person gets their own
@@ -9,16 +9,12 @@ import { DailyUsage } from "./syncModels";
  */
 export async function cloudAiQuota(req: Request, res: Response, next: NextFunction) {
   const userId = (req as any).user?.id;
-  if (req.method !== "POST" || !userId || !mongoose.isValidObjectId(userId)) return next();
+  if (req.method !== "POST" || !userId || !isId(userId)) return next();
   const limit = Number(process.env.AI_DAILY_LIMIT_PER_USER || 150);
   const day = new Date().toISOString().slice(0, 10);
   try {
-    const row: any = await DailyUsage.findOneAndUpdate(
-      { userId, kind: "ai", day },
-      { $inc: { count: 1 } },
-      { upsert: true, new: true, setDefaultsOnInsert: true },
-    ).lean();
-    if (row.count > limit) {
+    const count = await countUse(userId, "ai", day);
+    if (count > limit) {
       return res.status(200).json({
         success: false,
         status: "LIMITED",

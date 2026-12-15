@@ -17,24 +17,16 @@ const PC_DB = "RoninArc_e2e";
 export async function makeLegacyPcAccount(email: string): Promise<string> {
   const [user] = await pcSql(`select id, username from roninarc.users where lower(email) = $1`, [email.toLowerCase()]);
   if (!user) throw new Error(`no PC account with ${email}`);
-  const client = new MongoClient(MONGO_URL);
-  try {
-    await client.connect();
-    // Sign-up starts a first sync in the background; let it finish, or it would bring the email back.
-    const links = client.db(PC_DB).collection("synclinks");
-    const userId = new ObjectId(user.id as string);
-    for (let i = 0; i < 50; i++) {
-      const l = await links.findOne({ userId });
-      if (!l || l.lastSyncAt) break;
-      await new Promise((r) => setTimeout(r, 200));
-    }
-    await pcSql(`update roninarc.users set email = null, display_name = null where id = $1`, [user.id]);
-    // Accounts that old never had a cloud account: drop the link made at sign-up, or a sync would bring the email back.
-    await links.deleteMany({ userId });
-    return user.username as string;
-  } finally {
-    await client.close();
+  // Sign-up starts a first sync in the background; let it finish, or it would bring the email back.
+  for (let i = 0; i < 50; i++) {
+    const [link] = await pcSql(`select last_sync_at from roninarc.sync_links where user_id = $1`, [user.id]);
+    if (!link || link.last_sync_at) break;
+    await new Promise((r) => setTimeout(r, 200));
   }
+  await pcSql(`update roninarc.users set email = null, display_name = null where id = $1`, [user.id]);
+  // Accounts that old never had a cloud account: drop the link made at sign-up, or a sync would bring the email back.
+  await pcSql(`delete from roninarc.sync_links where user_id = $1`, [user.id]);
+  return user.username as string;
 }
 
 /** Makes a game look untouched for this many days: added, and marked Playing, that long ago. */

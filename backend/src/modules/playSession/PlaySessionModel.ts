@@ -1,6 +1,5 @@
 // Play sessions now live in PostgreSQL (playSessionStore.ts). This model remains only for cloud sync (modules/sync), which
 // still reads and writes Mongo until it moves to Postgres.
-import { tombstonePlugin } from "../sync/tombstonePlugin";
     import mongoose, { Document, Types } from "mongoose";
 
     export interface IPlaySession extends Document {
@@ -82,7 +81,5 @@ import { tombstonePlugin } from "../sync/tombstonePlugin";
     startedAt: -1,
     });
 
-    // Deletions are recorded so sync can pass them on (modules/sync).
-    playSessionSchema.plugin(tombstonePlugin, { coll: "playSessions" });
 
     export default mongoose.model<IPlaySession>("PlaySession", playSessionSchema);

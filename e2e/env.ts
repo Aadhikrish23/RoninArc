@@ -33,3 +33,9 @@ export const LOG_DIR = path.join(os.tmpdir(), "roninarc-e2e-logs");
 export const PG_PORT = Number(process.env.E2E_PG_PORT || 54329);
 export const CLOUD_DATABASE_URL = `postgres://postgres:postgres@127.0.0.1:${PG_PORT}/roninarc_cloud_e2e`;
 export const PC_PGLITE_DIR = path.join(__dirname, ".tmp", "pc-pg");
+
+// Which engine the PC backend runs on in the suite. Default: PGlite in a folder (fast). E2E_PC_ENGINE=postgres runs it on a
+// real PostgreSQL server like the packaged app does: a second database on the suite's Postgres server (fresh every run).
+export const PC_ENGINE: "pglite" | "postgres" = process.env.E2E_PC_ENGINE === "postgres" ? "postgres" : "pglite";
+export const PC_DATABASE_NAME = "roninarc_pc_e2e";
+export const PC_DATABASE_URL = `postgres://postgres:postgres@127.0.0.1:${PG_PORT}/${PC_DATABASE_NAME}`;

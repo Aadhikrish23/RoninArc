@@ -1,5 +1,4 @@
 import mongoose from "mongoose";
-import { tombstonePlugin } from "../sync/tombstonePlugin";
 
 // A game the user said "Not interested" to, so discovery stops suggesting it.
 // The app itself reads and writes this in Postgres (feedbackStore.ts); this Mongoose model is only what the
@@ -20,8 +19,6 @@ const recommendationFeedbackSchema = new mongoose.Schema(
 recommendationFeedbackSchema.index({ userId: 1, rawgId: 1 }, { unique: true, name: "feedback_user_rawg", partialFilterExpression: { rawgId: { $type: "number" } } });
 recommendationFeedbackSchema.index({ userId: 1, igdbId: 1 }, { unique: true, name: "feedback_user_igdb", partialFilterExpression: { igdbId: { $type: "number" } } });
 
-// Deletions are recorded so sync can pass them on (modules/sync).
-recommendationFeedbackSchema.plugin(tombstonePlugin, { coll: "feedback" });
 
 const RecommendationFeedback = mongoose.model("RecommendationFeedback", recommendationFeedbackSchema);
 

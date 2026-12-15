@@ -1,6 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
 import { CLOUD_AI_LIMIT, CLOUD_PORT, CLOUD_URL, RESEND_PORT, RESEND_URL } from "./env";
-import { CLOUD_DATABASE_URL, PC_PGLITE_DIR, PG_PORT } from "./env";
+import { CLOUD_DATABASE_URL, PC_DATABASE_URL, PC_ENGINE, PC_PGLITE_DIR, PG_PORT } from "./env";
 import { API_PORT, API_URL, BACKEND_SENTRY_DSN, BROWSER_SENTRY_DSN, LOG_DIR, MONGO_PORT, MONGO_URL, IGDB_PORT, SENTRY_PORT, WEB_PORT, WEB_URL } from "./env";
 
 export default defineConfig({
@@ -85,8 +85,9 @@ export default defineConfig({
         // Every test call comes from one address; the PC backend limits sign-in and sign-up too.
         RATE_LIMIT_MULTIPLIER: "1000",
         MONGO_URI: `${MONGO_URL}/RoninArc_e2e`,
-        // The PC app's PostgreSQL (PGlite in a folder), and the test-only SQL route the helpers in helpers/sql.ts use.
-        PGLITE_DIR: PC_PGLITE_DIR,
+        // The PC app's PostgreSQL (PGlite in a folder, or with E2E_PC_ENGINE=postgres a database on the suite's server, as the
+        // packaged app does), and the test-only SQL route the helpers in helpers/sql.ts use.
+        ...(PC_ENGINE === "postgres" ? { DATABASE_URL: PC_DATABASE_URL } : { PGLITE_DIR: PC_PGLITE_DIR }),
         E2E_SQL_HOOK: "1",
         ALLOWED_ORIGIN: WEB_URL,
         JWT_SECRET: "roninarc-e2e-secret",

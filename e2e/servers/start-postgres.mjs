@@ -9,6 +9,8 @@ import { fileURLToPath } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.E2E_PG_PORT || 54329);
 const database = "roninarc_cloud_e2e";
+// The PC backend's database when the suite runs it on Postgres too (E2E_PC_ENGINE=postgres); unused otherwise.
+const pcDatabase = "roninarc_pc_e2e";
 const dataDir = path.resolve(here, "../.tmp/pg");
 
 rmSync(dataDir, { recursive: true, force: true });
@@ -29,6 +31,7 @@ try {
   await server.initialise();
   await server.start();
   await server.createDatabase(database);
+  await server.createDatabase(pcDatabase);
   stopServer = () => server.stop();
 } catch (error) {
   console.error(`[e2e] embedded-postgres did not start (${error?.message ?? error}); trying Docker's postgres:17`);

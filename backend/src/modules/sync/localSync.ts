@@ -1,17 +1,16 @@
 import axios, { type AxiosInstance } from "axios";
-import mongoose from "mongoose";
 import AppError from "../../shared/errors/AppError";
 import { cloudApiUrl, isCloud } from "../../shared/runtimeMode";
 import { moduleLogger } from "../../shared/logging/logger";
 import { db } from "../../db/client";
 import { isId } from "../../db/ids";
-import { createPersonalWorkspace } from "../../db/workspace";
+import { createPersonalWorkspace, workspaceIdFor } from "../../db/workspace";
 import { displayNameOf, findUserByEmail, findUserById, findUserByUsername, moveAccountId, type UserRow } from "../auth/userStore";
-import { SyncIntent, SyncLink, Tombstone } from "./syncModels";
-import { CLOUD_META, SYNCED, changedAt, forWire, syncedByName, type SyncedCollection } from "./syncCollections";
+import { SYNCED, changedAt, rowsOf, syncedByName, type SyncedCollection } from "./syncCollections";
 import { naturalFilters } from "./syncKeys";
+import { fromWire, rowColumns, toWire } from "./syncWire";
+import * as store from "./syncStore";
 
-const { EJSON } = mongoose.mongo.BSON;
 const log = moduleLogger("sync");
 
 const PUSH_BATCH = 1000;
@@ -41,7 +40,7 @@ function cloudError(error: any, fallback: string): AppError {
 }
 
 /** A cloud call with this PC's session, refreshing it once when it has expired. */
-async function withCloud<T>(link: any, call: (api: AxiosInstance) => Promise<T>): Promise<T> {
+async function withCloud<T>(link: { id: string; accessToken: string; refreshToken: string }, call: (api: AxiosInstance) => Promise<T>): Promise<T> {
   const api = http();
   api.defaults.headers.common.Authorization = `Bearer ${link.accessToken}`;
   try {
@@ -52,10 +51,10 @@ async function withCloud<T>(link: any, call: (api: AxiosInstance) => Promise<T>)
       const { data } = await http().post("/auth/refresh", { refreshToken: link.refreshToken });
       link.accessToken = data.accessToken ?? data.Data?.accessToken;
       link.refreshToken = data.refreshToken ?? data.Data?.refreshToken;
-      await SyncLink.updateOne({ _id: link._id }, { $set: { accessToken: link.accessToken, refreshToken: link.refreshToken } });
+      await store.updateLink(link.id, { accessToken: link.accessToken, refreshToken: link.refreshToken });
     } catch (refreshError: any) {
       if (refreshError?.response?.status === 401 || refreshError?.response?.status === 404) {
-        await SyncLink.updateOne({ _id: link._id }, { $set: { needsSignIn: true, lastError: "Sign in to RoninArc Cloud again to keep syncing." } });
+        await store.updateLink(link.id, { needsSignIn: true, lastError: "Sign in to RoninArc Cloud again to keep syncing." });
         throw new AppError("Sign in to RoninArc Cloud again to keep syncing.", 401);
       }
       throw refreshError;
@@ -74,84 +73,114 @@ const tokensFrom = (data: any) => ({
 /* Applying the cloud's changes here                                    */
 /* ------------------------------------------------------------------ */
 
-const isDirty = (doc: any) => !doc?._syncedUpdatedAt || +new Date(doc._syncedUpdatedAt) !== +new Date(doc.updatedAt);
+/** Not on the cloud yet at its current version: never synced, or edited since. */
+const isDirty = (row: any) => !row?.syncedUpdatedAt || +new Date(row.syncedUpdatedAt) !== +new Date(row.updatedAt);
 
-function naturalFilter(coll: SyncedCollection, doc: any) {
-  const $or = naturalFilters(coll, doc);
-  return $or.length > 0 ? { userId: doc.userId, _id: { $ne: doc._id }, $or } : undefined;
-}
+/** What `tx` can do: a client or the transaction client of `db().$transaction(async (tx) => ...)`. */
+type Runner = Pick<ReturnType<typeof db>, "$executeRawUnsafe">;
 
-/** Points everything here that referenced `from` at `to` (an id merged away in the cloud). */
-async function rewriteLocalRefs(collName: string, from: any, to: any) {
+const snake = (field: string) => field.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
+
+/** Points everything here that referenced `from` at `to` (an id merged away in the cloud). A rewrite is not an edit: updatedAt stays. */
+async function rewriteLocalRefs(tx: Runner, collName: string, from: string, to: string) {
   for (const c of SYNCED) {
     for (const ref of c.refs ?? []) {
       if (ref.coll !== collName) continue;
+      const column = snake(ref.field);
       if (ref.array) {
-        await c.model.collection.updateMany({ [ref.field]: from }, { $set: { [`${ref.field}.$[x]`]: to } }, { arrayFilters: [{ x: from }] });
-        // The same game twice in a list after the merge: keep one.
-        const dupes = await c.model.collection.find({ [ref.field]: to }).toArray();
-        for (const d of dupes) {
-          const seen = new Set<string>();
-          const unique = (d[ref.field] as any[]).filter((id) => (seen.has(String(id)) ? false : (seen.add(String(id)), true)));
-          if (unique.length !== d[ref.field].length) await c.model.collection.updateOne({ _id: d._id }, { $set: { [ref.field]: unique } });
-        }
+        // Replaced in place; the same game twice in a list after the merge: keep the first.
+        await tx.$executeRawUnsafe(
+          `UPDATE roninarc.${c.table} SET ${column} = array(
+             SELECT x FROM (SELECT x, min(n) AS first FROM unnest(array_replace(${column}, $1::text, $2::text)) WITH ORDINALITY AS t(x, n) GROUP BY x) s ORDER BY first)
+           WHERE $1::text = ANY(${column})`,
+          from,
+          to,
+        );
       } else {
-        await c.model.collection.updateMany({ [ref.field]: from }, { $set: { [ref.field]: to } });
+        await tx.$executeRawUnsafe(`UPDATE roninarc.${c.table} SET ${column} = $2 WHERE ${column} = $1`, from, to);
       }
     }
   }
 }
 
+/** The row of this user, under another id, that is "the same thing" as `next` (by natural key), if any. */
+async function findTwin(coll: SyncedCollection, next: Record<string, any>, hasLocal: boolean): Promise<any | null> {
+  if (!coll.naturalKeys) return null;
+  // A change that renames/re-keys an existing row can only clash where the key is unique.
+  if (hasLocal && !coll.uniqueKeys) return null;
+  for (const filter of naturalFilters(coll, next)) {
+    const twin = await rowsOf(coll).findFirst({ where: { userId: next.userId, id: { not: next.id }, ...filter } });
+    // Without a unique index two rows of one key are legitimate (two games of one igdbId), unless the twin was made here
+    // and not pushed yet: that one is the same thing added on two devices.
+    if (twin && (coll.uniqueKeys || isDirty(twin))) return twin;
+  }
+  return null;
+}
+
 /** One document from the cloud. A newer edit made here wins and goes up on the next push. */
 async function applyRemote(coll: SyncedCollection, wire: any) {
-  const remote = EJSON.deserialize(wire);
+  const remote = fromWire(coll, wire);
+  if (!remote.id || !remote.userId) return;
   const effective = changedAt(remote);
-  for (const f of CLOUD_META) delete remote[f];
-  const raw = coll.model.collection;
-  const local: any = await raw.findOne({ _id: remote._id });
+  const rows = rowsOf(coll);
+  const local: any = await rows.findUnique({ where: { id: remote.id } });
   if (local && isDirty(local) && new Date(local.updatedAt) > effective) return;
   // Deleted here and the cloud hasn't heard yet (it happened after this round's push): the copy
   // coming down is the old one. The delete goes up next round.
-  if (!local && (await Tombstone.exists({ coll: coll.name, docId: remote._id, pushed: false, deletedAt: { $gte: effective } }))) return;
+  if (!local && (await db().tombstone.findFirst({ where: { coll: coll.name, docId: remote.id, pushed: false, deletedAt: { gte: effective } }, select: { id: true } }))) return;
 
-  const next: any = { ...remote, updatedAt: effective, _syncedUpdatedAt: effective };
+  const next: any = { ...remote, createdAt: remote.createdAt ?? effective, updatedAt: effective, syncedUpdatedAt: effective, changedAt: null, appliedAt: null };
   // Fields that belong to this PC (the game's location) are never taken from the cloud.
-  for (const f of coll.localOnly ?? []) {
-    delete next[f];
-    if (local && local[f] !== undefined) next[f] = local[f];
-  }
+  for (const f of coll.localOnly ?? []) if (local && local[f] !== undefined) next[f] = local[f];
+  const workspaceId = await workspaceIdFor(remote.userId);
+  const save = (client: any, row: any) => {
+    const data = rowColumns(coll, row, { userId: row.userId, workspaceId });
+    if (!data) {
+      log.warn({ coll: coll.name }, "sync: skipped a document from the cloud that lacks a required field");
+      return undefined;
+    }
+    return client[coll.model].upsert({ where: { id: row.id }, create: { id: row.id, ...data }, update: data });
+  };
 
-  try {
-    await raw.replaceOne({ _id: next._id }, next, { upsert: true });
-  } catch (error: any) {
-    if (error?.code !== 11000) throw error;
-    // The same thing exists here under another id (made here offline, not pushed yet).
-    const filter = naturalFilter(coll, next);
-    const twin: any = filter ? await raw.findOne(filter) : null;
-    if (!twin) throw error;
-    if (isDirty(twin) && new Date(twin.updatedAt) > effective) return; // the push will merge it
-    const merged = coll.merge ? coll.merge(next, twin) : next;
-    for (const f of coll.localOnly ?? []) if (merged[f] === undefined && twin[f] !== undefined) merged[f] = twin[f];
-    await raw.deleteOne({ _id: twin._id });
-    await rewriteLocalRefs(coll.name, twin._id, next._id);
-    await raw.replaceOne({ _id: next._id }, merged, { upsert: true });
+  // The same thing exists here under another id (made here offline, not pushed yet).
+  const twin = await findTwin(coll, next, !!local);
+  if (!twin) {
+    await save(db(), next);
+    return;
   }
+  if (isDirty(twin) && new Date(twin.updatedAt) > effective) return; // the push will merge it
+  const merged: any = coll.merge ? coll.merge(next, twin) : { ...next };
+  for (const f of coll.localOnly ?? []) if (merged[f] === undefined && twin[f] !== undefined) merged[f] = twin[f];
+  // One transaction (nothing in it waits on the network): the twin is never gone without the merged copy being there.
+  await db().$transaction(async (tx) => {
+    // Plain SQL: no tombstone, so this delete isn't pushed back.
+    await tx.$executeRawUnsafe(`DELETE FROM roninarc.${coll.table} WHERE id = $1`, twin.id);
+    await rewriteLocalRefs(tx, coll.name, twin.id, next.id);
+    await save(tx, merged);
+  });
 }
 
 async function applyRemoteDelete(del: { coll: string; id: string; deletedAt: string }) {
   const coll = syncedByName.get(del.coll);
-  if (!coll || !mongoose.isValidObjectId(del.id)) return;
-  const _id = new mongoose.Types.ObjectId(del.id);
-  const local: any = await coll.model.collection.findOne({ _id });
+  if (!coll || !isId(del.id)) return;
+  const local: any = await rowsOf(coll).findUnique({ where: { id: del.id } });
   if (!local) return;
   if (isDirty(local) && new Date(local.updatedAt) > new Date(del.deletedAt)) return; // edited here after: keep it
-  // The raw collection: no tombstone, so this delete isn't pushed back.
-  await coll.model.collection.deleteOne({ _id });
+  // Plain SQL: no tombstone, so this delete isn't pushed back.
+  await db().$executeRawUnsafe(`DELETE FROM roninarc.${coll.table} WHERE id = $1`, del.id);
 }
 
-/** The cloud account's name, email and password hash, so this PC signs in offline with the cloud password. */
-async function applyProfile(user: any) {
+/**
+ * The cloud account's name, email and password hash, so this PC signs in offline with the cloud password.
+ * `askedAt` is when the pull that brought it was asked for: an account edit made here since then (the person changed their
+ * name while the answer was on its way) is newer than this copy, and the next round brings the cloud's own.
+ */
+async function applyProfile(user: any, askedAt?: Date) {
   if (!user?.id || !isId(user.id)) return;
+  if (askedAt) {
+    const mine = await db().user.findUnique({ where: { id: user.id }, select: { updatedAt: true } });
+    if (mine && mine.updatedAt > askedAt) return;
+  }
   const set: { passwordHash: string; email: string | null; displayName?: string; username?: string } = { passwordHash: user.passwordHash, email: user.email ?? null };
   if (user.displayName) set.displayName = user.displayName;
   if (user.username) {
@@ -160,83 +189,113 @@ async function applyProfile(user: any) {
   }
   await db().user.updateMany({ where: { id: user.id }, data: set });
   if (user.phoneLinkedAt) {
-    await SyncLink.updateOne({ userId: new mongoose.Types.ObjectId(user.id), phoneLinkedAt: null }, { $set: { phoneLinkedAt: new Date(user.phoneLinkedAt) } });
+    await db().syncLink.updateMany({ where: { userId: user.id, phoneLinkedAt: null }, data: { phoneLinkedAt: new Date(user.phoneLinkedAt) } });
   }
 }
 
-export async function applyPull(data: any) {
+export async function applyPull(data: any, askedAt?: Date) {
   for (const coll of SYNCED) for (const doc of data.changes?.[coll.name] ?? []) await applyRemote(coll, doc);
   for (const del of data.deletes ?? []) await applyRemoteDelete(del);
-  if (data.user) await applyProfile(data.user);
+  if (data.user) await applyProfile(data.user, askedAt);
 }
 
 /* ------------------------------------------------------------------ */
 /* One sync round: push what changed here, then pull what changed there */
 /* ------------------------------------------------------------------ */
 
-async function pendingCounts(userId: mongoose.Types.ObjectId) {
+/** Ids of this user's rows whose current version the cloud hasn't seen (never synced, or edited since), oldest first. */
+async function pendingIds(coll: SyncedCollection, userId: string, take?: number): Promise<string[]> {
+  const rows: { id: string }[] = await db().$queryRawUnsafe(
+    `SELECT id FROM roninarc.${coll.table} WHERE user_id = $1 AND synced_updated_at IS DISTINCT FROM updated_at ORDER BY updated_at, id${take ? " LIMIT " + Math.floor(take) : ""}`,
+    userId,
+  );
+  return rows.map((r) => r.id);
+}
+
+async function pendingCounts(userId: string) {
   let changes = 0;
   for (const coll of SYNCED) {
-    changes += await coll.model.collection.countDocuments({ userId, $expr: { $ne: ["$updatedAt", { $ifNull: ["$_syncedUpdatedAt", null] }] } });
+    const [row]: { n: number }[] = await db().$queryRawUnsafe(
+      `SELECT count(*)::int AS n FROM roninarc.${coll.table} WHERE user_id = $1 AND synced_updated_at IS DISTINCT FROM updated_at`,
+      userId,
+    );
+    changes += Number(row.n);
   }
-  const deletes = await Tombstone.countDocuments({ userId, pushed: false });
+  const deletes = await db().tombstone.count({ where: { userId, pushed: false } });
   return { changes, deletes };
 }
 
-async function pushOnce(link: any, userId: mongoose.Types.ObjectId): Promise<boolean> {
+/** Rows of this user by id, in the order of `ids`. */
+async function rowsById(coll: SyncedCollection, ids: string[]): Promise<any[]> {
+  if (ids.length === 0) return [];
+  const rows: any[] = await rowsOf(coll).findMany({ where: { id: { in: ids } } });
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  return ids.map((id) => byId.get(id)).filter(Boolean);
+}
+
+/** An id merged away in the cloud: this PC's copy goes, and the fields only this PC has (the game's location) move to the survivor. */
+export async function applyRemap(r: { coll: string; from: string; to: string }) {
+  const coll = syncedByName.get(r.coll);
+  if (!coll || !isId(r.from) || !isId(r.to)) return;
+  // Nothing in here waits on the network.
+  await db().$transaction(async (tx) => {
+    await rewriteLocalRefs(tx, r.coll, r.from, r.to);
+    // The cloud's copy arrives on the pull; this one merged into it. Per-PC fields exist only here, so they move to the
+    // survivor instead of being lost with this copy.
+    const delegate = (tx as any)[coll.model];
+    const mine: any = await delegate.findUnique({ where: { id: r.from } });
+    await tx.$executeRawUnsafe(`DELETE FROM roninarc.${coll.table} WHERE id = $1`, r.from); // plain SQL: no tombstone
+    if (!mine || !coll.localOnly?.length) return;
+    const kept: Record<string, any> = {};
+    for (const f of coll.localOnly) if (mine[f] !== undefined && mine[f] !== null && mine[f] !== "") kept[f] = mine[f];
+    if (!Object.keys(kept).length) return;
+    const survivor: any = await delegate.findUnique({ where: { id: r.to } });
+    if (survivor) {
+      const missing = Object.fromEntries(Object.entries(kept).filter(([f]) => survivor[f] === undefined || survivor[f] === null || survivor[f] === ""));
+      if (Object.keys(missing).length) await delegate.update({ where: { id: r.to }, data: missing });
+    } else {
+      // Stand-in under the cloud's id, marked synced: the pull replaces it and keeps these fields.
+      const data = rowColumns(coll, { ...mine, syncedUpdatedAt: mine.updatedAt }, { userId: mine.userId, workspaceId: mine.workspaceId });
+      if (data) await delegate.create({ data: { id: r.to, ...data } });
+    }
+  });
+}
+
+/** Marks rows synced at the version that was sent; one edited again meanwhile has a newer updatedAt and goes up next round. */
+async function markSynced(coll: SyncedCollection, sent: { id: string; updatedAt: Date }[]) {
+  if (sent.length === 0) return;
+  await db().$executeRawUnsafe(
+    `UPDATE roninarc.${coll.table} AS t SET synced_updated_at = v.at FROM unnest($1::text[], $2::timestamptz[]) AS v(id, at) WHERE t.id = v.id AND t.updated_at = v.at`,
+    sent.map((s) => s.id),
+    sent.map((s) => s.updatedAt.toISOString()),
+  );
+}
+
+async function pushOnce(link: store.LinkRow, userId: string): Promise<boolean> {
   const changes: Record<string, any[]> = {};
-  const sent: Record<string, { _id: any; updatedAt: Date }[]> = {};
+  const sent: Record<string, { id: string; updatedAt: Date }[]> = {};
   let count = 0;
   for (const coll of SYNCED) {
     if (count >= PUSH_BATCH) break;
-    const docs = await coll.model.collection
-      .find({ userId, $expr: { $ne: ["$updatedAt", { $ifNull: ["$_syncedUpdatedAt", null] }] } })
-      .limit(PUSH_BATCH - count)
-      .toArray();
-    if (!docs.length) continue;
-    changes[coll.name] = docs.map((d) => EJSON.serialize(forWire(coll, d)));
-    sent[coll.name] = docs.map((d) => ({ _id: d._id, updatedAt: d.updatedAt }));
-    count += docs.length;
+    const rows = await rowsById(coll, await pendingIds(coll, userId, PUSH_BATCH - count));
+    if (!rows.length) continue;
+    changes[coll.name] = rows.map((r) => toWire(coll, r));
+    sent[coll.name] = rows.map((r) => ({ id: r.id, updatedAt: r.updatedAt as Date }));
+    count += rows.length;
   }
-  const tombstones = count < PUSH_BATCH ? await Tombstone.find({ userId, pushed: false }).limit(PUSH_BATCH - count).lean() : [];
+  const tombstones = count < PUSH_BATCH ? await db().tombstone.findMany({ where: { userId, pushed: false }, orderBy: { deletedAt: "asc" }, take: PUSH_BATCH - count }) : [];
   if (count === 0 && tombstones.length === 0) return false;
 
-  const deletes = tombstones.map((t) => ({ coll: t.coll, id: String(t.docId), deletedAt: (t.deletedAt as Date).toISOString() }));
+  const deletes = tombstones.map((t) => ({ coll: t.coll, id: t.docId, deletedAt: t.deletedAt.toISOString() }));
   const result: any = await withCloud(link, async (api) => (await api.post("/sync/push", { changes, deletes })).data);
 
-  for (const r of result.remapped ?? []) {
-    const coll = syncedByName.get(r.coll);
-    if (!coll || !mongoose.isValidObjectId(r.from) || !mongoose.isValidObjectId(r.to)) continue;
-    const from = new mongoose.Types.ObjectId(r.from);
-    const to = new mongoose.Types.ObjectId(r.to);
-    await rewriteLocalRefs(r.coll, from, to);
-    // The cloud's copy arrives on the pull; this one merged into it. Per-PC fields (the game's
-    // location) exist only here, so they move to the survivor instead of being lost with this copy.
-    const mine: any = await coll.model.collection.findOne({ _id: from });
-    await coll.model.collection.deleteOne({ _id: from });
-    if (!mine || !coll.localOnly?.length) continue;
-    const kept: Record<string, any> = {};
-    for (const f of coll.localOnly) if (mine[f] !== undefined) kept[f] = mine[f];
-    if (!Object.keys(kept).length) continue;
-    const survivor = await coll.model.collection.findOne({ _id: to });
-    if (survivor) {
-      const missing = Object.fromEntries(Object.entries(kept).filter(([f]) => survivor[f] === undefined));
-      if (Object.keys(missing).length) await coll.model.collection.updateOne({ _id: to }, { $set: missing });
-    } else {
-      // Stand-in under the cloud's id, marked synced: the pull replaces it and keeps these fields.
-      await coll.model.collection.insertOne({ ...mine, _id: to, _syncedUpdatedAt: mine.updatedAt });
-    }
-  }
-  for (const [name, list] of Object.entries(sent)) {
-    const coll = syncedByName.get(name)!;
-    // Synced at the version sent; edited again meanwhile means it goes up next round.
-    await Promise.all(list.map((d) => coll.model.collection.updateOne({ _id: d._id, updatedAt: d.updatedAt }, { $set: { _syncedUpdatedAt: d.updatedAt } })));
-  }
+  for (const r of result.remapped ?? []) await applyRemap(r);
+  for (const [name, list] of Object.entries(sent)) await markSynced(syncedByName.get(name)!, list);
   for (const [name, docs] of Object.entries(result.rejected ?? {})) {
     const coll = syncedByName.get(name);
     if (coll) for (const doc of docs as any[]) await applyRemote(coll, doc);
   }
-  if (tombstones.length) await Tombstone.updateMany({ _id: { $in: tombstones.map((t) => t._id) } }, { $set: { pushed: true } });
+  if (tombstones.length) await db().tombstone.updateMany({ where: { id: { in: tombstones.map((t) => t.id) } }, data: { pushed: true } });
   return count + tombstones.length >= PUSH_BATCH;
 }
 
@@ -259,23 +318,23 @@ export function syncNow(userIdRaw: string): Promise<void> {
 
 function syncRound(key: string): Promise<void> {
   return (async () => {
-    const userId = new mongoose.Types.ObjectId(key);
-    const link: any = await SyncLink.findOne({ userId }).lean();
+    const link = await store.findLink(key);
     if (!link || link.needsSignIn) return;
     try {
-      for (let i = 0; i < 50 && (await pushOnce(link, userId)); i++);
+      for (let i = 0; i < 50 && (await pushOnce(link, key)); i++);
       let cursor = link.cursor ? new Date(link.cursor).toISOString() : undefined;
       for (let i = 0; i < 50; i++) {
+        const askedAt = new Date();
         const data: any = await withCloud(link, async (api) => (await api.get("/sync/pull", { params: cursor ? { since: cursor } : {} })).data);
-        await applyPull(data);
+        await applyPull(data, askedAt);
         cursor = data.cursor;
         if (!data.hasMore) break;
       }
-      await SyncLink.updateOne({ _id: link._id }, { $set: { cursor: cursor ? new Date(cursor) : null, lastSyncAt: new Date(), lastError: null } });
+      await store.updateLink(link.id, { cursor: cursor ? new Date(cursor) : null, lastSyncAt: new Date(), lastError: null });
     } catch (error: any) {
       const message = cloudError(error, "Sync failed.").message;
       log.warn({ err: error?.message ?? String(error) }, "sync round failed");
-      await SyncLink.updateOne({ _id: link._id }, { $set: { lastError: message } });
+      await store.updateLink(link.id, { lastError: message });
     }
   })();
 }
@@ -290,7 +349,7 @@ export function syncSoon(userId: string) {
     userId,
     setTimeout(() => {
       pendingTimers.delete(userId);
-      void SyncLink.exists({ userId }).then((linked) => (linked ? syncNow(userId) : undefined));
+      void store.hasLink(userId).then((linked) => (linked ? syncNow(userId) : undefined)).catch(() => undefined);
     }, AFTER_CHANGE_MS),
   );
 }
@@ -301,11 +360,9 @@ let scheduler: NodeJS.Timeout | undefined;
 export function startSyncScheduler() {
   if (isCloud() || !cloudApiUrl() || scheduler) return;
   const tick = async () => {
-    const links = await SyncLink.find({ needsSignIn: false }).select("userId").lean();
-    for (const l of links) await syncNow(String(l.userId));
+    for (const userId of await store.syncingUserIds()) await syncNow(userId);
     // "Sync with my other devices" ticked while offline: try again now.
-    const waiting = await SyncIntent.find({ attention: null }).select("userId").lean();
-    for (const w of waiting) await autoLink(String(w.userId)).catch(() => undefined);
+    for (const userId of await store.waitingIntentUserIds()) await autoLink(userId).catch(() => undefined);
   };
   setTimeout(() => void tick().catch(() => {}), 5_000);
   scheduler = setInterval(() => void tick().catch(() => {}), SYNC_EVERY_MS);
@@ -316,8 +373,8 @@ export function startSyncScheduler() {
 /* ------------------------------------------------------------------ */
 
 export async function status(userIdRaw: string) {
-  const userId = new mongoose.Types.ObjectId(userIdRaw);
-  const link: any = await SyncLink.findOne({ userId }).lean();
+  const userId = String(userIdRaw);
+  const link = await store.findLink(userId);
   return {
     available: !!cloudApiUrl(),
     linked: !!link,
@@ -349,14 +406,14 @@ export const NEEDS_EMAIL_MESSAGE = "Add your email to turn on sync.";
  * `moved`/`session` as for link(): the account id changed, so the app signs in afresh.
  */
 export async function autoLink(userIdRaw: string, password?: string) {
-  const userId = new mongoose.Types.ObjectId(userIdRaw);
+  const userId = String(userIdRaw);
   if (!cloudApiUrl()) return { result: "unavailable" as const, moved: false, userId: userIdRaw, status: await status(userIdRaw) };
-  if (await SyncLink.exists({ userId })) return { result: "linked" as const, moved: false, userId: userIdRaw, status: await status(userIdRaw) };
-  await SyncIntent.updateOne({ userId }, { $setOnInsert: { attention: null } }, { upsert: true });
+  if (await store.hasLink(userId)) return { result: "linked" as const, moved: false, userId: userIdRaw, status: await status(userIdRaw) };
+  await store.ensureIntent(userId);
 
   const account = await findUserById(userIdRaw);
   if (!account?.email) {
-    await SyncIntent.updateOne({ userId }, { $set: { attention: "needs-email", message: NEEDS_EMAIL_MESSAGE } });
+    await store.setIntent(userId, { attention: "needs-email", message: NEEDS_EMAIL_MESSAGE });
     return { result: "needs-attention" as const, moved: false, userId: userIdRaw, status: await status(userIdRaw) };
   }
 
@@ -365,7 +422,7 @@ export async function autoLink(userIdRaw: string, password?: string) {
     return { result: "linked" as const, ...done };
   } catch (error: any) {
     if (isOffline(error)) {
-      await SyncIntent.updateOne({ userId }, { $set: { attention: null, message: error.message } });
+      await store.setIntent(userId, { attention: null, message: error.message });
       return { result: "waiting" as const, moved: false, userId: userIdRaw, status: await status(userIdRaw) };
     }
     if (isTaken(error) && password) {
@@ -377,46 +434,43 @@ export async function autoLink(userIdRaw: string, password?: string) {
         /* a different password: ask the person */
       }
     }
-    await SyncIntent.updateOne(
-      { userId },
-      { $set: { attention: isTaken(error) ? "email-taken" : "failed", message: isTaken(error) ? EMAIL_TAKEN_MESSAGE : error?.message ?? "Couldn't turn on sync." } },
-    );
+    await store.setIntent(userId, {
+      attention: isTaken(error) ? "email-taken" : "failed",
+      message: isTaken(error) ? EMAIL_TAKEN_MESSAGE : error?.message ?? "Couldn't turn on sync.",
+    });
     return { result: "needs-attention" as const, moved: false, userId: userIdRaw, status: await status(userIdRaw) };
   }
 }
 
 /** An email was just added: a "Sync with my other devices" that waited for one tries again. */
 export async function autoLinkIfWaiting(userIdRaw: string) {
-  const intent: any = await SyncIntent.findOne({ userId: new mongoose.Types.ObjectId(userIdRaw) }).lean();
+  const intent = await store.findIntent(String(userIdRaw));
   if (intent && (intent.attention === "needs-email" || intent.attention === null)) await autoLink(userIdRaw);
 }
 
 /** The person chose not to sync after all ("Not now" on the notice, or "Stop syncing"). */
 export async function dropAutoLink(userIdRaw: string) {
-  await SyncIntent.deleteOne({ userId: new mongoose.Types.ObjectId(userIdRaw) });
+  await store.deleteIntents([String(userIdRaw)]);
   return status(userIdRaw);
 }
 
-async function saveLink(userId: mongoose.Types.ObjectId, cloud: { username: string; email: string | null }, tokens: { accessToken: string; refreshToken: string }) {
-  await SyncLink.updateOne(
-    { userId },
-    {
-      $set: { cloudUrl: cloudApiUrl(), cloudUsername: cloud.username || cloud.email || "account", cloudEmail: cloud.email, ...tokens, needsSignIn: false, lastError: null },
-      $setOnInsert: { cursor: null },
-    },
-    { upsert: true },
-  );
-}
+const saveLink = (userId: string, cloud: { username: string; email: string | null }, tokens: { accessToken: string; refreshToken: string }) =>
+  store.saveLink(userId, { cloudUrl: cloudApiUrl()!, username: cloud.username || cloud.email || "account", email: cloud.email }, tokens);
 
 /**
- * Every local record of `from` moves to `to` (this PC's account takes the cloud account's id). The Postgres rows (games, Epic
- * ownership, tombstones) move inside `moveAccountId`, in the same transaction as the account row.
+ * Every local record of `from` moves to `to` (this PC's account takes the cloud account's id). The Postgres rows (games, notes,
+ * Epic ownership, tombstones, ...) move inside `moveAccountId`, in the same transaction as the account row.
  */
-async function moveLocalAccount(from: mongoose.Types.ObjectId, to: mongoose.Types.ObjectId) {
-  for (const coll of SYNCED) await coll.model.collection.updateMany({ userId: from }, { $set: { userId: to }, $unset: { _syncedUpdatedAt: "" } });
-  await Tombstone.collection.updateMany({ userId: from }, { $set: { userId: to } });
-  await SyncLink.deleteMany({ userId: from });
-  await moveAccountId(String(from), String(to));
+async function moveLocalAccount(from: string, to: string) {
+  await store.deleteLinks(from);
+  await moveAccountId(from, to);
+}
+
+/** An account id from the cloud, as the 24-hex id every record here uses. */
+function cloudAccountId(raw: unknown): string {
+  const id = String(raw ?? "").toLowerCase();
+  if (!isId(id)) throw new AppError("RoninArc Cloud sent back an account this PC can't use.", 502);
+  return id;
 }
 
 /**
@@ -429,14 +483,14 @@ async function moveLocalAccount(from: mongoose.Types.ObjectId, to: mongoose.Type
  */
 export async function link(userIdRaw: string, input: { mode: "create" | "signin"; email?: string; password?: string }) {
   if (isCloud()) throw new AppError("Not available in the cloud.", 400);
-  const userId = new mongoose.Types.ObjectId(userIdRaw);
-  if (await SyncLink.exists({ userId, needsSignIn: false })) throw new AppError("This account already syncs with RoninArc Cloud.", 409);
+  const userId = String(userIdRaw);
+  if (await store.hasLink(userId, { needsSignIn: false })) throw new AppError("This account already syncs with RoninArc Cloud.", 409);
   const account = await findUserById(userIdRaw);
   const email = String(input.email?.trim() || account?.email || "").toLowerCase();
   if (!email) throw new AppError(NEEDS_EMAIL_MESSAGE, 400);
   const password = String(input.password ?? "");
 
-  let cloudId: mongoose.Types.ObjectId;
+  let cloudId: string;
   let tokens: { accessToken: string; refreshToken: string };
   let cloudHandle = "";
   try {
@@ -461,25 +515,25 @@ export async function link(userIdRaw: string, input: { mode: "create" | "signin"
       const { data } = await http().post("/auth/login", { email, password });
       tokens = tokensFrom(data);
       const me = await http().get("/auth/me", { headers: { Authorization: `Bearer ${tokens.accessToken}` } });
-      cloudId = new mongoose.Types.ObjectId(String(me.data?.Data?.id ?? me.data?.id ?? me.data?.data?.id));
+      cloudId = cloudAccountId(me.data?.Data?.id ?? me.data?.id ?? me.data?.data?.id);
       cloudHandle = String(me.data?.Data?.username ?? "");
     }
   } catch (error) {
     throw cloudError(error, input.mode === "create" ? "Couldn't create the cloud account." : "Couldn't sign in to RoninArc Cloud.");
   }
 
-  const moved = !cloudId.equals(userId);
+  const moved = cloudId !== userId;
   if (moved) await moveLocalAccount(userId, cloudId);
   await saveLink(cloudId, { username: cloudHandle || account?.username || "", email }, tokens);
-  await SyncIntent.deleteMany({ userId: { $in: [userId, cloudId] } });
-  await syncNow(String(cloudId));
-  return { moved, userId: String(cloudId), status: await status(String(cloudId)) };
+  await store.deleteIntents([userId, cloudId]);
+  await syncNow(cloudId);
+  return { moved, userId: cloudId, status: await status(cloudId) };
 }
 
 /** Sign in again after the cloud refused this PC's session (e.g. the password was changed). */
 export async function reconnect(userIdRaw: string, password: string) {
-  const userId = new mongoose.Types.ObjectId(userIdRaw);
-  const existing: any = await SyncLink.findOne({ userId }).lean();
+  const userId = String(userIdRaw);
+  const existing = await store.findLink(userId);
   if (!existing) throw new AppError("This account doesn't sync with RoninArc Cloud.", 404);
   try {
     const account = await findUserById(userIdRaw);
@@ -491,21 +545,22 @@ export async function reconnect(userIdRaw: string, password: string) {
   } catch (error) {
     throw cloudError(error, "Couldn't sign in to RoninArc Cloud.");
   }
-  await syncNow(String(userId));
-  return status(String(userId));
+  await syncNow(userId);
+  return status(userId);
 }
 
 /** Stop syncing. Everything stays on this PC; the cloud keeps its copy. */
 export async function unlink(userIdRaw: string) {
-  const userId = new mongoose.Types.ObjectId(userIdRaw);
-  const existing: any = await SyncLink.findOne({ userId }).lean();
+  const userId = String(userIdRaw);
+  const existing = await store.findLink(userId);
   if (existing) {
     await axios.post(`${cloudApiUrl()}/auth/logout`, { refreshToken: existing.refreshToken }, { timeout: 8000 }).catch(() => {});
-    await SyncLink.deleteOne({ userId });
+    await store.deleteLinks(userId);
   }
-  for (const coll of SYNCED) await coll.model.collection.updateMany({ userId }, { $unset: { _syncedUpdatedAt: "" } });
-  await Tombstone.deleteMany({ userId });
-  return status(String(userId));
+  // Everything counts as not yet synced again, and the deletions the cloud never heard of are forgotten.
+  for (const coll of SYNCED) await rowsOf(coll).updateMany({ where: { userId }, data: { syncedUpdatedAt: null } });
+  await db().tombstone.deleteMany({ where: { userId } });
+  return status(userId);
 }
 
 /**
@@ -515,7 +570,7 @@ export async function unlink(userIdRaw: string) {
 export async function signInThroughCloud(email: string, password: string): Promise<UserRow | undefined> {
   if (isCloud() || !cloudApiUrl()) return undefined;
   let tokens: { accessToken: string; refreshToken: string };
-  let cloudId: mongoose.Types.ObjectId;
+  let cloudId: string;
   let cloud: any;
   try {
     // Short: this also runs on a wrong password, and offline that shouldn't keep anyone waiting.
@@ -523,33 +578,33 @@ export async function signInThroughCloud(email: string, password: string): Promi
     tokens = tokensFrom(data);
     const me = await http(8_000).get("/auth/me", { headers: { Authorization: `Bearer ${tokens.accessToken}` } });
     cloud = me.data?.Data ?? {};
-    cloudId = new mongoose.Types.ObjectId(String(cloud.id ?? me.data?.id ?? me.data?.data?.id));
+    cloudId = cloudAccountId(cloud.id ?? me.data?.id ?? me.data?.data?.id);
   } catch {
     return undefined;
   }
   const cloudEmail = String(cloud.email || email).toLowerCase();
-  const local = await findUserById(String(cloudId));
+  const local = await findUserById(cloudId);
   if (!local) {
     // Another account on this PC already uses the email: never mix two people's libraries.
     if (await findUserByEmail(cloudEmail)) return undefined;
     // A new PC: this account's library comes down from the cloud. The handle is internal; if this
     // PC already has it, a variant does (the next pull doesn't overwrite a taken one).
     let handle = String(cloud.username || cloudEmail.split("@")[0]).toLowerCase();
-    if (await findUserByUsername(handle)) handle = `${handle}-${String(cloudId).slice(-6)}`;
-    const created = { id: String(cloudId), username: handle, displayName: cloud.displayName || null, email: cloudEmail, passwordHash: "" };
+    if (await findUserByUsername(handle)) handle = `${handle}-${cloudId.slice(-6)}`;
+    const created = { id: cloudId, username: handle, displayName: cloud.displayName || null, email: cloudEmail, passwordHash: "" };
     await db().$transaction(async (tx) => {
       await tx.user.create({ data: created });
       await createPersonalWorkspace(tx, created.id, created.displayName || handle);
     });
   }
   await saveLink(cloudId, { username: String(cloud.username ?? ""), email: cloudEmail }, tokens);
-  await syncNow(String(cloudId));
-  return (await findUserById(String(cloudId))) ?? undefined;
+  await syncNow(cloudId);
+  return (await findUserById(cloudId)) ?? undefined;
 }
 
 /** The PC's own cloud session for this account, for actions the cloud must do first. */
 export async function cloudSession(userIdRaw: string) {
-  const link: any = await SyncLink.findOne({ userId: new mongoose.Types.ObjectId(userIdRaw) }).lean();
+  const link = await store.findLink(String(userIdRaw));
   return link && !link.needsSignIn ? link : undefined;
 }
 
@@ -581,8 +636,7 @@ export async function createCloudAccount(input: { id: string; email: string; dis
 
 /** The local account now exists: remember its cloud session and start syncing. */
 export async function adoptCloudSession(userIdRaw: string, cloud: { handle: string; email: string }, tokens: { accessToken: string; refreshToken: string }) {
-  const userId = new mongoose.Types.ObjectId(userIdRaw);
-  await saveLink(userId, { username: cloud.handle, email: cloud.email }, tokens);
+  await saveLink(String(userIdRaw), { username: cloud.handle, email: cloud.email }, tokens);
   void syncNow(userIdRaw).catch((error) => log.warn({ err: error }, "first sync after sign-up failed; the scheduler retries"));
 }
 
@@ -594,8 +648,7 @@ export async function adoptCloudSession(userIdRaw: string, cloud: { handle: stri
  */
 export async function ensureLinked(userIdRaw: string, password: string) {
   if (isCloud() || !cloudApiUrl()) return;
-  const userId = new mongoose.Types.ObjectId(userIdRaw);
-  const existing: any = await SyncLink.findOne({ userId }).lean();
+  const existing = await store.findLink(String(userIdRaw));
   try {
     if (existing?.needsSignIn) {
       await reconnect(userIdRaw, password);
