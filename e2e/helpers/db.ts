@@ -1,11 +1,5 @@
 import crypto from "node:crypto";
-import path from "node:path";
-import { MONGO_URL } from "../env";
 import { cloudSql, pcSql } from "./sql";
-
-// The backend's own driver (a mongoose dependency), so the tests add no package.
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const { MongoClient, ObjectId } = require(path.resolve(__dirname, "../../backend/node_modules/mongodb"));
 
 /** The PC backend's database in the e2e run (see playwright.config.ts). */
 const PC_DB = "RoninArc_e2e";
@@ -59,20 +53,6 @@ export const insertActivity = async (dbName: string, a: { userId: string; type: 
 export const CLOUD_DB = "RoninArc_cloud_e2e";
 export const PC_DATABASE = PC_DB;
 
-async function withDb<T>(dbName: string, fn: (db: any, ObjectId: any) => Promise<T>): Promise<T> {
-  const client = new MongoClient(MONGO_URL);
-  try {
-    await client.connect();
-    return await fn(client.db(dbName), ObjectId);
-  } finally {
-    await client.close();
-  }
-}
-
-/** Names of a collection's indexes (MongoDB). */
-export const indexNames = (dbName: string, coll: string): Promise<string[]> =>
-  withDb(dbName, async (db) => (await db.collection(coll).indexes()).map((i: any) => i.name as string));
-
 /** The SQL runner for one of the suite's two databases: RoninArc Cloud's (CLOUD_DB) or the PC backend's (anything else). */
 const sqlFor = (dbName: string) => (dbName === CLOUD_DB ? cloudSql : pcSql);
 
@@ -104,11 +84,3 @@ export const insertPlaySession = async (
     [crypto.randomBytes(12).toString("hex"), s.userId, s.gameId, s.startedAt.toISOString(), (s.endedAt ?? null)?.toISOString() ?? null, s.durationMinutes],
   );
 };
-
-/** Writes a document straight into a collection, as a bug or a bypass of the API could. Ids may be hex strings. */
-export const insertRaw = (dbName: string, coll: string, doc: Record<string, any>): Promise<void> =>
-  withDb(dbName, async (db, ObjectId) => {
-    const fix = (v: any): any =>
-      typeof v === "string" && /^[0-9a-f]{24}$/.test(v) ? new ObjectId(v) : Array.isArray(v) ? v.map(fix) : v;
-    await db.collection(coll).insertOne(Object.fromEntries(Object.entries(doc).map(([k, v]) => [k, fix(v)])));
-  });

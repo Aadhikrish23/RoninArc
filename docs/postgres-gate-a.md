@@ -182,3 +182,54 @@ Pool of 4, tuned flags (the spike's) and a trimmed 51 MB binary set are what kee
 - `desktop/services/pgBackup.js` (new, desktop side because it must stop and start the server): `coldBackup` (stop, copy the data folder and the password file, start on the same port) and `restoreColdBackup`.
   Tested; **not wired into any app feature**: the app has no backup feature today to switch over. The real backup (and a version-independent logical dump for upgrades) is Task 13/14's.
 - Kept from Task 4: the `RONINARC_*` overrides, preload port plumbing, the e2eHook refusal in the packaged app.
+
+## Task 11 re-measure (2026-12-16): Mongoose removed, the whole data path on Postgres
+
+Task 11 removed Mongoose from the backend (no model files, no `mongoose.connect`; the backend no longer reads `MONGO_URI`). The packaged app was rebuilt
+(`cd desktop && npm run predist && npm run dist`) and measured exactly as in the Task 4R section: `desktop/dist/win-unpacked/RoninArc.exe` (never the installer),
+`RONINARC_USER_DATA=E:\RoninArc-gate-a\userdata-t11`, backend port 5201, mongod 27118, `E:\RoninArc-gate-a\scripts\measure-app-pg.mjs`, memory read 8 s after `/health`
+from the Windows performance counters, "after use" = after the Library + Dashboard requests (`/game`, `/collection`, `/dashboard/overview`, `/recommendations`, `/game`,
+`/dashboard/overview`, 2 s later). One fresh first start and three warm starts. Results in `E:\RoninArc-gate-a\results-t11.jsonl` (not committed).
+
+**mongod is still started by `main.js` in this build (Task 13 changes that) and is reported separately; it is EXCLUDED from the totals below.** In 3.0.0 it runs only for the one-time import.
+
+What differs from the 4R measurement: in 4R, Library and Dashboard still read Mongo, so Postgres held an empty schema and was idle. Now every request goes to Postgres, so the
+pool's connections (max 4) are real `postgres.exe` backend processes, and they grow with use.
+
+### Totals (MB), backend + all `postgres.exe` processes, mongod excluded
+
+| Run | Backend WS | Postgres summed WS (processes) | **Strict total (summed WS)** | Postgres fair | **Fair total** |
+|---|---|---|---|---|---|
+| Idle, first start (fresh data folder) | 134.1 | 81.1 (6) | **215.2** | 27.8 | **161.8** |
+| Idle, warm 1 / 2 / 3 | 132.5 / 132.5 / 133.2 | 97.5 (7) / 97.5 (7) / 97.5 (7) | **230.0 / 230.0 / 230.7** | 31.4 / 31.5 / 31.5 | **164.0 / 164.0 / 164.7** |
+| After Library + Dashboard, first start | 142.1 | 134.0 (9) | **276.1** | 38.7 | **180.8** |
+| After Library + Dashboard, warm 1 / 2 / 3 | 138.7 / 135.8 / 138.9 | 134.0 / 134.1 / 133.9 (9) | **272.7 / 269.9 / 272.9** | 39.1 / 39.2 / 39.3 | **177.8 / 175.0 / 178.2** |
+| mongod (reported, not counted) | 118.9 first; 114.0 / 115.2 / 115.2 idle; 114.1 / 115.2 / 113.8 after use | | | | |
+
+Against the Gate A line (167.4 MB = 2.3.0 backend 118.1 + mongod 49.3, summed working sets) and the owner's stop line (about 187 MB = 167 + 20):
+
+| Basis | Idle | After Library + Dashboard | vs 167.4 | vs the 187 line |
+|---|---|---|---|---|
+| Strict (summed working sets, same as the 167) | 230.0 to 230.7 (215.2 on the fresh first start) | 269.9 to 276.1 | +63 idle, +102 to +109 after use | **over by about 43 idle and about 83 to 89 after use** |
+| Fair (private working set + shared pages once) | 164.0 to 164.7 (161.8 first start) | 175.0 to 180.8 | about 3 under idle; 7.6 to 13.4 over after use | within +20 idle; within +20 after use |
+
+Reading it honestly: **the strict total is over the owner's threshold, so the controller must stop and ask.** Nothing was tuned or redesigned.
+
+- Backend: 132.5 to 134.1 MB idle (4R, in the app: 144 to 150), 135.8 to 142.1 after use. Removing Mongoose took about 12 to 17 MB off the backend.
+- Postgres: 5 base processes (postmaster, checkpointer, background writer, WAL writer, autovacuum launcher) plus one per open pool connection. Idle it has 2 connections open (7 processes, 97.5 MB summed, 31.5 MB fair); after the workload 4 (9 processes, 134 MB summed, 39 MB fair). The pool is already capped at 4. The summed
+  working-set basis counts the shared buffers and DLLs once per process, which is why it jumps with each backend (about 18 MB each) while the fair figure grows only about 2 MB each.
+- On the strict basis the Postgres part alone is now 97.5 to 134 MB (4R, idle: 63 to 64). That, not the backend, is the whole increase over 4R.
+- The 118.1 + 49.3 baseline is a long-running instance whose working sets Windows had trimmed, and the new numbers are fresh processes; on a like-for-like fresh basis 2.3.0 was backend 135.7 + mongod 119 to 131 = about 255 to 267 MB, versus 230 to 276 now (and 164 to 181 fair, versus 2.3.0 fair figures in the earlier sections).
+- Not counted here: mongod (114 to 119 MB, goes away from the running app in Task 13, so the whole app after Task 13 is the strict totals above).
+
+### Other numbers from the same runs
+
+| | Task 11 | Task 4R |
+|---|---|---|
+| First start to `/health` | 6.2 s (one run) | 6.5 / 8.5 / 9.0 s |
+| Warm start to `/health` (whole app) | 2.44 / 2.26 / 2.27 s | 3.3 / 2.8 / 2.8 s |
+| Graceful close | 0.72 to 1.01 s, no child left (all four runs) | 1.0 to 1.6 s |
+| Workload latency, first request `/game` | 87 to 171 ms; `/dashboard/overview` 82 to 187 ms first, 16 to 21 ms second | (Mongo path) |
+| Installer | 137,690,042 bytes (131.3 MiB) | 138,073,478 |
+
+The same `/health` 200 and 200s on `/game`, `/collection`, `/dashboard/overview`, `/recommendations` were returned in every run. The bundle's remaining "mongoose" text is Sentry's own instrumentation code, not the package.

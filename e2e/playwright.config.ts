@@ -1,7 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 import { CLOUD_AI_LIMIT, CLOUD_PORT, CLOUD_URL, RESEND_PORT, RESEND_URL } from "./env";
 import { CLOUD_DATABASE_URL, PC_DATABASE_URL, PC_ENGINE, PC_PGLITE_DIR, PG_PORT } from "./env";
-import { API_PORT, API_URL, BACKEND_SENTRY_DSN, BROWSER_SENTRY_DSN, LOG_DIR, MONGO_PORT, MONGO_URL, IGDB_PORT, SENTRY_PORT, WEB_PORT, WEB_URL } from "./env";
+import { API_PORT, API_URL, BACKEND_SENTRY_DSN, BROWSER_SENTRY_DSN, LOG_DIR, MONGO_PORT, IGDB_PORT, SENTRY_PORT, WEB_PORT, WEB_URL } from "./env";
 
 export default defineConfig({
   testDir: "./tests",
@@ -84,7 +84,6 @@ export default defineConfig({
         PORT: String(API_PORT),
         // Every test call comes from one address; the PC backend limits sign-in and sign-up too.
         RATE_LIMIT_MULTIPLIER: "1000",
-        MONGO_URI: `${MONGO_URL}/RoninArc_e2e`,
         // The PC app's PostgreSQL (PGlite in a folder, or with E2E_PC_ENGINE=postgres a database on the suite's server, as the
         // packaged app does), and the test-only SQL route the helpers in helpers/sql.ts use.
         ...(PC_ENGINE === "postgres" ? { DATABASE_URL: PC_DATABASE_URL } : { PGLITE_DIR: PC_PGLITE_DIR }),
@@ -122,7 +121,6 @@ export default defineConfig({
       env: {
         CLOUD_MODE: "true",
         PORT: String(CLOUD_PORT),
-        MONGO_URI: `${MONGO_URL}/RoninArc_cloud_e2e`,
         DATABASE_URL: CLOUD_DATABASE_URL,
         PUBLIC_URL: CLOUD_URL,
         JWT_SECRET: "roninarc-cloud-e2e-secret",

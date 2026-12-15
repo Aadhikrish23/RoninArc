@@ -5,7 +5,8 @@ process.chdir(path.join(__dirname, ".."));
 Object.assign(process.env, {
   CLOUD_MODE: "true",
   PORT: process.env.CLOUD_PORT || "5056",
-  MONGO_URI: process.env.CLOUD_MONGO_URI || "mongodb://localhost:27017/RoninArc_cloud_dev",
+  // A Postgres of your own (the cloud runs on PostgreSQL only).
+  DATABASE_URL: process.env.CLOUD_DATABASE_URL || "postgresql://postgres:postgres@localhost:5432/roninarc_cloud_dev",
   JWT_SECRET: "roninarc-cloud-dev-secret",
   PUBLIC_URL: process.env.PUBLIC_URL || "http://localhost:5056",
   // The mobile web preview (Expo, :8081) calls it from the browser.

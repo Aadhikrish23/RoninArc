@@ -7,7 +7,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { test, expect } from "../../fixtures/test";
 import { Api, json, registerUser, uniqueName } from "../../helpers/api";
 import { byName } from "../../fixtures/catalog.mjs";
-import { API_URL, CLOUD_URL, IGDB_PORT, LOG_DIR, MONGO_URL, RESEND_URL } from "../../env";
+import { API_URL, CLOUD_URL, IGDB_PORT, LOG_DIR, RESEND_URL } from "../../env";
 import { CLOUD_DB, PC_DATABASE, insertActivity, insertCollection, insertLegacyRefreshToken, insertPlaySession, pgIndexNames, storedRefreshTokens } from "../../helpers/db";
 
 // Findings from the 2026-11-11 security and engineering review (issues/SECURITY-AND-ENGINEERING-FEEDBACK.md).
@@ -293,7 +293,6 @@ test.describe.serial("RA-003: the PC's backend only answers this machine", () =>
         ELECTRON_EMBEDDED: "1",
         E2E_SQL_HOOK: "1", // set on purpose: the packaged app must refuse the test-only SQL route anyway
         PORT: String(PORT),
-        MONGO_URI: `${MONGO_URL}/RoninArc_embedded_e2e`,
         PGLITE_DIR: "memory://",
         JWT_SECRET: "roninarc-e2e-embedded",
         IGDB_BASE_URL: `http://127.0.0.1:${IGDB_PORT}`,

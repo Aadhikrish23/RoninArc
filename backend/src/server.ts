@@ -1,6 +1,5 @@
 import "./instrument";
 import app from "./app";
-import mongoose from "mongoose";
 import { startSyncScheduler } from "./modules/sync/localSync";
 import metadataEnrichmentService from "./modules/library/metadataEnrichmentService";
 import { isCloud } from "./shared/runtimeMode";
@@ -11,29 +10,9 @@ import { flushErrorReporting, reportError, sentryEnabled } from "./shared/loggin
 
 const log = logger.child({ module: "server" });
 
-// MONGO_URI takes precedence when set -- this is how the packaged Electron
-// app points the backend at its bundled, embedded mongod instance instead
-// of the dev-time local server. LOCAL_URL_Mongo stays the normal dev default.
-const MONGO_URI = process.env.MONGO_URI || process.env.LOCAL_URL_Mongo;
 const PORT = process.env.PORT || 5000;
 
-const connectDB = async () => {
-  if (!MONGO_URI) {
-    log.fatal("MongoDB URI is missing, check your env file");
-    await shutdown(1);
-  }
-  try {
-    await mongoose.connect(MONGO_URI as string);
-    // Log the host only -- a full URI can embed credentials (e.g. Atlas).
-    const host = (MONGO_URI as string).replace(/\/\/[^@/]*@/, "//***@");
-    log.info({ mongo: host }, "MongoDB connected");
-  } catch (error) {
-    reportError(error, { phase: "mongo-connect" });
-    await shutdown(1);
-  }
-};
-
-// PostgreSQL (PGlite on a PC, a hosted Postgres in the cloud) runs next to Mongo until the modules have moved over.
+// PostgreSQL is the only database: a bundled Postgres or PGlite on a PC, a hosted Postgres in the cloud.
 const connectPostgres = async () => {
   try {
     await initDb();
@@ -72,7 +51,6 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 }
 
 const startserver = async () => {
-  await connectDB();
   await connectPostgres();
   // A PC linked to RoninArc Cloud syncs every minute (and soon after each change).
   startSyncScheduler();
