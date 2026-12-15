@@ -93,3 +93,36 @@ folder 2.2 s, with both migrations and the marker row intact; the backend then s
 Backend memory fails the gate. Per the plan, the fallback to propose is a bundled real Postgres (`embedded-postgres` binaries, started as a child process like mongod
 today) with the same Prisma code. Its memory and installer cost have not been measured here and would need the same three-run test before the owner decides. The alternative
 is to accept PGlite's cost: once Task 13 removes mongod, the app would be about 340 to 375 MB against 2.3.0's 167 MB (170 to 205 MB more). That is the owner's call.
+
+## Spike: bundled real Postgres (2026-12-15)
+
+Gate A failed on backend memory, so the owner asked for the alternative to be measured: the `embedded-postgres` binaries (PostgreSQL 17.12, already a devDependency of
+the backend) started by the Electron main process as their own child process, like mongod, with the backend connecting over TCP through Prisma's `pg` adapter (the
+cloud path). Throwaway spike, nothing in `backend/src`, `desktop/`, `frontend/` or `e2e/` changed; scripts, raw JSON and data are in `E:\RoninArc-gate-a\pg-spike\`
+(not committed); the full report is `.superpowers/sdd/2026-12-15-postgres-migration/pg-spike-report.md`.
+
+**Method.** Binaries copied out of `node_modules` (103 MB) and trimmed (51 MB); postgres.exe started directly (stderr to a log file), 127.0.0.1 only, scram password,
+tuned `-c` flags (shared_buffers 16 MB, max_connections 20, work_mem 2 MB, autovacuum on with 1 worker, no parallel workers, no logical replication launcher, wal_level
+minimal, wal 32 to 128 MB), stopped with `pg_ctl stop -m fast`. The real packaged bundle `desktop/backend-bundle/server.js` ran under Electron-as-Node with `DATABASE_URL`
+(migrations through the backend's own `initDb`), next to my own mongod, plus owner-scale synthetic data (314 games with arrays, 400 activities, 269 epic ownerships,
+11 play sessions, 2 users) and dashboard-style queries. Memory per PID from the Windows performance counters. Not admin, no service; ports 54500 to 54599 only.
+
+| Criterion | Limit | Measured (bundled Postgres, tuned, trimmed) | Result |
+|---|---|---|---|
+| Backend memory | no more than 167 MB (2.3.0 backend 118.1 + mongod 49.3, working sets) | backend on the pg adapter 110 to 119 MB; postgres 5 processes: summed working set 64 to 65 MB, private bytes 15 MB, private working set 10 MB, fair (private + shared once) 22.7 MB; default settings: 89 MB WS, 33.8 MB fair, 6 processes. Total 176 to 184 MB summed WS, 133 to 142 MB fair. Under load with 4 busy connections postgres peaks at 147 MB summed WS / 45 MB fair (10 connections: 240 / 57 MB). PGlite was 303 to 374 MB. | **marginal**: passes on the fair measure, over by 9 to 17 MB on summed working sets |
+| First start (empty folder) | under 10 s | initdb 5.6 s (3.3 s with `--no-sync`), postgres ready 0.22 s, `CREATE DATABASE` 0.85 s (avoidable), backend with migrations 1.05 s; Postgres side 6.4 to 8.5 s; whole app estimated 5.7 to 8.3 s with `--no-sync` and the default `postgres` database (8.8 to 11.4 s without) | pass with those two changes |
+| Warm start vs 2.3.0 (0.68 s) | no more than +1 s | postgres ready 0.27 s (0.18 to 0.42, 6 runs) + backend `/health` 0.77 s (0.73 to 0.82) = +0.36 s sequential | pass |
+| Backup | works | no `pg_dump` / `pg_restore` / `psql` / `pg_basebackup` in the package. Cold copy: 1.7 s downtime, restore 0.9 s, all 19 tables identical (row counts + md5). Logical dump written with `pg`: 41 ms, 69 KB gzipped, restore with initdb + migrations 5.9 s, identical. Online `pg_backup_start` is refused under wal_level=minimal | pass, with custom code |
+| Installer size | PGlite build was +5.1 MB | trimmed folder 51.2 MB on disk, 13.5 MB compressed (7z LZMA2; 20.1 MB zip); untrimmed 103 MB / 22.2 MB | +13.5 MB over 2.2.0 (about +8 MB over the PGlite build) |
+
+Robustness (Windows, normal user): 5 hard kills (`taskkill /T /F` on the postmaster) during single-row commits lost 0 acknowledged rows, no gaps, index and seq scan agree,
+recovery to ready 1.0 to 1.9 s (2.1 to 4.4 s after a bulk load). A stale `postmaster.pid` does not block restart, even when it names a live unrelated PID; a second postmaster on
+a running folder is refused cleanly. Port taken on 127.0.0.1: exits in 110 ms with the bind error; fix is to ask the OS for a free port at each start and retry (demonstrated).
+Path with space and an ANSI letter (`pg spike\dätä`) works; a path with characters outside the ANSI code page (Japanese, Cyrillic) fails in initdb and postgres.exe, and an ASCII
+directory junction to it works. `pg_ctl stop -m fast` takes 0.15 to 0.2 s (0.8 to 1.8 s right after bulk writes); Node `child.kill()`, which main.js uses on mongod, is a hard
+kill on Windows, so main.js must call `pg_ctl` instead. Both a real Electron main process and Electron-as-Node spawn initdb/postgres/pg_ctl fine. A plain `spawn` child dies with its parent
+(no orphan postgres).
+
+Verdict: **conditional pass.** Start times, backup and robustness pass; installer growth is +13.5 MB compressed. Memory is the open point: about 134 to 142 MB on the fair
+measure (below 167 MB) but 176 to 184 MB when working sets are simply added like the Gate A baseline, versus 303 to 374 MB for PGlite, and it needs a pool `max` of 4 and the
+tuned flags to stay there. Work the app would need: free-port plumbing, `pg_ctl stop` on quit, a junction fallback for non-ANSI user-data paths, a custom backup, `--no-sync` initdb.
