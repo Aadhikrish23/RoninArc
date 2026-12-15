@@ -2,7 +2,7 @@ import { mergeGames } from "./mergeGames";
 import libraryServices from "./libraryServices";
 import type { Request, Response, NextFunction } from "express";
 import AppError from "../../shared/errors/AppError";
-import mongoose from "mongoose";
+import { isId } from "../../db/ids";
 import metadataEnrichmentService from "./metadataEnrichmentService";
 import igdbService from "../igdb/igdbService";
 import { rankByTitle } from "../igdb/titleMatch";
@@ -102,7 +102,7 @@ const getGameById = async (req: Request, res: Response, next: NextFunction) => {
     const userId = req.user.id;
 
     const gameid = req.params.gameid;
-    if (!mongoose.Types.ObjectId.isValid(gameid)) {
+    if (!isId(gameid)) {
       return next(new AppError("Invalid game id", 400));
     }
 
@@ -164,7 +164,7 @@ const updateGame = async (req: Request, res: Response, next: NextFunction) => {
 
     let exePath = req.body.exePath;
     let status = req.body.progressStatus ;
-    if (!mongoose.Types.ObjectId.isValid(gameid)) {
+    if (!isId(gameid)) {
       return next(new AppError("Invalid game id", 400));
     }
 
@@ -219,7 +219,7 @@ const deleteGame = async (req: Request, res: Response, next: NextFunction) => {
     const userId = req.user.id;
     const gameid = req.params.gameid;
 
-    if (!gameid || !mongoose.Types.ObjectId.isValid(gameid)) {
+    if (!gameid || !isId(gameid)) {
       return next(new AppError("invalid game id", 400));
     }
     const data = await libraryServices.deleteGame(userId, gameid);
@@ -237,7 +237,7 @@ const mergeGame = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { gameid } = req.params;
     const otherId = req.body?.otherId;
-    if (!mongoose.Types.ObjectId.isValid(gameid) || typeof otherId !== "string" || !mongoose.Types.ObjectId.isValid(otherId)) {
+    if (!isId(gameid) || !isId(otherId)) {
       return next(new AppError("Invalid game id", 400));
     }
     const data = await mergeGames(req.user.id, gameid as string, otherId);
@@ -255,7 +255,7 @@ const enrichGame = async (
     const userId = req.user.id;
     const gameid = req.params.gameid;
 
-    if (!mongoose.Types.ObjectId.isValid(gameid)) {
+    if (!isId(gameid)) {
       return next(new AppError("Invalid game id", 400));
     }
 

@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import AppError from "../../shared/errors/AppError";
+import { db } from "../../db/client";
 import { findUserById } from "../auth/userStore";
 import { Tombstone } from "./syncModels";
 import { CLOUD_META, LOCAL_META, SYNCED, changedAt, forWire, syncedByName, type SyncedCollection } from "./syncCollections";
@@ -39,6 +40,13 @@ const isId = (v: unknown) => mongoose.isValidObjectId(v) && String(new mongoose.
  * documents. (An id that doesn't exist at all points at nothing, so it exposes nothing.)
  */
 async function foreignIds(target: SyncedCollection, ids: unknown[], userId: mongoose.Types.ObjectId): Promise<Set<string>> {
+  // Games are in Postgres now (the other collections still in Mongo): until sync itself moves, only this lookup follows them.
+  if (target.name === "games") {
+    const wanted = ids.filter(isId).map(String);
+    if (wanted.length === 0) return new Set();
+    const rows = await db().game.findMany({ where: { id: { in: wanted }, userId: { not: String(userId) } }, select: { id: true } });
+    return new Set(rows.map((r) => r.id));
+  }
   const objectIds = ids.filter(isId).map((id) => new mongoose.Types.ObjectId(String(id)));
   if (objectIds.length === 0) return new Set();
   const rows = await target.model.collection.find({ _id: { $in: objectIds }, userId: { $ne: userId } }).project({ _id: 1 }).toArray();

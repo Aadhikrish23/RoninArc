@@ -1,12 +1,12 @@
 import AppError from "../../../shared/errors/AppError";
 import { clearProvider, patchProvider, readProviders, setProvider } from "../../auth/userStore";
 import epicApiService from "./epicApiService";
-import EpicOwnership from "./models/EpicOwnership";
+import { db } from "../../../db/client";
 
 const getStatus = async (userId: string) => {
   const { epic } = await readProviders(userId);
   const count = epic
-    ? await EpicOwnership.countDocuments({ userId, provider: "epic" })
+    ? await db().epicOwnership.count({ where: { userId, provider: "epic" } })
     : 0;
 
   return {

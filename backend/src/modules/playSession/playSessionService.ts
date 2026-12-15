@@ -1,7 +1,7 @@
 import { Types } from "mongoose";
 
 import PlaySession from "./PlaySessionModel";
-import LibraryGame from "../library/LibraryGame";
+import { findGameRow, gamesByIds, withGame } from "../library/gameStore";
 import { lastPlayedAt, totalPlayedMinutes } from "./playTotal";
 
 /** Open sessions older than this are treated as abandoned rather than resumed. */
@@ -70,15 +70,16 @@ const endSession = async (userId: Types.ObjectId, gameId: string, lastSeen?: Dat
 };
 
 const getRecentSessions = async (userId: Types.ObjectId, limit = 10) => {
-  return PlaySession.find({
+  const sessions = await PlaySession.find({
     userId,
     manual: { $ne: true },
   })
-    .populate({ path: "gameId", match: { userId } })
     .sort({
       startedAt: -1,
     })
     .limit(limit);
+  // The games live in Postgres: what populate({ path: "gameId" }) did, by hand.
+  return withGame(String(userId), sessions);
 };
 
 const getUserPlaytimeStats = async (userId: Types.ObjectId) => {
@@ -101,7 +102,7 @@ const getUserPlaytimeStats = async (userId: Types.ObjectId) => {
       ? Math.round(totalMinutes / completedSessions.length)
       : 0;
 
-  const mostPlayed = await PlaySession.aggregate([
+  const [top] = await PlaySession.aggregate([
     {
       $match: { userId },
     },
@@ -121,18 +122,10 @@ const getUserPlaytimeStats = async (userId: Types.ObjectId) => {
     {
       $limit: 1,
     },
-    {
-      $lookup: {
-        from: "gamelibraries",
-        localField: "_id",
-        foreignField: "_id",
-        as: "game",
-      },
-    },
-    {
-      $unwind: "$game",
-    },
   ]);
+  // The game itself is in Postgres. The most played game only counts while it is still in the library (as the join did).
+  const topGame = top ? (await gamesByIds(String(userId), [top._id])).get(String(top._id)) : undefined;
+  const mostPlayed = top && topGame ? [{ ...top, game: topGame }] : [];
 
   return {
     totalMinutes,
@@ -155,7 +148,7 @@ const getGamePlaytime = async (userId: Types.ObjectId, gameId: string) => {
     gameId: new Types.ObjectId(gameId),
   });
 
-  const game = await LibraryGame.findOne({ _id: new Types.ObjectId(gameId), userId }).lean();
+  const game = await findGameRow(String(userId), gameId);
   const totalMinutes = totalPlayedMinutes(game, sessions);
 
   return {

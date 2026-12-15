@@ -1,11 +1,10 @@
 import mongoose from "mongoose";
 import Note from "./Notemodel";
 import activityService from "../activity/activityService";
-import LibraryGame from "../library/LibraryGame";
+import { gameTitleOf } from "../library/gameStore";
 
 /** "Added a note to Hades" reads better in the activity feed than "Added a note". */
-const titleOf = async (userId: string, gameId: unknown) =>
-  ((await LibraryGame.findOne({ _id: String(gameId), userId }).select("title").lean()) as { title?: string } | null)?.title;
+const titleOf = (userId: string, gameId: unknown) => gameTitleOf(userId, String(gameId));
 
 const noteLabel = async (prefix: string, userId: string, gameId: unknown, fallback: string) => {
   const title = await titleOf(userId, gameId);

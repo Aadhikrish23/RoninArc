@@ -1,31 +1,20 @@
 import { NextFunction, Request, Response } from "express";
 import dashboardOverviewService from "./dashboardOverviewService";
-import LibraryGame from "../library/LibraryGame";
+import { gameJson, userGameRows } from "../library/gameStore";
 import Review from "../review/Reviewmodel";
 
 const getDashboardStats = async (req: Request, res: Response) => {
   try {
     const userId = req.user.id;
 
-    const games = await LibraryGame.find({
-      userId: userId,
-    });
-        const continuePlaying = await LibraryGame.find({
-      userId: userId,
-      progressStatus: "playing",
-    }).limit(5);
-    const recentGames = await LibraryGame.find({
-      userId: userId,
-    })
-      .sort({
-        createdAt: -1,
-      })
-      .limit(5);
-    const featuredGame = await LibraryGame.findOne({
-      userId: userId,
-    }).sort({
-      createdAt: -1,
-    });
+    // Oldest first, like the natural order Mongo gave.
+    const rows = await userGameRows(userId);
+    const games: any[] = rows;
+    const continuePlaying = rows.filter((g) => g.progressStatus === "playing").slice(0, 5).map(gameJson);
+    const recentGames = [...rows]
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || (a.id < b.id ? 1 : -1))
+      .slice(0, 5)
+      .map(gameJson);
     const reviews = await Review.find({
       userId,
     });
@@ -37,12 +26,6 @@ const getDashboardStats = async (req: Request, res: Response) => {
             reviews.length
           ).toFixed(1)
         : "0";
-    const highestReview = reviews.sort((a, b) => b.rating - a.rating)[0];
-    let highestRatedGame = null;
-
-    if (highestReview) {
-      highestRatedGame = await LibraryGame.findById(highestReview.gameId);
-    }
     const genreMap: Record<string, number> = {};
 
     games.forEach((game) => {

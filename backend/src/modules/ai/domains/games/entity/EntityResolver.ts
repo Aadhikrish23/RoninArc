@@ -25,7 +25,7 @@ export class EntityResolver {
     const normQuery = this.normalizeQuery(gameName);
 
     if (options?.isBulk) {
-      const games = (await libraryServices.getUserLibrary(userId)) as LibraryGame[];
+      const games = (await libraryServices.getUserLibrary(userId)) as unknown as LibraryGame[];
       const matched = games.filter(g => {
         const titleNorm = this.normalizeQuery(g.title);
         return titleNorm.includes(normQuery) || normQuery.includes(titleNorm);
@@ -57,7 +57,7 @@ export class EntityResolver {
       finalResolutionStatus: "NOT_FOUND",
     };
 
-    const games = (await libraryServices.getUserLibrary(userId)) as LibraryGame[];
+    const games = (await libraryServices.getUserLibrary(userId)) as unknown as LibraryGame[];
     const session = await conversationManager.getOrCreateSession(userId);
 
     // Order: Conversation References -> Learned Memory Aliases -> Static Aliases -> Fuzzy Matching

@@ -2,7 +2,7 @@ import { BaseTool } from "../../../../sdk/BaseTool";
 import { AIToolContext } from "../../../../sdk/AIToolContext";
 import { AIToolResult } from "../../../../sdk/AIToolResult";
 import collectionToolService from "../../services/CollectionToolService";
-import GameLibrary from "../../../../../library/LibraryGame";
+import { gameTitleOf } from "../../../../../library/gameStore";
 import Collection from "../../../../../collection/CollectionModel";
 
 interface RemoveFromCollectionInput {
@@ -12,8 +12,7 @@ interface RemoveFromCollectionInput {
 
 /** The game's real title, for the reply ("Hades II", not the "hades 2" the user typed). */
 async function titleOf(userId: string, gameId: string): Promise<string | undefined> {
-  const game = await GameLibrary.findOne({ _id: gameId, userId }).select("title").lean().catch(() => null);
-  return (game as { title?: string } | null)?.title;
+  return gameTitleOf(userId, gameId).catch(() => undefined);
 }
 
 export class RemoveFromCollectionTool extends BaseTool<

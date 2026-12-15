@@ -1,5 +1,6 @@
 import { Types } from "mongoose";
-import LibraryGame from "../../../../library/LibraryGame";
+import { db } from "../../../../../db/client";
+import { isId } from "../../../../../db/ids";
 import CollectionModel from "../../../../collection/CollectionModel";
 import type { AIClientCapabilities } from "../../../sdk/AIToolContext";
 
@@ -16,10 +17,10 @@ export async function resolvePage(userId: string, client: AIClientCapabilities):
     if (client.pageGameId) {
       const id = client.pageGameId;
       const or: any[] = [];
-      if (Types.ObjectId.isValid(id) && id.length === 24) or.push({ _id: id });
-      if (/^\d+$/.test(id)) or.push({ igdbId: Number(id) });
-      const game = or.length ? await LibraryGame.findOne({ userId: uid, $or: or }).select("title").lean() : null;
-      if (game) page.gameTitle = (game as any).title;
+      if (isId(id)) or.push({ id });
+      if (/^\d{1,9}$/.test(id)) or.push({ igdbId: Number(id) });
+      const game = or.length ? await db().game.findFirst({ where: { userId, OR: or }, select: { title: true } }) : null;
+      if (game) page.gameTitle = game.title;
     }
     if (client.pageCollectionId && Types.ObjectId.isValid(client.pageCollectionId)) {
       const col = await CollectionModel.findOne({ _id: client.pageCollectionId, userId: uid }).select("name").lean();

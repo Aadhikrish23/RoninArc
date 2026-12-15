@@ -1,21 +1,44 @@
 import epicApiService from "./epicApiService";
-import EpicOwnership from "./models/EpicOwnership";
+import { db } from "../../../db/client";
+import { newId } from "../../../db/ids";
+import { workspaceIdFor } from "../../../db/workspace";
 import epicAuthService from "./epicAuthService";
 import { readProviders } from "../../auth/userStore";
 
 const METADATA_REQUESTS_AT_ONCE = 6;
 
-const syncLibrary = async (userId: string) => {
-  // Drop legacy index if it exists to allow duplicate productIds (base game + DLC)
-  try {
-    await EpicOwnership.collection.dropIndex("userId_1_productId_1");
-    console.log("[EpicLibraryService] Dropped legacy unique index userId_1_productId_1");
-  } catch (e) {
-    // Index doesn't exist or already dropped, ignore
-  }
+/** Rows per INSERT: 8 parameters a row. */
+const OWNERSHIP_CHUNK = 500;
 
+/**
+ * Saves what Epic says the user owns: one row per catalog item, created or refreshed (batched `INSERT ... ON CONFLICT`,
+ * since a big library is hundreds of rows). Never touches the metadata the second pass adds (developer, image, slug).
+ */
+async function saveOwnership(userId: string, records: any[]): Promise<number> {
+  if (records.length === 0) return 0;
+  const workspaceId = await workspaceIdFor(userId);
+  for (let start = 0; start < records.length; start += OWNERSHIP_CHUNK) {
+    const params: unknown[] = [];
+    const tuples = records.slice(start, start + OWNERSHIP_CHUNK).map((game) => {
+      params.push(newId(), userId, workspaceId, game.productId ?? null, game.catalogItemId ?? null, game.namespace ?? null, game.appName ?? null, game.sandboxName ?? null);
+      const at = params.length - 7; // $at is the id, then user, workspace, product, catalog item, namespace, app name, title
+      return `($${at}, $${at + 1}, $${at + 2}, $${at + 3}, $${at + 4}, $${at + 5}, $${at + 6}, $${at + 7}, 'epic', true, now(), now())`;
+    });
+    await db().$executeRawUnsafe(
+      `INSERT INTO roninarc.epic_ownerships (id, user_id, workspace_id, product_id, catalog_item_id, namespace, app_name, title, provider, owned, created_at, updated_at)
+       VALUES ${tuples.join(", ")}
+       ON CONFLICT (user_id, catalog_item_id) DO UPDATE SET
+         product_id = EXCLUDED.product_id, namespace = EXCLUDED.namespace, app_name = EXCLUDED.app_name,
+         title = EXCLUDED.title, owned = true, provider = 'epic', updated_at = now()`,
+      ...params,
+    );
+  }
+  return records.length;
+}
+
+const syncLibrary = async (userId: string) => {
   // Reset ownership status before syncing to handle removed/filtered items
-  await EpicOwnership.updateMany({ userId, provider: "epic" }, { $set: { owned: false } });
+  await db().epicOwnership.updateMany({ where: { userId, provider: "epic" }, data: { owned: false } });
 
   const accessToken = await epicAuthService.getValidAccessToken(userId);
 
@@ -44,38 +67,13 @@ const syncLibrary = async (userId: string) => {
 
   let imported = 0;
 
-  for (const game of uniqueGames.values()) {
-    try {
+  try {
+    imported = await saveOwnership(userId, [...uniqueGames.values()]);
+  } catch (error) {
+    // Only the message: a full axios/driver error object can carry request headers and tokens.
+    console.error("[SAVE FAILED]", error instanceof Error ? error.message : "unknown error");
 
-      await EpicOwnership.updateOne(
-        {
-          userId,
-          catalogItemId: game.catalogItemId,
-        },
-        {
-          $set: {
-            userId,
-            productId: game.productId,
-            catalogItemId: game.catalogItemId,
-            namespace: game.namespace,
-            appName: game.appName,
-            title: game.sandboxName,
-            owned: true,
-            provider: "epic",
-          },
-        },
-        {
-          upsert: true,
-        },
-      );
-
-      imported++;
-    } catch (error) {
-      // Only the message: a full axios/mongo error object can carry request headers and tokens.
-      console.error("[SAVE FAILED]", error instanceof Error ? error.message : "unknown error");
-
-      throw error;
-    }
+    throw error;
   }
 
   return {
@@ -87,8 +85,9 @@ const syncLibrary = async (userId: string) => {
 const syncMetadata = async (userId: string) => {
   const accessToken = await epicAuthService.getValidAccessToken(userId);
 
-  const games = await EpicOwnership.find({
-    userId,
+  const games = await db().epicOwnership.findMany({
+    where: { userId },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
 
   let updated = 0;
@@ -116,24 +115,20 @@ const syncMetadata = async (userId: string) => {
           img.type === "DieselGameBox" || img.type === "DieselGameBoxTall",
       );
 
-      await EpicOwnership.updateOne(
-        {
-          _id: game._id,
+      await db().epicOwnership.update({
+        where: { id: game.id },
+        data: {
+          title: item.title,
+
+          description: item.description,
+
+          developer: item.developer,
+
+          imageUrl: heroImage?.url || null,
+
+          productSlug: item.productSlug || null,
         },
-        {
-          $set: {
-            title: item.title,
-
-            description: item.description,
-
-            developer: item.developer,
-
-            imageUrl: heroImage?.url || null,
-
-            productSlug: item.productSlug || null,
-          },
-        },
-      );
+      });
 
       updated++;
     } catch (error) {
@@ -180,6 +175,7 @@ const debugLibrary = async (userId: string) => {
 };
 
 export default {
+  saveOwnership,
   syncLibrary,
   syncMetadata,
   getPlaytimeMinutes,

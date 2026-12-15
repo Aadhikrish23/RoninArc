@@ -1,6 +1,7 @@
 import { Types } from "mongoose";
 
 import Activity from "./ActivityModel";
+import { withGame } from "../library/gameStore";
 
 const createActivity = async (
   userId: string,
@@ -26,8 +27,8 @@ const createActivity = async (
   | "NOTE_CREATED"
   | "NOTE_DELETED",
   message: string,
-  gameId?: Types.ObjectId,
-  collectionId?: Types.ObjectId
+  gameId?: Types.ObjectId | string,
+  collectionId?: Types.ObjectId | string
 ) => {
   return Activity.create({
     userId,
@@ -42,15 +43,16 @@ const getRecentActivities = async (
   userId: string,
   limit = 20
 ) => {
-  return Activity.find({
+  const activities = await Activity.find({
     userId,
   })
     .sort({
       createdAt: -1,
     })
     .limit(limit)
-    .populate({ path: "gameId", match: { userId } })
     .populate({ path: "collectionId", match: { userId } });
+  // The games live in Postgres: what populate({ path: "gameId" }) did, by hand.
+  return withGame(userId, activities);
 };
 
 export default {

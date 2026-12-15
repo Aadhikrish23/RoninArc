@@ -1,6 +1,7 @@
 import { Types } from "mongoose";
 import CollectionModel from "../../../../collection/CollectionModel";
-import LibraryGame from "../../../../library/LibraryGame";
+import { db } from "../../../../../db/client";
+import { idsOf } from "../../../../library/gameStore";
 import { IntentPlan } from "../../../intent/IntentPlan";
 import { IntentType } from "../intent/IntentType";
 import { IntentParameterType } from "../../../intent/IntentParameterType";
@@ -159,7 +160,8 @@ export async function preRoute({ userId, requestId, message, client, session, re
   const bulk = parseBulkStatus(message, requestContext.library.collections, recentExchanges.get(userId), page.collectionName);
   if (bulk) {
     const col = (await CollectionModel.findOne({ userId: new Types.ObjectId(userId), name: bulk.collection }).select("gameIds").lean()) as any;
-    const games = ((await LibraryGame.find({ _id: { $in: col?.gameIds ?? [] }, userId: new Types.ObjectId(userId) }).select("title").lean()) as any[]).map((g) => g.title as string);
+    const ids = idsOf(col?.gameIds ?? []);
+    const games = (await db().game.findMany({ where: { id: { in: ids }, userId }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { title: true } })).map((g) => g.title);
     if (games.length === 0) return reply({ success: true, message: `"${bulk.collection}" has no games in it, so nothing changed.` });
     const intents = games.map((title) => ({
       type: IntentType.SetStatus,

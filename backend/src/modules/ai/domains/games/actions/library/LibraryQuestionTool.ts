@@ -3,7 +3,8 @@ import { Types } from "mongoose";
 import { BaseTool } from "../../../../sdk/BaseTool";
 import { AIToolContext } from "../../../../sdk/AIToolContext";
 import { AIToolResult } from "../../../../sdk/AIToolResult";
-import LibraryGame from "../../../../../library/LibraryGame";
+import { db } from "../../../../../../db/client";
+import { withGame, withMongoId } from "../../../../../library/gameStore";
 import Review from "../../../../../review/Reviewmodel";
 import Note from "../../../../../notes/Notemodel";
 import CollectionModel from "../../../../../collection/CollectionModel";
@@ -66,7 +67,13 @@ export class LibraryQuestionTool extends BaseTool<LibraryQuestionInput, any> {
   async execute(input: LibraryQuestionInput, context: AIToolContext): Promise<AIToolResult<any>> {
     const q = (input.question || "").toLowerCase();
     const uid = new Types.ObjectId(context.userId);
-    const games = await LibraryGame.find({ userId: uid }).sort({ createdAt: -1 }).select("title progressStatus createdAt providers").lean();
+    const games = (
+      await db().game.findMany({
+        where: { userId: context.userId },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        select: { id: true, title: true, progressStatus: true, createdAt: true, providers: true },
+      })
+    ).map(withMongoId);
 
     if (games.length === 0) {
       return this.success({ total: 0 }, "Your library is empty so far. Tell me a game to add, like \"add Hades\".");
@@ -127,7 +134,7 @@ export class LibraryQuestionTool extends BaseTool<LibraryQuestionInput, any> {
     }
 
     if (has("top", "best", "favou?rite", "highest", "rated", "rating")) {
-      const reviews = await Review.find({ userId: uid }).sort({ rating: -1 }).limit(5).populate({ path: "gameId", select: "title", match: { userId: uid } }).lean();
+      const reviews = await withGame(context.userId, await Review.find({ userId: uid }).sort({ rating: -1 }).limit(5).lean());
       const rated = reviews.filter((r: any) => r.gameId?.title).map((r: any) => `${r.gameId.title} (${r.rating}/10)`);
       return this.success({ rated }, rated.length
         ? `Your top rated: ${listTitles(rated)}.`
@@ -170,7 +177,7 @@ export class LibraryQuestionTool extends BaseTool<LibraryQuestionInput, any> {
       const label = STATUS_LABEL[status].toLowerCase();
       // "what have i beaten and what did i rate them": the ratings go with the list.
       if (titles.length && has("rate", "rating", "score")) {
-        const reviews = await Review.find({ userId: uid }).populate({ path: "gameId", select: "title", match: { userId: uid } }).lean();
+        const reviews = await withGame(context.userId, await Review.find({ userId: uid }).lean());
         const ratingOf = new Map(reviews.filter((r: any) => r.gameId?.title).map((r: any) => [r.gameId.title as string, r.rating as number]));
         titles = titles.map((t) => (ratingOf.has(t) ? `${t} (${ratingOf.get(t)}/10)` : `${t} (not rated)`));
       }

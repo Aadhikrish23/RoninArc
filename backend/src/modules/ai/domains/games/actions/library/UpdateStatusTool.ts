@@ -2,7 +2,7 @@ import { BaseTool } from "../../../../sdk/BaseTool";
 import { AIToolContext } from "../../../../sdk/AIToolContext";
 import { AIToolResult } from "../../../../sdk/AIToolResult";
 import libraryToolService from "../../services/LibraryToolService";
-import gameLibrarymodel from "../../../../../library/LibraryGame";
+import { findGameRow, gameJson } from "../../../../../library/gameStore";
 
 interface UpdateStatusInput {
   gameId: string;
@@ -30,10 +30,7 @@ export class UpdateStatusTool extends BaseTool<
     input: UpdateStatusInput,
     context: AIToolContext,
   ): Promise<AIToolResult<any>> {
-    const gameObj = await gameLibrarymodel.findOne({
-      _id: input.gameId,
-      userId: context.userId,
-    });
+    const gameObj = await findGameRow(context.userId, input.gameId);
 
     if (!gameObj) {
       return this.failure("Game not found in library.");
@@ -46,7 +43,7 @@ export class UpdateStatusTool extends BaseTool<
         ? `${gameObj.title} is already completed.`
         : `${gameObj.title} is already marked as ${displayStatus}.`;
       return this.success(
-        gameObj.toObject(),
+        gameJson(gameObj),
         message,
         { alreadyInStatus: true }
       );

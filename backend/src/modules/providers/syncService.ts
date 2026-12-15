@@ -1,7 +1,8 @@
 import metadataEnrichmentService from "../library/metadataEnrichmentService";
-import mongoose from "mongoose";
-import EpicOwnership from "./epic/models/EpicOwnership";
-import gameLibrarymodel, { type IGameLibrary } from "../library/LibraryGame";
+import { db } from "../../db/client";
+import { touch } from "../../db/touch";
+import { workspaceIdFor } from "../../db/workspace";
+import { insertGames, userGameRows, type GameInsert } from "../library/gameStore";
 import Review from "../review/Reviewmodel";
 import activityService from "../activity/activityService";
 import { normalizeTitle, isNonGame } from "./shared/matcher/matcher";
@@ -35,10 +36,84 @@ export interface SyncProviderGamesParams {
   ownerships: SyncGameInput[];
 }
 
+/** The writes of one run: no network inside, so they can share one transaction. */
+const TX = { maxWait: 60_000, timeout: 300_000 };
+
+/**
+ * One import at a time per user. Games have no unique index to stop two runs (a connect and a re-sync, say) from both
+ * finding "no such game yet" and both adding it, so the runs queue up instead.
+ */
+const queues = new Map<string, Promise<unknown>>();
+function exclusive<T>(userId: string, run: () => Promise<T>): Promise<T> {
+  const result = (queues.get(userId) ?? Promise.resolve()).catch(() => undefined).then(run);
+  const tail = result.catch(() => undefined);
+  queues.set(userId, tail);
+  void tail.then(() => {
+    if (queues.get(userId) === tail) queues.delete(userId);
+  });
+  return result;
+}
+
+/** A change to a game that is already in the library: the new values of the columns that change. */
+interface Update {
+  id: string;
+  data: Record<string, unknown>;
+}
+
+/** What a run writes: updates to existing games, and new games (one per provider game id). */
+class Writes {
+  readonly updates: Update[] = [];
+  readonly inserts: { providerGameId: string; row: GameInsert; title: string }[] = [];
+  private readonly insertAt = new Map<string, number>();
+
+  update(id: string, data: Record<string, unknown>) {
+    // JSON columns take plain JSON: the Dates inside `providers` become the ISO strings they are stored as.
+    this.updates.push({ id, data: JSON.parse(JSON.stringify(data)) });
+  }
+
+  /** A game the library does not have yet. A second one with the same provider game id replaces the first, as the upsert it replaces did. */
+  insert(providerGameId: string, row: GameInsert) {
+    const at = this.insertAt.get(providerGameId);
+    const entry = { providerGameId, row, title: row.title };
+    if (at === undefined) {
+      this.insertAt.set(providerGameId, this.inserts.length);
+      this.inserts.push(entry);
+    } else {
+      this.inserts[at] = entry;
+    }
+  }
+
+  get size() {
+    return this.updates.length + this.inserts.length;
+  }
+
+  /** Applies everything in one transaction. Returns the new games' ids, in the order they were added. */
+  async apply(userId: string): Promise<{ id: string; title: string }[]> {
+    if (this.size === 0) return [];
+    const workspaceId = await workspaceIdFor(userId);
+    const ids: string[] = [];
+    await db().$transaction(async (tx) => {
+      for (const { id, data } of this.updates) await tx.game.update({ where: { id }, data: touch(data) as never });
+      ids.push(...(await insertGames(userId, this.inserts.map((i) => i.row), { client: tx, workspaceId })));
+    }, TX);
+    return ids.map((id, index) => ({ id, title: this.inserts[index].title }));
+  }
+}
+
+const providersOf = (game: any): Record<string, any> => (game.providers && typeof game.providers === "object" ? game.providers : {});
+const withoutProvider = (game: any, provider: string) => {
+  const { [provider]: _removed, ...rest } = providersOf(game);
+  return rest;
+};
+
 /**
  * Generic provider-agnostic synchronization pipeline.
  */
-export async function syncProviderGames({
+export function syncProviderGames(params: SyncProviderGamesParams) {
+  return exclusive(params.userId, () => runProviderSync(params));
+}
+
+async function runProviderSync({
   provider,
   userId,
   ownerships,
@@ -59,8 +134,7 @@ export async function syncProviderGames({
   console.log("Filtered games:", filteredGames.length);
 
   // Load existing library once for in-memory matching
-  const existingGames = await gameLibrarymodel.find({ userId });
-  
+  const existingGames: any[] = await userGameRows(userId);
 
   const matchedDbIds = new Set<string>();
 
@@ -77,9 +151,9 @@ export async function syncProviderGames({
 
     // Priority 1: Match by providers.[provider].providerGameId
     let found = existingGames.find(
-      (g) => g.providers?.[provider]?.providerGameId === game.providerGameId,
+      (g) => providersOf(g)[provider]?.providerGameId === game.providerGameId,
     );
-    if (found && !matchedDbIds.has(found._id.toString())) {
+    if (found && !matchedDbIds.has(found.id)) {
       matchedGame = found;
     }
 
@@ -89,7 +163,7 @@ export async function syncProviderGames({
         (g) =>
           g.provider === provider && g.providerGameId === game.providerGameId,
       );
-      if (found && !matchedDbIds.has(found._id.toString())) {
+      if (found && !matchedDbIds.has(found.id)) {
         matchedGame = found;
       }
     }
@@ -97,7 +171,7 @@ export async function syncProviderGames({
     // Priority 3: Match by normalizedTitle
     if (!matchedGame) {
       found = existingGames.find((g) => g.normalizedTitle === normTitle);
-      if (found && !matchedDbIds.has(found._id.toString())) {
+      if (found && !matchedDbIds.has(found.id)) {
         matchedGame = found;
       }
     }
@@ -105,13 +179,13 @@ export async function syncProviderGames({
     // Priority 4: Match by providerTitle
     if (!matchedGame) {
       found = existingGames.find((g) => g.providerTitle === game.title);
-      if (found && !matchedDbIds.has(found._id.toString())) {
+      if (found && !matchedDbIds.has(found.id)) {
         matchedGame = found;
       }
     }
 
     if (matchedGame) {
-      matchedDbIds.add(matchedGame._id.toString());
+      matchedDbIds.add(matchedGame.id);
     }
 
     return {
@@ -121,8 +195,9 @@ export async function syncProviderGames({
     };
   });
 
-  // Prepare Bulk Write operations
-  const bulkOps = processedGames.map((item) => {
+  // Prepare the writes
+  const writes = new Writes();
+  for (const item of processedGames) {
     const { game, normTitle, matchedGame } = item;
 
     // Gather existing artwork sources
@@ -149,18 +224,13 @@ export async function syncProviderGames({
         : game.tags || [];
 
     // Preserve existing installation state during online ownership sync if it already exists in the matched game document
-    const existingInstalled =
-      matchedGame?.providers?.[provider]?.installed ?? false;
-    const existingInstallPath =
-      matchedGame?.providers?.[provider]?.installPath ?? "";
-    const existingExecutable =
-      matchedGame?.providers?.[provider]?.executable ?? "";
-    const existingLauncher =
-      matchedGame?.providers?.[provider]?.launcher ?? provider;
-    const existingManifestId =
-      matchedGame?.providers?.[provider]?.manifestId ?? "";
+    const existingProvider = matchedGame ? providersOf(matchedGame)[provider] : undefined;
+    const existingInstalled = existingProvider?.installed ?? false;
+    const existingInstallPath = existingProvider?.installPath ?? "";
+    const existingExecutable = existingProvider?.executable ?? "";
+    const existingLauncher = existingProvider?.launcher ?? provider;
+    const existingManifestId = existingProvider?.manifestId ?? "";
 
-    const existingProvider = matchedGame?.providers?.[provider];
     const namespace = game.namespace || existingProvider?.namespace;
     const appName = game.appName || existingProvider?.appName;
     const productSlug = game.productSlug || existingProvider?.productSlug;
@@ -205,8 +275,8 @@ export async function syncProviderGames({
 
     if (matchedGame) {
       // Update existing game. Never overwrite user-managed fields or existing enrichment data!
-      const updateData: any = {
-        [`providers.${provider}`]: providerOwnershipInfo,
+      writes.update(matchedGame.id, {
+        providers: { ...providersOf(matchedGame), [provider]: providerOwnershipInfo },
         // Sync legacy compatibility fields
         provider,
         providerGameId: game.providerGameId,
@@ -215,96 +285,57 @@ export async function syncProviderGames({
         description,
         developer,
         tags,
-        "artwork.selectedSource": selectedSource,
-        "artwork.sources": artworkSources,
+        artwork: { ...(matchedGame.artwork ?? {}), selectedSource, sources: artworkSources },
         ...(startedStatus ? { progressStatus: startedStatus } : {}),
-      };
-
-      return {
-        updateOne: {
-          filter: { _id: matchedGame._id },
-          update: {
-            $set: updateData,
-          },
-        },
-      };
+      });
     } else {
       // New game insertion - default progressStatus to "none"
-      return {
-        updateOne: {
-          filter: {
-            userId: new mongoose.Types.ObjectId(userId),
-            // Match legacy compatibility fields or the specific provider key to avoid duplicates
-            $or: [
-              { provider, providerGameId: game.providerGameId },
-              { [`providers.${provider}.providerGameId`]: game.providerGameId },
-            ],
-          },
-          update: {
-            $setOnInsert: {
-              userId: new mongoose.Types.ObjectId(userId),
-              progressStatus: startedStatus ?? "none",
-              exePath: "",
-              rating: null,
-            },
-            $set: {
-              title: game.title,
-              provider,
-              providerGameId: game.providerGameId,
-              providerTitle: game.title,
-              normalizedTitle: normTitle,
-              description,
-              developer,
-              tags,
-              [`providers.${provider}`]: providerOwnershipInfo,
-              artwork: {
-                selectedSource,
-                sources: artworkSources,
-              },
-            },
-          },
-          upsert: true,
+      writes.insert(game.providerGameId, {
+        title: game.title.trim(),
+        provider,
+        providerGameId: game.providerGameId,
+        providerTitle: game.title,
+        normalizedTitle: normTitle,
+        description,
+        developer,
+        tags,
+        progressStatus: startedStatus ?? "none",
+        exePath: "",
+        providers: { [provider]: providerOwnershipInfo },
+        artwork: {
+          selectedSource,
+          sources: artworkSources,
         },
-      };
+      });
     }
-  });
-  console.log("Bulk operations:", bulkOps.length);
-  // Execute single bulkWrite()
-  if (bulkOps.length > 0) {
-    
-    console.log("Executing bulkWrite...");
-    const result = await gameLibrarymodel.bulkWrite(bulkOps);
-   console.log(result);
+  }
+  console.log("Writes:", writes.size);
+  if (writes.size > 0) {
+    console.log("Writing games...");
+    const added = await writes.apply(userId);
 
-    // Create Activity logs for newly upserted games
-    if (result && result.upsertedIds) {
-      for (const [indexStr, id] of Object.entries(result.upsertedIds)) {
-        const index = parseInt(indexStr, 10);
-        const item = processedGames[index];
-        if (item) {
-          await activityService.createActivity(
-            userId,
-            "GAME_ADDED",
-            `Imported ${item.game.title} from ${provider.toUpperCase()}`,
-            id as any,
-          );
-        }
-      }
+    // Create Activity logs for newly added games
+    for (const { id, title } of added) {
+      await activityService.createActivity(
+        userId,
+        "GAME_ADDED",
+        `Imported ${title} from ${provider.toUpperCase()}`,
+        id,
+      );
     }
   }
 
   // Phase 4: Clean up games that are no longer owned on this provider
-  const allProviderGames = await gameLibrarymodel.find({
-    userId,
-    $or: [{ [`providers.${provider}`]: { $exists: true } }, { provider }],
-  });
+  const allProviderGames = (await userGameRows(userId)).filter(
+    (g: any) => providersOf(g)[provider] !== undefined || g.provider === provider,
+  );
   const ownedProviderIds = new Set(
     filteredGames.map(g => g.providerGameId)
 );
 
-  const missingGames = allProviderGames.filter((g) => {
+  const missingGames = allProviderGames.filter((g: any) => {
     const providerGameId =
-        g.providers?.[provider]?.providerGameId ??
+        providersOf(g)[provider]?.providerGameId ??
         g.providerGameId;
 
     return !ownedProviderIds.has(providerGameId);
@@ -322,7 +353,7 @@ export async function syncProviderGames({
 
     for (const game of missingGames) {
       // Check if there are other providers
-      const otherProviders = Object.keys(game.providers || {}).filter(
+      const otherProviders = Object.keys(providersOf(game)).filter(
         (p) => p !== provider,
       );
 
@@ -331,7 +362,7 @@ export async function syncProviderGames({
         // we can safely delete it. Otherwise, we just clear the provider fields.
         const reviewExists = await Review.exists({
           userId,
-          gameId: game._id,
+          gameId: game.id,
         });
         if (
           (game.progressStatus === "none" ||
@@ -340,35 +371,31 @@ export async function syncProviderGames({
           !game.exePath &&
           !game.priorMinutes
         ) {
-          await gameLibrarymodel.deleteOne({ _id: game._id });
+          await db().game.deleteMany({ where: { id: game.id } });
           console.log(
             `[SyncService] Deleted game document for no-longer-owned game: "${game.title}"`,
           );
         } else {
           // Keep the game but make it a manual game
-          await gameLibrarymodel.updateOne(
-            { _id: game._id },
-            {
-              $unset: { [`providers.${provider}`]: "" },
-              $set: {
-                provider: "manual",
-                providerGameId: null,
-                providerTitle: null,
-              },
-            },
-          );
+          await db().game.update({
+            where: { id: game.id },
+            data: touch({
+              providers: withoutProvider(game, provider),
+              provider: "manual",
+              providerGameId: null,
+              providerTitle: null,
+            }),
+          });
           console.log(
             `[SyncService] Converted game to manual: "${game.title}"`,
           );
         }
       } else {
         // Other providers exist, just remove this provider's ownership info
-        await gameLibrarymodel.updateOne(
-          { _id: game._id },
-          {
-            $unset: { [`providers.${provider}`]: "" },
-          },
-        );
+        await db().game.update({
+          where: { id: game.id },
+          data: touch({ providers: withoutProvider(game, provider) }),
+        });
         console.log(
           `[SyncService] Removed provider "${provider}" from game: "${game.title}"`,
         );
@@ -377,13 +404,6 @@ export async function syncProviderGames({
   }
 
   console.log(`[SyncService] Completed sync run for provider "${provider}".`);
-  if (bulkOps.length > 0) {
-    console.log(
-      `[SyncService] Committing ${bulkOps.length} bulk updates to MongoDB...`,
-    );
-
-    console.log(`[SyncService] Completed sync run for provider "${provider}".`);
-  }
 
   // Imported games arrive with no tags or ratings: fetch them in the background.
   void metadataEnrichmentService.enrichLibrary(userId);
@@ -392,19 +412,19 @@ export async function syncProviderGames({
  * Epic Games specific synchronization wrapper.
  */
 export async function syncEpicGames(userId: string, localGames: any[] = [], playtime = new Map<string, number>()) {
-    console.log("========== ENTERED syncEpicGames ==========");
-  const epicGames = await EpicOwnership.find({ userId, owned: true });
+  const epicGames = await db().epicOwnership.findMany({
+    where: { userId, owned: true },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+  });
   console.log("Epic games found:", epicGames.length);
-  
-  console.log(epicGames[0]);
 
   const gamesInput: SyncGameInput[] = epicGames.map((g) => {
-    
+
     // Match local scanned installed games by catalogItemId
     const local = localGames.find((l) => l.catalogItemId === g.catalogItemId);
 
     return {
-      providerGameId: g.catalogItemId || g.productId,
+      providerGameId: (g.catalogItemId || g.productId) as string,
       title: g.title || "",
       description: g.description || undefined,
       imageURL: g.imageUrl || undefined,
@@ -422,8 +442,6 @@ export async function syncEpicGames(userId: string, localGames: any[] = [], play
     };
   });
   console.log("Games Input:", gamesInput.length);
-    console.log(gamesInput[0]);
-console.log("Calling syncProviderGames...");
   await syncProviderGames({
     provider: "epic",
     userId,
@@ -434,59 +452,63 @@ console.log("Calling syncProviderGames...");
 /**
  * Clean up provider ownership fields when disconnecting a provider.
  */
-export async function disconnectProviderGames(
-  userId: string,
-  provider: string,
-) {
+export function disconnectProviderGames(userId: string, provider: string) {
+  return exclusive(userId, () => runDisconnect(userId, provider));
+}
+
+async function runDisconnect(userId: string, provider: string) {
   console.log(
     `[SyncService] Disconnecting provider "${provider}" for user ${userId}`,
   );
-  const games = await gameLibrarymodel.find({
-    userId,
-    $or: [{ [`providers.${provider}`]: { $exists: true } }, { provider: provider as IGameLibrary["provider"] }],
-  });
+  const games = (await userGameRows(userId)).filter(
+    (g: any) => providersOf(g)[provider] !== undefined || g.provider === provider,
+  );
 
   for (const game of games) {
-    const otherProviders = Object.keys(game.providers || {}).filter(
+    const otherProviders = Object.keys(providersOf(game)).filter(
       (p) => p !== provider,
     );
 
     if (otherProviders.length === 0) {
-      const reviewExists = await Review.exists({ userId, gameId: game._id });
+      const reviewExists = await Review.exists({ userId, gameId: game.id });
       if (
         (game.progressStatus === "none" || game.progressStatus === "plan") &&
         !reviewExists &&
         !game.exePath
       ) {
-        await gameLibrarymodel.deleteOne({ _id: game._id });
+        await db().game.deleteMany({ where: { id: game.id } });
         console.log(
           `[SyncService] Deleted game document during disconnect: "${game.title}"`,
         );
       } else {
-        await gameLibrarymodel.updateOne(
-          { _id: game._id },
-          {
-            $unset: { [`providers.${provider}`]: "" },
-            $set: {
-              provider: "manual",
-              providerGameId: null,
-              providerTitle: null,
-            },
-          },
-        );
+        await db().game.update({
+          where: { id: game.id },
+          data: touch({
+            providers: withoutProvider(game, provider),
+            provider: "manual",
+            providerGameId: null,
+            providerTitle: null,
+          }),
+        });
       }
     } else {
-      await gameLibrarymodel.updateOne(
-        { _id: game._id },
-        {
-          $unset: { [`providers.${provider}`]: "" },
-        },
-      );
+      await db().game.update({
+        where: { id: game.id },
+        data: touch({ providers: withoutProvider(game, provider) }),
+      });
     }
   }
 }
 
-export async function syncInstallationsOnly(
+export function syncInstallationsOnly(
+  userId: string,
+  provider: string,
+  localGames: SyncGameInput[],
+) {
+  return exclusive(userId, () => runInstallationsOnly(userId, provider, localGames));
+}
+
+async function runInstallationsOnly(
   userId: string,
   provider: string,
   localGames: SyncGameInput[],
@@ -496,13 +518,12 @@ export async function syncInstallationsOnly(
   );
 
   // 1. Get all library games for this user that currently have this provider defined
-  const existingGames = await gameLibrarymodel.find({
-    userId,
-    $or: [{ [`providers.${provider}`]: { $exists: true } }, { provider: provider as IGameLibrary["provider"] }],
-  });
+  const existingGames: any[] = (await userGameRows(userId)).filter(
+    (g: any) => providersOf(g)[provider] !== undefined || g.provider === provider,
+  );
 
   const matchedDbIds = new Set<string>();
-  const bulkOps = [];
+  const writes = new Writes();
   let updated = 0;
   let installedCount = 0;
   let removedCount = 0;
@@ -513,9 +534,9 @@ export async function syncInstallationsOnly(
     let matchedGame: any = null;
 
     let found = existingGames.find(
-      (g) => g.providers?.[provider]?.providerGameId === game.providerGameId,
+      (g) => providersOf(g)[provider]?.providerGameId === game.providerGameId,
     );
-    if (found && !matchedDbIds.has(found._id.toString())) {
+    if (found && !matchedDbIds.has(found.id)) {
       matchedGame = found;
     }
 
@@ -524,30 +545,30 @@ export async function syncInstallationsOnly(
         (g) =>
           g.provider === provider && g.providerGameId === game.providerGameId,
       );
-      if (found && !matchedDbIds.has(found._id.toString())) {
+      if (found && !matchedDbIds.has(found.id)) {
         matchedGame = found;
       }
     }
 
     if (!matchedGame) {
       found = existingGames.find((g) => g.normalizedTitle === normTitle);
-      if (found && !matchedDbIds.has(found._id.toString())) {
+      if (found && !matchedDbIds.has(found.id)) {
         matchedGame = found;
       }
     }
 
     if (!matchedGame) {
       found = existingGames.find((g) => g.providerTitle === game.title);
-      if (found && !matchedDbIds.has(found._id.toString())) {
+      if (found && !matchedDbIds.has(found.id)) {
         matchedGame = found;
       }
     }
 
     if (matchedGame) {
-      matchedDbIds.add(matchedGame._id.toString());
+      matchedDbIds.add(matchedGame.id);
       installedCount++;
 
-      const current = matchedGame.providers?.[provider] || {};
+      const current = providersOf(matchedGame)[provider] || {};
       const hasChanged =
         current.installed !== true ||
         current.installPath !== game.installPath ||
@@ -559,18 +580,17 @@ export async function syncInstallationsOnly(
         updated++;
       }
 
-      bulkOps.push({
-        updateOne: {
-          filter: { _id: matchedGame._id },
-          update: {
-            $set: {
-              [`providers.${provider}.installed`]: true,
-              [`providers.${provider}.installPath`]: game.installPath || "",
-              [`providers.${provider}.executable`]: game.executable || "",
-              [`providers.${provider}.launcher`]: game.launcher || provider,
-              [`providers.${provider}.manifestId`]: game.manifestId || "",
-              [`providers.${provider}.syncedAt`]: new Date(),
-            },
+      writes.update(matchedGame.id, {
+        providers: {
+          ...providersOf(matchedGame),
+          [provider]: {
+            ...current,
+            installed: true,
+            installPath: game.installPath || "",
+            executable: game.executable || "",
+            launcher: game.launcher || provider,
+            manifestId: game.manifestId || "",
+            syncedAt: new Date(),
           },
         },
       });
@@ -585,46 +605,33 @@ export async function syncInstallationsOnly(
         }
         const selectedSource = game.imageURL ? provider : "manual";
 
-        bulkOps.push({
-          updateOne: {
-            filter: {
-              userId: new mongoose.Types.ObjectId(userId),
-              [`providers.${provider}.providerGameId`]: game.providerGameId,
+        writes.insert(game.providerGameId, {
+          title: game.title.trim(),
+          progressStatus: "none",
+          exePath: "",
+          provider,
+          providerGameId: game.providerGameId,
+          providerTitle: game.title,
+          normalizedTitle: normTitle,
+          description: "",
+          developer: "",
+          tags: [],
+          providers: {
+            [provider]: {
+              providerGameId: game.providerGameId,
+              providerTitle: game.title,
+              owned: true,
+              installed: true,
+              installPath: game.installPath || "",
+              launcher: game.launcher || provider,
+              manifestId: game.manifestId || "",
+              executable: game.executable || "",
+              syncedAt: new Date(),
             },
-            update: {
-              $setOnInsert: {
-                userId: new mongoose.Types.ObjectId(userId),
-                progressStatus: "none",
-                exePath: "",
-                rating: null,
-              },
-              $set: {
-                title: game.title,
-                provider,
-                providerGameId: game.providerGameId,
-                providerTitle: game.title,
-                normalizedTitle: normTitle,
-                description: "",
-                developer: "",
-                tags: [],
-                [`providers.${provider}`]: {
-                  providerGameId: game.providerGameId,
-                  providerTitle: game.title,
-                  owned: true,
-                  installed: true,
-                  installPath: game.installPath || "",
-                  launcher: game.launcher || provider,
-                  manifestId: game.manifestId || "",
-                  executable: game.executable || "",
-                  syncedAt: new Date(),
-                },
-                artwork: {
-                  selectedSource,
-                  sources: artworkSources,
-                },
-              },
-            },
-            upsert: true,
+          },
+          artwork: {
+            selectedSource,
+            sources: artworkSources,
           },
         });
       }
@@ -633,28 +640,21 @@ export async function syncInstallationsOnly(
 
   // 3. Mark games missing from scan as uninstalled
   const missingGames = existingGames.filter(
-    (g) => !matchedDbIds.has(g._id.toString()),
+    (g) => !matchedDbIds.has(g.id),
   );
   for (const game of missingGames) {
-    const current = game.providers?.[provider] || {};
+    const current = providersOf(game)[provider] || {};
     if (current.installed) {
       removedCount++;
       updated++;
-      bulkOps.push({
-        updateOne: {
-          filter: { _id: game._id },
-          update: {
-            $set: {
-              [`providers.${provider}.installed`]: false,
-            },
-          },
-        },
+      writes.update(game.id, {
+        providers: { ...providersOf(game), [provider]: { ...current, installed: false } },
       });
     }
   }
 
-  if (bulkOps.length > 0) {
-    await gameLibrarymodel.bulkWrite(bulkOps);
+  if (writes.size > 0) {
+    await writes.apply(userId);
   }
 
   return {

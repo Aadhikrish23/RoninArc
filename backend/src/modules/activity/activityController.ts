@@ -2,7 +2,7 @@ import { Request, Response } from "express";
 import { Types } from "mongoose";
 
 import activityService from "./activityService";
-import gameLibrarymodel from "../library/LibraryGame";
+import { findGameRow } from "../library/gameStore";
 
 const getRecentActivities = async (
   req: Request,
@@ -44,11 +44,7 @@ const recordLaunch = async (
       });
     }
 
-    const game =
-      await gameLibrarymodel.findOne({
-        _id: gameId,
-        userId: userId,
-      });
+    const game = await findGameRow(userId, gameId);
 
     if (!game) {
       return res.status(404).json({
@@ -61,7 +57,7 @@ const recordLaunch = async (
       userId,
       "GAME_LAUNCHED",
       `Launched ${game.title}`,
-      game._id as any
+      game.id
     );
 
     return res.status(200).json({

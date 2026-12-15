@@ -3,7 +3,8 @@ import { Types } from "mongoose";
 import CollectionModel from "../../../../collection/CollectionModel";
 import Note from "../../../../notes/Notemodel";
 import Review from "../../../../review/Reviewmodel";
-import LibraryGame from "../../../../library/LibraryGame";
+import { db } from "../../../../../db/client";
+import { gameByTitle, withGame, withGameList, withMongoId } from "../../../../library/gameStore";
 import igdbService from "../../../../igdb/igdbService";
 import { rankByTitle } from "../../../../igdb/titleMatch";
 import { gameFacts, gamesInQuestion, playtimeFor } from "./GameFacts";
@@ -64,8 +65,7 @@ export function gameFor(question: string, ctx: DirectAnswerContext): string | un
   );
 }
 
-const libraryGame = (userId: string, title: string) =>
-  LibraryGame.findOne({ userId: new Types.ObjectId(userId), title }).lean() as Promise<any>;
+const libraryGame = (userId: string, title: string) => gameByTitle(userId, title);
 
 async function describeCollection(question: string, ctx: DirectAnswerContext): Promise<string | undefined> {
   if (!COLLECTION_CONTENTS.test(question) || ACTION.test(question)) return undefined;
@@ -79,10 +79,9 @@ async function describeCollection(question: string, ctx: DirectAnswerContext): P
     const have = ctx.collections.length ? ` Your collections: ${ctx.collections.map((c) => `"${c}"`).join(", ")}.` : " You don't have any collections yet.";
     return `I couldn't find a collection called "${asked}".${have}`;
   }
-  const col = await CollectionModel.findOne({ userId: new Types.ObjectId(ctx.userId), name })
-    .populate<{ gameIds: { title: string }[] }>({ path: "gameIds", select: "title" })
-    .lean();
-  if (!col) return undefined;
+  const found = await CollectionModel.findOne({ userId: new Types.ObjectId(ctx.userId), name }).lean();
+  if (!found) return undefined;
+  const [col] = await withGameList(ctx.userId, [found]);
   const titles = (col.gameIds ?? []).map((g: any) => g?.title).filter(Boolean) as string[];
   if (titles.length === 0) return `**${col.name}** is empty right now.`;
   const list = titles.map((t) => `- ${t}`).join("\n");
@@ -139,7 +138,11 @@ async function describeFeature(question: string, ctx: DirectAnswerContext): Prom
   const feature = FEATURES.find(([re]) => re.test(question));
   if (!feature || !MY_LIBRARY.test(question) || ACTION.test(question)) return undefined;
   const [, label, slugs] = feature;
-  const games = (await LibraryGame.find({ userId: new Types.ObjectId(ctx.userId), "styleTags.0": { $exists: true } }).select("title styleTags progressStatus").lean()) as any[];
+  const games = await db().game.findMany({
+    where: { userId: ctx.userId, NOT: { styleTags: { isEmpty: true } } },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: { title: true, styleTags: true, progressStatus: true },
+  });
   const tagged = games.map((g) => ({ title: g.title as string, status: g.progressStatus, tags: g.styleTags as string[] }));
   let matches = tagged.filter((g) => g.tags.some((t) => slugs.includes(t)) && g.status !== "dropped");
   const easy = EASY.test(question);
@@ -153,7 +156,7 @@ async function describeFeature(question: string, ctx: DirectAnswerContext): Prom
 
 async function describeFavourite(question: string, ctx: DirectAnswerContext): Promise<string | undefined> {
   if (!FAVOURITE.test(question) || !MY_LIBRARY.test(question) || ACTION.test(question) || /\b(like|similar|recommend|suggest)\b/i.test(question)) return undefined;
-  const reviews = (await Review.find({ userId: new Types.ObjectId(ctx.userId) }).sort({ rating: -1, updatedAt: -1 }).populate({ path: "gameId", select: "title tags", match: { userId: new Types.ObjectId(ctx.userId) } }).lean()) as any[];
+  const reviews = (await withGame(ctx.userId, await Review.find({ userId: new Types.ObjectId(ctx.userId) }).sort({ rating: -1, updatedAt: -1 }).lean())) as any[];
   const rated = reviews.filter((r) => r.gameId?.title);
   // "whats my fav genre based on my ratings": the genre of the games rated highest, not a game list.
   if (/\bgenres?\b/i.test(question) && rated.length > 0) {
@@ -195,10 +198,9 @@ async function describeInCollection(question: string, ctx: DirectAnswerContext):
   if (!name) return undefined;
   const title = namedTitles(m[1], ctx.owned)[0] ?? franchiseMatch(m[1], ctx.owned);
   if (!title) return undefined;
-  const col = (await CollectionModel.findOne({ userId: new Types.ObjectId(ctx.userId), name })
-    .populate<{ gameIds: { title: string }[] }>({ path: "gameIds", select: "title" })
-    .lean()) as any;
-  if (!col) return undefined;
+  const found = await CollectionModel.findOne({ userId: new Types.ObjectId(ctx.userId), name }).lean();
+  if (!found) return undefined;
+  const [col] = await withGameList(ctx.userId, [found]);
   const has = (col.gameIds ?? []).some((g: any) => g?.title === title);
   return has ? `Yes, ${title} is in "${col.name}".` : `No, ${title} isn't in "${col.name}" yet. Say "put ${title} in ${col.name}" to add it.`;
 }
@@ -272,7 +274,7 @@ const PLAYING_NAMES_GAME = /\bplaying\s+(?!(?:rn|right now|now|at the moment|cur
 async function describePlaying(question: string, ctx: DirectAnswerContext): Promise<string | undefined> {
   if (!PLAYING_NOW.test(question)) return undefined;
   if (!/\bwhat am i (playing|on)\b/i.test(question) && PLAYING_NAMES_GAME.test(question)) return undefined;
-  const playing = (await LibraryGame.find({ userId: new Types.ObjectId(ctx.userId), progressStatus: "playing" }).select("title").lean()) as any[];
+  const playing = await db().game.findMany({ where: { userId: ctx.userId, progressStatus: "playing" }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { title: true } });
   if (playing.length === 0) return "Nothing is marked Playing right now.";
   const titles = playing.map((g) => g.title as string);
   return `You're playing ${titles.length > 1 ? `${titles.slice(0, -1).join(", ")} and ${titles[titles.length - 1]}` : titles[0]}.`;
@@ -288,7 +290,7 @@ const COUNT_STATUSES: [RegExp, string, string][] = [
 
 async function describeCounts(question: string, ctx: DirectAnswerContext): Promise<string | undefined> {
   if (!/\bhow many\b/i.test(question) || ACTION.test(question)) return undefined;
-  const games = (await LibraryGame.find({ userId: new Types.ObjectId(ctx.userId) }).select("progressStatus createdAt").lean()) as any[];
+  const games = (await db().game.findMany({ where: { userId: ctx.userId }, select: { id: true, progressStatus: true, createdAt: true } })).map(withMongoId);
   const touched = await lastTouched(ctx.userId);
   const count = (status: string) =>
     status === "backlog"
@@ -316,7 +318,7 @@ async function describeCounts(question: string, ctx: DirectAnswerContext): Promi
 /** "what's my completion rate": finished out of the games you still mean to play, like the dashboard. */
 async function describeCompletion(question: string, ctx: DirectAnswerContext): Promise<string | undefined> {
   if (!/\b(completion|finish(ed)?|beat|clear) (rate|percent(age)?|%|ratio)\b|\bwhat (percent|percentage) of\b/i.test(question)) return undefined;
-  const games = (await LibraryGame.find({ userId: new Types.ObjectId(ctx.userId) }).select("progressStatus").lean()) as any[];
+  const games = await db().game.findMany({ where: { userId: ctx.userId }, select: { progressStatus: true } });
   const counted = games.filter((g) => g.progressStatus !== "dropped");
   if (counted.length === 0) return "There's nothing to measure yet: add a few games and finish one.";
   const done = counted.filter((g) => g.progressStatus === "completed").length;

@@ -7,7 +7,6 @@ import { db } from "../../db/client";
 import { isId } from "../../db/ids";
 import { createPersonalWorkspace } from "../../db/workspace";
 import { displayNameOf, findUserByEmail, findUserById, findUserByUsername, moveAccountId, type UserRow } from "../auth/userStore";
-import EpicOwnership from "../providers/epic/models/EpicOwnership";
 import { SyncIntent, SyncLink, Tombstone } from "./syncModels";
 import { CLOUD_META, SYNCED, changedAt, forWire, syncedByName, type SyncedCollection } from "./syncCollections";
 import { naturalFilters } from "./syncKeys";
@@ -409,10 +408,12 @@ async function saveLink(userId: mongoose.Types.ObjectId, cloud: { username: stri
   );
 }
 
-/** Every local record of `from` moves to `to` (this PC's account takes the cloud account's id). */
+/**
+ * Every local record of `from` moves to `to` (this PC's account takes the cloud account's id). The Postgres rows (games, Epic
+ * ownership, tombstones) move inside `moveAccountId`, in the same transaction as the account row.
+ */
 async function moveLocalAccount(from: mongoose.Types.ObjectId, to: mongoose.Types.ObjectId) {
   for (const coll of SYNCED) await coll.model.collection.updateMany({ userId: from }, { $set: { userId: to }, $unset: { _syncedUpdatedAt: "" } });
-  await EpicOwnership.collection.updateMany({ userId: from }, { $set: { userId: to } });
   await Tombstone.collection.updateMany({ userId: from }, { $set: { userId: to } });
   await SyncLink.deleteMany({ userId: from });
   await moveAccountId(String(from), String(to));

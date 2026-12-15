@@ -1,5 +1,5 @@
 import { Types } from "mongoose";
-import LibraryGame from "../../../../library/LibraryGame";
+import { db } from "../../../../../db/client";
 import Collection from "../../../../collection/CollectionModel";
 import type { LibrarySnapshot } from "../../../context/LibrarySnapshot";
 
@@ -9,12 +9,17 @@ const MAX_GAMES = 300;
 export async function loadLibrarySnapshot(userId: string): Promise<LibrarySnapshot> {
   const uid = new Types.ObjectId(userId);
   const [games, totalGames, collections] = await Promise.all([
-    LibraryGame.find({ userId: uid }).sort({ createdAt: -1 }).limit(MAX_GAMES).select("title progressStatus").lean(),
-    LibraryGame.countDocuments({ userId: uid }),
+    db().game.findMany({
+      where: { userId },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: MAX_GAMES,
+      select: { id: true, title: true, progressStatus: true },
+    }),
+    db().game.count({ where: { userId } }),
     Collection.find({ userId: uid }).sort({ createdAt: -1 }).select("name").lean(),
   ]);
   return {
-    games: games.map((g: any) => ({ title: g.title, status: g.progressStatus || "none", id: String(g._id) })),
+    games: games.map((g: any) => ({ title: g.title, status: g.progressStatus || "none", id: g.id })),
     totalGames,
     collections: collections.map((c: any) => c.name),
   };

@@ -39,12 +39,13 @@ export async function makeLegacyPcAccount(email: string): Promise<string> {
 
 /** Makes a game look untouched for this many days: added, and marked Playing, that long ago. */
 export async function ageGame(gameId: string, days: number) {
+  const then = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+  // The game is a row in PostgreSQL; its activity entries are still in Mongo (they move with the activity port).
+  await pcSql(`update roninarc.games set created_at = $2 where id = $1`, [gameId, then.toISOString()]);
   const client = new MongoClient(MONGO_URL);
   try {
     await client.connect();
-    const then = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
     const db = client.db(PC_DB);
-    await db.collection("gamelibraries").updateOne({ _id: new ObjectId(gameId) }, { $set: { createdAt: then } });
     await db.collection("activities").updateMany({ gameId: new ObjectId(gameId) }, { $set: { createdAt: then } });
   } finally {
     await client.close();

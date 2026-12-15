@@ -3,7 +3,7 @@ import { Types } from "mongoose";
 
 import playSessionService, { parseWhen } from "./playSessionService";
 import AppError from "../../shared/errors/AppError";
-import gameLibrarymodel from "../library/LibraryGame";
+import { gameExists } from "../library/gameStore";
 
 export const startSession = async (req: Request, res: Response) => {
   try {
@@ -17,7 +17,7 @@ export const startSession = async (req: Request, res: Response) => {
         Message: "Invalid game id",
       });
     }
-    if (!(await gameLibrarymodel.exists({ _id: gameId, userId }))) {
+    if (!(await gameExists(userId, gameId))) {
       return res.status(404).json({
         Status: "Failed",
         Message: "Game not found in your library",
@@ -174,7 +174,7 @@ export const addPastPlay = async (req: Request, res: Response, next: NextFunctio
   try {
     const { gameId } = req.params;
     if (!Types.ObjectId.isValid(gameId)) return next(new AppError("Invalid game id", 400));
-    if (!(await gameLibrarymodel.exists({ _id: gameId, userId: req.user.id }))) return next(new AppError("Game not found in your library", 404));
+    if (!(await gameExists(req.user.id, gameId))) return next(new AppError("Game not found in your library", 404));
     const { minutes, when } = req.body ?? {};
     if (!Number.isInteger(minutes) || minutes < 1 || minutes > MAX_PAST_MINUTES) return next(new AppError("minutes must be a whole number from 1 to 6000000", 400));
     const parsed = parseWhen(when);

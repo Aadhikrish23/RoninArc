@@ -3,7 +3,8 @@ import { AIToolContext } from "../../../../sdk/AIToolContext";
 import { AIToolResult } from "../../../../sdk/AIToolResult";
 import libraryToolService from "../../services/LibraryToolService";
 import gameDbToolService from "../../services/GameDbToolService";
-import gameLibrarymodel from "../../../../../library/LibraryGame";
+import { db } from "../../../../../../db/client";
+import { gameJson } from "../../../../../library/gameStore";
 import { MIN_CONFIDENT_MATCH, rankByTitle } from "../../../../../igdb/titleMatch";
 import { expandAbbreviation } from "../../../../../igdb/gameAbbreviations";
 
@@ -79,10 +80,8 @@ export class AddGameTool extends BaseTool<AddGameInput, any> {
     } catch (error: any) {
       if (error?.statusCode === 400 || /already exists/i.test(error?.message || "")) {
         // Not a failure: the game is there, so "add X and mark it completed" can carry on.
-        const existing = await gameLibrarymodel
-          .findOne({ userId: context.userId, $or: [{ igdbId: match.id }, { title: match.name }] })
-          .lean();
-        return this.success(existing ?? { title: match.name }, `${match.name} is already in your library.`, { alreadyInLibrary: true });
+        const existing = await db().game.findFirst({ where: { userId: context.userId, OR: [{ igdbId: match.id }, { title: match.name }] } });
+        return this.success(existing ? gameJson(existing) : { title: match.name }, `${match.name} is already in your library.`, { alreadyInLibrary: true });
       }
       throw error;
     }

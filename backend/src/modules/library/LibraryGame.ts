@@ -1,3 +1,5 @@
+// The library moved to Postgres (the games table; see gameStore.ts and db/schema.prisma). This Mongo model is only
+// still imported by modules/sync, which reads and writes games in Mongo until Task 10 ports it. Nothing else may use it.
 import mongoose from "mongoose";
 import { tombstonePlugin } from "../sync/tombstonePlugin";
 

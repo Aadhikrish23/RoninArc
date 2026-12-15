@@ -1,7 +1,7 @@
 import { GameProvider } from "../shared/GameProvider";
 import syncService from "../syncService";
 import { clearProvider, patchProvider, readProviders, setProvider } from "../../auth/userStore";
-import gameLibrarymodel from "../../library/LibraryGame";
+import { db } from "../../../db/client";
 import steamOpenIdService from "./steamOpenIdService";
 import steamWebApiService, { SteamOwnedGame } from "./steamWebApiService";
 import AppError from "../../../shared/errors/AppError";
@@ -74,11 +74,15 @@ async function syncOwnedLibrary(userId: string, steamId64: string, sent: unknown
   return all;
 }
 
+/** How many of the user's games are linked to Steam. */
+const countSteamGames = async (userId: string): Promise<number> =>
+  Number((await db().$queryRawUnsafe<{ n: bigint | number }[]>(`SELECT count(*) AS n FROM roninarc.games WHERE user_id = $1 AND providers -> 'steam' IS NOT NULL`, userId))[0]?.n ?? 0);
+
 class SteamProvider implements GameProvider {
   async getStatus(userId: string) {
     const { steam } = await readProviders(userId);
     const count = steam
-      ? await gameLibrarymodel.countDocuments({ userId, "providers.steam": { $exists: true } })
+      ? await countSteamGames(userId)
       : 0;
 
     return {
@@ -128,7 +132,7 @@ class SteamProvider implements GameProvider {
       await syncService.syncInstallationsOnly(userId, "steam", formatLocalGames(localGames));
     }
 
-    const count = await gameLibrarymodel.countDocuments({ userId, "providers.steam": { $exists: true } });
+    const count = await countSteamGames(userId);
 
     return {
       connected: true,
@@ -164,7 +168,7 @@ class SteamProvider implements GameProvider {
       ...(synced.extraAppIds ? { extraAppIds: synced.extraAppIds } : {}),
     });
 
-    const count = await gameLibrarymodel.countDocuments({ userId, "providers.steam": { $exists: true } });
+    const count = await countSteamGames(userId);
 
     return {
       imported,

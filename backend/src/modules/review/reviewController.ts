@@ -1,7 +1,7 @@
 import reviewService from "./reviewService";
 import { Request, Response } from "express";
 import { Types } from "mongoose";
-import gameLibrarymodel from "../library/LibraryGame";
+import { gameExists } from "../library/gameStore";
 
 const invalidId = (res: Response) =>
   res.status(400).json({ Status: "Failed", Message: "Invalid game id" });
@@ -62,7 +62,7 @@ const upsertReview = async (
       });
     }
 
-    const ownsGame = await gameLibrarymodel.exists({ _id: gameId, userId });
+    const ownsGame = await gameExists(userId, gameId);
     if (!ownsGame) {
       return res.status(404).json({
         Status: "Failed",

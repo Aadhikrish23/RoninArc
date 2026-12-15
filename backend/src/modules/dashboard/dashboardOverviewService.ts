@@ -1,7 +1,7 @@
 import { isExact, lastPlayedAt, totalPlayedMinutes } from "../playSession/playTotal";
 import { Types } from "mongoose";
 
-import LibraryGame from "../library/LibraryGame";
+import { userGameRows, withGame, withMongoId } from "../library/gameStore";
 import PlaySession from "../playSession/PlaySessionModel";
 import Activity from "../activity/ActivityModel";
 import { isBacklog, lastTouched } from "../library/backlog";
@@ -84,12 +84,13 @@ const getOverview = async (userId: string, now = new Date()): Promise<DashboardO
   const yearStart = new Date(now.getFullYear(), 0, 1);
 
   const [games, sessions, completions, activities, planned] = await Promise.all([
-    LibraryGame.find({ userId: uid }).lean(),
+    userGameRows(userId).then((rows) => rows.map(withMongoId)),
     PlaySession.find({ userId: uid }).lean(),
     Activity.find({ userId: uid, type: "STATUS_CHANGED", message: / marked as completed$/i, createdAt: { $gte: yearStart } })
       .select("gameId")
       .lean(),
-    Activity.find({ userId: uid }).sort({ createdAt: -1 }).limit(10).populate({ path: "gameId", match: { userId: uid } }).lean(),
+    // The games live in Postgres: the latest ten activities, each with its game (what populate did).
+    Activity.find({ userId: uid }).sort({ createdAt: -1 }).limit(10).lean().then((rows) => withGame(userId, rows)),
     // When each game was last set to Plan to Play (newest first, so the first hit per game wins).
     Activity.find({ userId: uid, type: "STATUS_CHANGED", message: / marked as (plan|plan to play)$/i })
       .sort({ createdAt: -1 })

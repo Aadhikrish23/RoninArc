@@ -1,4 +1,6 @@
-import gameLibrarymodel from "./LibraryGame";
+import { db } from "../../db/client";
+import { touch } from "../../db/touch";
+import { findGameRow, gameJson, userGameRows, type GameRow } from "./gameStore";
 import AppError from "../../shared/errors/AppError";
 import igdbService, { type GameDetails, type NamedRow } from "../igdb/igdbService";
 import { moduleLogger } from "../../shared/logging/logger";
@@ -41,15 +43,15 @@ const best = (rows: NamedRow[], title: string) =>
  */
 async function matchGames(games: any[]): Promise<Map<string, number>> {
   const matched = new Map<string, number>();
-  const known = (game: any) => matched.has(String(game._id));
-  for (const game of games) if (game.igdbId) matched.set(String(game._id), game.igdbId);
+  const known = (game: any) => matched.has(game.id);
+  for (const game of games) if (game.igdbId) matched.set(game.id, game.igdbId);
 
   const steam = games.filter((g) => !known(g) && g.providers?.steam?.providerGameId);
   if (steam.length > 0) {
     const ids = await igdbService.idsForSteamApps(steam.map((g) => String(g.providers.steam.providerGameId)));
     for (const game of steam) {
       const id = ids.get(String(game.providers.steam.providerGameId));
-      if (id) matched.set(String(game._id), id);
+      if (id) matched.set(game.id, id);
     }
   }
 
@@ -64,20 +66,22 @@ async function matchGames(games: any[]): Promise<Map<string, number>> {
     const rows = await igdbService.gamesNamed([...new Set(left.map(pass.title))], pass.field);
     for (const game of left) {
       const hit = best(rows, pass.title(game));
-      if (hit) matched.set(String(game._id), hit.id);
+      if (hit) matched.set(game.id, hit.id);
     }
   }
 
   for (const game of games.filter((g) => !known(g))) {
     const rows = await igdbService.searchNamed(withoutEdition(game.title));
     const hit = best(rows, game.title) ?? best(rows, withoutEdition(game.title));
-    if (hit) matched.set(String(game._id), hit.id);
+    if (hit) matched.set(game.id, hit.id);
   }
   return matched;
 }
 
-/** Fills gaps only: what a store or the player gave a game stays. */
-function fieldsFor(game: any, details: GameDetails) {
+/** Fills gaps only: what a store or the player gave a game stays. `game` is the row as it is right now. */
+function fieldsFor(game: GameRow, details: GameDetails) {
+  const state = { ...((game.metadataState as Record<string, unknown> | null) ?? {}) };
+  delete state.lastError;
   const set: Record<string, unknown> = {
     igdbId: details.id,
     styleTags: details.tags,
@@ -89,66 +93,72 @@ function fieldsFor(game: any, details: GameDetails) {
     playtime: details.playtime ?? 0,
     publishers: details.publishers,
     series: details.series ?? [],
-    "metadataState.status": "complete",
-    "metadataState.lastSuccess": new Date(),
-    "metadataState.lastAttempt": new Date(),
+    metadataState: { ...state, status: "complete", lastSuccess: new Date().toISOString(), lastAttempt: new Date().toISOString() },
   };
   if (!game.developer) set.developers = details.developers;
   // Epic often gives a game's title as its description.
   if (!game.description || norm(game.description) === norm(game.title)) set.description = details.description;
   if (!game.tags?.length) set.tags = details.genres;
   if (details.imageURL) {
-    set["artwork.sources.igdb"] = details.imageURL;
-    const sources = game.artwork?.sources ?? {};
-    if (!sources[game.artwork?.selectedSource]) set["artwork.selectedSource"] = "igdb";
+    const artwork = (game.artwork ?? {}) as { selectedSource?: string; sources?: Record<string, string> };
+    const sources = { ...(artwork.sources ?? {}), igdb: details.imageURL };
+    set.artwork = {
+      ...artwork,
+      sources,
+      selectedSource: (artwork.sources ?? {})[artwork.selectedSource as string] ? artwork.selectedSource : "igdb",
+    };
   }
   return set;
 }
 
-async function enrich(all: any[]) {
+function failedFields(game: GameRow) {
+  return {
+    metadataState: {
+      ...((game.metadataState as Record<string, unknown> | null) ?? {}),
+      status: "failed",
+      lastAttempt: new Date().toISOString(),
+      lastError: "No exact match in the game database",
+    },
+  };
+}
+
+/** Rows per transaction: the lookups are done, so this is only writes. */
+const TX = { maxWait: 60_000, timeout: 300_000 };
+
+async function enrich(all: GameRow[]) {
   // Games you added yourself are yours as typed: matching could turn them into some other game.
   const games = all.filter((g) => !g.custom);
   if (!games.length) return;
   const matched = await matchGames(games);
   const details = new Map((await igdbService.detailsFor([...matched.values()])).map((d) => [d.id, d]));
-  const writes = games.map((game) => {
-    const found = details.get(matched.get(String(game._id)) as number);
-    return {
-      updateOne: {
-        filter: { _id: game._id },
-        update: found
-          ? { $set: fieldsFor(game, found), $unset: { "metadataState.lastError": "" } }
-          : { $set: { "metadataState.status": "failed", "metadataState.lastAttempt": new Date(), "metadataState.lastError": "No exact match in the game database" } },
-      },
-    };
-  });
-  if (writes.length > 0) await gameLibrarymodel.bulkWrite(writes as any);
+  // The lookups above took a while: write onto the rows as they are now, not as they were when the run began.
+  await db().$transaction(async (tx) => {
+    const fresh = await tx.game.findMany({ where: { id: { in: games.map((g) => g.id) } } });
+    for (const game of fresh) {
+      const found = details.get(matched.get(game.id) as number);
+      await tx.game.update({ where: { id: game.id }, data: touch(found ? fieldsFor(game, found) : failedFields(game)) as never });
+    }
+  }, TX);
   return { games: games.length, matched: details.size };
 }
 
 const running = new Set<string>();
 
-/** Games in this library still waiting, or that failed a while ago. */
-const waiting = (userId: string) =>
-  gameLibrarymodel
-    .find({
-      userId,
-      $or: [
-        { "metadataState.status": { $in: ["none", "pending", "enriching", null] } },
-        { "metadataState.status": { $exists: false } },
-        { "metadataState.status": "failed", "metadataState.lastAttempt": { $lt: new Date(Date.now() - RETRY_FAILED_AFTER_MS) } },
-        // Enriched before tags were stored (or from the old database).
-        { "metadataState.status": "complete", igdbId: { $in: [null] } },
-        // Enriched before series were stored.
-        { "metadataState.status": "complete", series: { $exists: false } },
-      ],
-    })
-    .lean();
+/** Whether a game is still waiting for its details, or failed a while ago. */
+function isWaiting(game: GameRow, now = Date.now()): boolean {
+  const state = (game.metadataState as { status?: string | null; lastAttempt?: string } | null) ?? {};
+  const status = state.status;
+  if (!status || status === "none" || status === "pending" || status === "enriching") return true;
+  if (status === "failed") return !state.lastAttempt || new Date(state.lastAttempt).getTime() < now - RETRY_FAILED_AFTER_MS;
+  // Enriched before tags were stored (or from the old database).
+  if (status === "complete" && game.igdbId == null) return true;
+  return false;
+}
 
 class MetadataEnrichmentService {
   /** One game, right now, whatever state it's in. */
   public async enrichGame(userId: string, gameId: string) {
-    const game = await gameLibrarymodel.findOne({ _id: gameId, userId }).lean();
+    const game = await findGameRow(userId, gameId);
     if (!game) throw new AppError("Game not found", 404);
     try {
       await enrich([game]);
@@ -156,7 +166,8 @@ class MetadataEnrichmentService {
       // An outage isn't this game's fault: it stays waiting, for next time.
       log.warn({ err: err?.message }, "Couldn't enrich a game");
     }
-    return (await gameLibrarymodel.findOne({ _id: gameId, userId }))?.toObject();
+    const after = await findGameRow(userId, gameId);
+    return after ? gameJson(after) : undefined;
   }
 
   /** Everything waiting in one library. One run per library at a time. Never throws. */
@@ -164,7 +175,7 @@ class MetadataEnrichmentService {
     if (running.has(userId)) return;
     running.add(userId);
     try {
-      const games = await waiting(userId);
+      const games = (await userGameRows(userId)).filter((game) => isWaiting(game));
       if (games.length === 0) return;
       const started = Date.now();
       const result = await enrich(games);
@@ -178,8 +189,10 @@ class MetadataEnrichmentService {
 
   /** At startup: catches up every library on this PC, one after another. */
   public async enrichAllLibraries() {
-    const users = await gameLibrarymodel.distinct("userId", { $or: [{ igdbId: null }, { "metadataState.status": { $ne: "complete" } }, { series: { $exists: false } }] });
-    for (const userId of users) await this.enrichLibrary(String(userId));
+    const users = await db().$queryRawUnsafe<{ user_id: string }[]>(
+      `SELECT DISTINCT user_id FROM roninarc.games WHERE igdb_id IS NULL OR metadata_state ->> 'status' IS DISTINCT FROM 'complete'`,
+    );
+    for (const { user_id } of users) await this.enrichLibrary(user_id);
   }
 }
 

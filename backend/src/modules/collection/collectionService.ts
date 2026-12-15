@@ -2,7 +2,7 @@ import { Types } from "mongoose";
 
 import Collection from "./CollectionModel";
 import activityService from "../activity/activityService";
-import gameLibrarymodel from "../library/LibraryGame";
+import { gameExists, gameTitleOf, withGameList } from "../library/gameStore";
 
 const createCollection = async (
   userId: string,
@@ -39,13 +39,12 @@ const createCollection = async (
 };
 
 const getCollections = async (userId: string) => {
-  return await Collection.find({
+  const collections = await Collection.find({
     userId,
-  })
-    .populate({ path: "gameIds", match: { userId } })
-    .sort({
-      createdAt: -1,
-    });
+  }).sort({
+    createdAt: -1,
+  });
+  return withGameList(userId, collections);
 };
 
 const getCollectionById = async (
@@ -55,13 +54,13 @@ const getCollectionById = async (
   const collection = await Collection.findOne({
     _id: collectionId,
     userId,
-  }).populate({ path: "gameIds", match: { userId } });
+  });
 
   if (!collection) {
     throw new Error("Collection not found");
   }
 
-  return collection;
+  return (await withGameList(userId, [collection]))[0];
 };
 
 const addGameToCollection = async (
@@ -82,14 +81,14 @@ const addGameToCollection = async (
     throw new Error("A valid gameId is required");
   }
 
-  const ownsGame = await gameLibrarymodel.exists({ _id: gameId, userId });
+  const ownsGame = await gameExists(userId, gameId);
   if (!ownsGame) {
     throw new Error("Game not found in your library");
   }
 
   const hasGame = existing.gameIds.some(id => id.toString() === gameId.toString());
   if (hasGame) {
-    return existing.populate({ path: "gameIds", match: { userId } });
+    return (await withGameList(userId, [existing]))[0];
   }
 
   const collection = await Collection.findOneAndUpdate(
@@ -105,24 +104,22 @@ const addGameToCollection = async (
     {
       new: true,
     },
-  ).populate({ path: "gameIds", match: { userId } });
+  );
 
   if (!collection) {
     throw new Error("Collection not found");
   }
-  const game = await gameLibrarymodel.findById(
-    gameId
-  );
+  const gameTitle = await gameTitleOf(userId, gameId);
   
   await activityService.createActivity(
     userId,
     "GAME_ADDED_TO_COLLECTION",
-    `Added ${game?.title||"Game"} to ${collection.name}`,
+    `Added ${gameTitle||"Game"} to ${collection.name}`,
     new Types.ObjectId(gameId),
     new Types.ObjectId(collectionId),
   );
 
-  return collection;
+  return (await withGameList(userId, [collection]))[0];
 };
 
 const removeGameFromCollection = async (
@@ -141,7 +138,7 @@ const removeGameFromCollection = async (
 
   const hasGame = existing.gameIds.some(id => id.toString() === gameId.toString());
   if (!hasGame) {
-    return existing.populate({ path: "gameIds", match: { userId } });
+    return (await withGameList(userId, [existing]))[0];
   }
 
   const collection = await Collection.findOneAndUpdate(
@@ -157,23 +154,21 @@ const removeGameFromCollection = async (
     {
       new: true,
     },
-  ).populate({ path: "gameIds", match: { userId } });
+  );
 
   if (!collection) {
     throw new Error("Collection not found");
   }
-  const game = await gameLibrarymodel.findById(
-    gameId
-  );
+  const gameTitle = await gameTitleOf(userId, gameId);
   await activityService.createActivity(
     userId,
     "GAME_REMOVED_FROM_COLLECTION",
-    `Removed ${game?.title || "Game"} from ${collection.name}`,
+    `Removed ${gameTitle || "Game"} from ${collection.name}`,
     new Types.ObjectId(gameId),
     new Types.ObjectId(collectionId),
   );
 
-  return collection;
+  return (await withGameList(userId, [collection]))[0];
 };
 
 const deleteCollection = async (
@@ -240,7 +235,7 @@ const updateCollection = async (
       {
         new: true,
       },
-    ).populate({ path: "gameIds", match: { userId } });
+    );
 
   if (!collection) {
     throw new Error(
@@ -256,7 +251,7 @@ const updateCollection = async (
     collection._id as any,
   );
 
-  return collection;
+  return (await withGameList(userId, [collection]))[0];
 };
 
 export default {

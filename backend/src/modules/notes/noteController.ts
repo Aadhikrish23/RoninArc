@@ -1,7 +1,7 @@
 import { Request, Response } from "express";
 import { Types } from "mongoose";
 import noteService from "./noteService";
-import gameLibrarymodel from "../library/LibraryGame";
+import { gameExists } from "../library/gameStore";
 
 const MAX_NOTE_LENGTH = 2000;
 
@@ -43,7 +43,7 @@ const createNote = async (req: Request, res: Response) => {
     if (!Types.ObjectId.isValid(gameId)) {
       return res.status(400).json({ Status: "Failed", Message: "Invalid game id" });
     }
-    if (!(await gameLibrarymodel.exists({ _id: gameId, userId }))) {
+    if (!(await gameExists(userId, gameId))) {
       return res.status(404).json({ Status: "Failed", Message: "Game not found in your library" });
     }
 

@@ -2,6 +2,7 @@ import { test, expect } from "../../fixtures/test";
 import { Api, MISSING_ID, json, registerUser } from "../../helpers/api";
 import { byName } from "../../fixtures/catalog.mjs";
 import { API_URL } from "../../env";
+import { pcSql } from "../../helpers/sql";
 
 const hades = byName("Hades");
 const celeste = byName("Celeste");
@@ -86,6 +87,22 @@ test.describe("Library API (/game)", () => {
       const res = await api.get(`/game/${game._id}`);
       expect(res.status()).toBe(200);
       expect((await json(res)).Data).toMatchObject({ _id: game._id, title: hades.name });
+    });
+
+    test("a game's JSON keeps _id, id and imageURL, and the game is a row in PostgreSQL @positive", async ({ api }) => {
+      const game = await api.addGame(hades, { imageURL: "https://img.example/hades.jpg" });
+      for (const body of [game, (await json(await api.get(`/game/${game._id}`))).Data, (await json(await api.get("/game"))).Data[0]]) {
+        expect(Object.keys(body)).toEqual(expect.arrayContaining(["_id", "id", "imageURL"]));
+        expect(body._id).toMatch(/^[0-9a-f]{24}$/);
+        expect(body.id).toBe(body._id);
+        expect(body.imageURL).toBe("https://img.example/hades.jpg");
+        expect(typeof body.createdAt).toBe("string");
+        expect(Number.isNaN(Date.parse(body.createdAt))).toBe(false);
+      }
+      const [row] = await pcSql(`select user_id, workspace_id, title, updated_at from roninarc.games where id = $1`, [game._id]);
+      expect(row.title).toBe(hades.name);
+      expect(row.workspace_id).toMatch(/^[0-9a-f]{24}$/);
+      expect(row.updated_at).toBeTruthy();
     });
 
     test("rejects a malformed id with 400 @negative", async ({ api }) => {

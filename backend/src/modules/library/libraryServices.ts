@@ -1,5 +1,3 @@
-import mongoose from "mongoose";
-
 /** How a status reads in the activity feed. */
 const STATUS_LABELS: Record<string, string> = {
   none: "No Status",
@@ -9,7 +7,11 @@ const STATUS_LABELS: Record<string, string> = {
   completed: "Completed",
   dropped: "Dropped",
 };
-import gameLibrarymodel from "./LibraryGame";
+import { db } from "../../db/client";
+import { isId, newId } from "../../db/ids";
+import { touch } from "../../db/touch";
+import { workspaceIdFor } from "../../db/workspace";
+import { findGameRow, gameJson, updateGameRow, userGameRows } from "./gameStore";
 import { markNotInterested } from "../recommendation/RecommendationFeedback";
 import AppError from "../../shared/errors/AppError";
 import Review from "../review/Reviewmodel";
@@ -47,7 +49,8 @@ async function addGameToLibrary(
     ...(typeof payload.igdbId === "number" ? [{ igdbId: payload.igdbId }] : []),
     ...(typeof payload.rawgId === "number" ? [{ rawgId: payload.rawgId }] : []),
   ];
-  const dedupe = sameGame.length > 0 ? await gameLibrarymodel.findOne({ userId, $or: sameGame }) : null;
+  // There is no unique index on (user, igdbId): this check is what keeps a library from holding a game twice.
+  const dedupe = sameGame.length > 0 ? await db().game.findFirst({ where: { userId, OR: sameGame }, select: { id: true } }) : null;
 
   if (dedupe) {
     throw new AppError(
@@ -58,7 +61,7 @@ async function addGameToLibrary(
 
   if (!payload.allowDuplicate && title) {
     const wanted = normalizeTitle(title);
-    const owned = await gameLibrarymodel.find({ userId }).select("title").lean();
+    const owned = await db().game.findMany({ where: { userId }, select: { title: true } });
     const twin = wanted ? owned.find((g) => normalizeTitle(g.title) === wanted) : undefined;
     if (twin) throw new AppError(`You already have ${twin.title} in your library`, 409);
   }
@@ -68,15 +71,17 @@ async function addGameToLibrary(
     artworkSources["manual"] = payload.imageURL;
   }
 
-  const data =
-    await gameLibrarymodel.create({
-      userId: userId,
+  const data = await db().game.create({
+    data: touch({
+      id: newId(),
+      userId,
+      workspaceId: await workspaceIdFor(userId),
       rawgId: payload.rawgId,
       igdbId: payload.igdbId,
       custom: payload.custom,
-      title: payload.title,
+      title: payload.title!.trim(),
       description: payload.description,
-      tags: payload.tags,
+      tags: payload.tags?.map(String),
       exePath: payload.exePath,
       progressStatus: payload.progressStatus,
       lastPlayedAt: payload.lastPlayedAt,
@@ -84,27 +89,27 @@ async function addGameToLibrary(
         selectedSource: "manual",
         sources: artworkSources,
       },
-    });
+    }),
+  });
 
   await activityService.createActivity(
     userId,
     "GAME_ADDED",
     `Added ${data.title} to library`,
-    data._id as any
+    data.id
   );
 
   // Its tags, length and ratings, straight away if the database is quick; otherwise they follow.
-  if (data.custom) return data.toObject(); // nothing to look up
+  if (data.custom) return gameJson(data); // nothing to look up
   const enriched = await Promise.race([
-    metadataEnrichmentService.enrichGame(userId, String(data._id)).catch(() => undefined),
+    metadataEnrichmentService.enrichGame(userId, data.id).catch(() => undefined),
     new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), ENRICH_WAIT_MS)),
   ]);
-  return enriched ?? data.toObject();
+  return enriched ?? gameJson(data);
 }
 
 async function getUserLibrary(userId: string) {
- 
-  const games = await gameLibrarymodel.find({ userId });
+  const games = await userGameRows(userId);
 
   const reviews = await Review.find({
     userId: userId,
@@ -117,65 +122,64 @@ async function getUserLibrary(userId: string) {
     ])
   );
 
-  return games.map((game) => {
-    const gameObj = game.toJSON();
-    return {
-      ...gameObj,
-      rating:
-        reviewMap.get(
-          game._id.toString()
-        ) || null,
-    };
-  });
+  return games.map((game) => ({
+    ...gameJson(game),
+    rating: reviewMap.get(game.id) || null,
+  }));
 }
 async function getGameById(userId: string, gameid: string) {
-  const data = await gameLibrarymodel.findOne({
-    _id: gameid,
-    userId,
-  });
+  const data = await findGameRow(userId, gameid);
 
   if (!data) {
     return null;
   }
 
-  const metadataState = data.metadataState?.status;
+  const metadataState = (data.metadataState as { status?: string } | null)?.status;
 
   const needsEnrichment =
     !data.igdbId &&
     metadataState !== "pending" &&
     metadataState !== "enriching" &&
     metadataState !== "complete";
-    let enriched ;
+  let enriched;
 
   if (needsEnrichment) {
     console.log(
       `[Library] Queueing metadata enrichment for ${data.title}`
     );
 
-     enriched = metadataEnrichmentService.enrichGame(
+    enriched = metadataEnrichmentService.enrichGame(
       userId,
-      data._id.toString()
+      data.id
     );
   }
 
-  
-    
-
-return enriched ?? data.toObject();
+  return enriched ?? gameJson(data);
 }
 async function getGameFilter(
   userId: string,
   searchparam: string,
   searchvalue: string
 ) {
-  const data = await gameLibrarymodel.find({
-    userId: userId,
-    [searchparam]: searchvalue,
-  });
-  if (!data) {
-    return null;
-  }
-  return data.map((g) => g.toObject());
+  if (!isId(userId)) return [];
+  const where = (() => {
+    switch (searchparam) {
+      case "title":
+        return { title: searchvalue };
+      case "progressStatus":
+        return { progressStatus: searchvalue };
+      case "tags":
+        return { tags: { has: searchvalue } };
+      case "_id":
+      case "id":
+        return isId(searchvalue) ? { id: searchvalue } : null;
+      default:
+        return null;
+    }
+  })();
+  if (!where) return [];
+  const data = await db().game.findMany({ where: { userId, ...where }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
+  return data.map(gameJson);
 }
 
 async function updateGame(
@@ -188,11 +192,7 @@ async function updateGame(
     priorMinutes?: number;
   }>
 ) {
-  const oldGame =
-    await gameLibrarymodel.findOne({
-      _id: gameid,
-      userId: userId,
-    });
+  const oldGame = await findGameRow(userId, gameid);
 
   if (!oldGame) {
     return null;
@@ -200,27 +200,16 @@ async function updateGame(
 
   // Typing in hours on a game with no status means it has been started.
   if (payload.priorMinutes !== undefined && payload.progressStatus === undefined) {
-    const sessions = await PlaySession.find({ userId, gameId: oldGame._id }).select("startedAt durationMinutes").lean();
-    const inferred = statusFromHours(oldGame, totalPlayedMinutes({ ...oldGame.toObject(), priorMinutes: payload.priorMinutes }, sessions), lastPlayedAt(oldGame, sessions));
+    const sessions = await PlaySession.find({ userId, gameId: oldGame.id }).select("startedAt durationMinutes").lean();
+    const inferred = statusFromHours(oldGame, totalPlayedMinutes({ ...oldGame, priorMinutes: payload.priorMinutes }, sessions), lastPlayedAt(oldGame, sessions));
     if (inferred) payload.progressStatus = inferred;
   }
 
   if (payload.progressStatus !== undefined && oldGame.progressStatus === payload.progressStatus) {
-    return oldGame.toObject();
+    return gameJson(oldGame);
   }
 
-  const data =
-    await gameLibrarymodel.findOneAndUpdate(
-      {
-        _id: gameid,
-        userId: userId,
-      },
-      payload,
-      {
-        new: true,
-        runValidators: true,
-      }
-    );
+  const data = await updateGameRow(userId, gameid, { ...payload, ...(payload.tags ? { tags: payload.tags.map(String) } : {}) });
 
   if (!data) {
     return null;
@@ -235,26 +224,26 @@ async function updateGame(
       userId,
       "STATUS_CHANGED",
       `${data.title} marked as ${STATUS_LABELS[payload.progressStatus as string] ?? payload.progressStatus}`,
-      data._id as any
+      data.id
     );
   }
 
-  return data.toObject();
+  return gameJson(data);
 }
 
 async function deleteGame(
   userId: string,
   gameid: string
 ) {
-  const data =
-    await gameLibrarymodel.findOneAndDelete({
-      _id: gameid,
-      userId,
-    });
+  const data = await findGameRow(userId, gameid);
 
   if (!data) {
     return null;
   }
+
+  // The tombstone sync needs is written in the same transaction as the delete.
+  const { count } = await db().game.deleteMany({ where: { id: data.id, userId } });
+  if (count === 0) return null; // someone else deleted it first
 
   await Collection.updateMany(
     {
@@ -286,7 +275,7 @@ async function deleteGame(
     `Removed ${data.title} from library`
   );
 
-  return data.toObject();
+  return gameJson(data);
 }
 
 

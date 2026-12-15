@@ -3,7 +3,7 @@ import { expandAbbreviation } from "./gameAbbreviations";
 import { rankByTitle, titleMatchScore } from "./titleMatch";
 import AppError from "../../shared/errors/AppError";
 import igdbService from "./igdbService";
-import gameLibrarymodel from "../library/LibraryGame";
+import { gameJson, userGameRows } from "../library/gameStore";
 import { normalizeTitle } from "../providers/shared/matcher/matcher";
 
 const searchgame = async (req: Request, res: Response, next: NextFunction) => {
@@ -24,7 +24,7 @@ const searchgame = async (req: Request, res: Response, next: NextFunction) => {
     }
 
     // 1. Fetch user's entire local library
-    const userLibrary = await gameLibrarymodel.find({ userId: req.user.id });
+    const userLibrary = await userGameRows(req.user.id);
     const normQuery = normalizeTitle(query.trim());
 
     // 2. Local Search: Filter local library games by comparing normalized titles
@@ -33,7 +33,7 @@ const searchgame = async (req: Request, res: Response, next: NextFunction) => {
     const owned = userLibrary.filter((g) => {
       const normLocal = g.normalizedTitle || normalizeTitle(g.title);
       return normLocal.includes(normQuery) || titleMatchScore(searchTerm, g.title) >= 60;
-    }).map((g) => g.toJSON());
+    }).map(gameJson);
 
     // 3. Fetch discovery results, best title match first (ties keep the database's order)
     let ranked = rankByTitle(searchTerm, await igdbService.searchGames(searchTerm, page));

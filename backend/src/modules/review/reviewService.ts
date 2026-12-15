@@ -2,11 +2,10 @@ import Review from "./Reviewmodel";
 
 import mongoose from "mongoose";
 import activityService from "../activity/activityService";
-import LibraryGame from "../library/LibraryGame";
+import { gameTitleOf } from "../library/gameStore";
 
 /** The game's title for activity messages ("Rated Hades 9/10"), or a generic fallback. */
-const titleOf = async (userId: string, gameId: string) =>
-  ((await LibraryGame.findOne({ _id: gameId, userId }).select("title").lean()) as { title?: string } | null)?.title ?? "a game";
+const titleOf = async (userId: string, gameId: string) => (await gameTitleOf(userId, gameId)) ?? "a game";
 
 const getReview = async (userId: string, gameId: string) => {
   return Review.findOne({

@@ -2,7 +2,8 @@ import { Types } from "mongoose";
 import CollectionModel from "../../../../collection/CollectionModel";
 import collectionService from "../../../../collection/collectionService";
 import type { CollectionCommand } from "./FollowUps";
-import LibraryGame from "../../../../library/LibraryGame";
+import { db } from "../../../../../db/client";
+import { gameByTitle, withMongoId } from "../../../../library/gameStore";
 import Review from "../../../../review/Reviewmodel";
 import Note from "../../../../notes/Notemodel";
 import reviewToolService from "../services/ReviewToolService";
@@ -53,7 +54,7 @@ export async function runCollectionCommand(userId: string, command: CollectionCo
 /** The text of the user's existing review of a library game, if they wrote one. */
 export async function existingReviewText(userId: string, title: string): Promise<string | undefined> {
   const uid = new Types.ObjectId(userId);
-  const game = (await LibraryGame.findOne({ userId: uid, title }).select("_id").lean()) as any;
+  const game = await gameByTitle(userId, title);
   if (!game) return undefined;
   const review = (await Review.findOne({ userId: uid, gameId: game._id }).select("reviewText").lean()) as any;
   return review?.reviewText?.trim() || undefined;
@@ -62,7 +63,7 @@ export async function existingReviewText(userId: string, title: string): Promise
 /** "change my review on it to: ..." -- new text; the score stays unless a new one was given. */
 export async function editReview(userId: string, title: string, text: string, rating?: number): Promise<{ success: boolean; message: string }> {
   const uid = new Types.ObjectId(userId);
-  const game = (await LibraryGame.findOne({ userId: uid, title }).select("_id title").lean()) as any;
+  const game = await gameByTitle(userId, title);
   if (!game) return { success: false, message: `${title} isn't in your library.` };
   const existing = (await Review.findOne({ userId: uid, gameId: game._id }).select("rating").lean()) as any;
   const score = rating ?? existing?.rating;
@@ -115,7 +116,9 @@ export async function followUpOffer(userId: string, intents: { type: string; tar
     const col = newest.find((c) => name && c.name.toLowerCase() === name.toLowerCase()) ?? newest[0];
     const style = col ? COLLECTION_STYLES.find(([re]) => re.test(col.name))?.[1] : undefined;
     if (!col || !style || (col.gameIds ?? []).length > 0) return undefined;
-    const fits = (await LibraryGame.find({ userId: uid, styleTags: style }).select("_id title").limit(6).lean()) as any[];
+    const fits = (
+      await db().game.findMany({ where: { userId, styleTags: { has: style } }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], take: 6, select: { id: true, title: true } })
+    ).map(withMongoId);
     if (fits.length === 0) return undefined;
     const picks = fits.slice(0, 6);
     const titles = picks.map((g) => g.title as string);
@@ -134,7 +137,7 @@ export async function followUpOffer(userId: string, intents: { type: string; tar
   const rated = intents.filter((i) => i.type === "RateGame" || i.type === "ReviewGame");
   if (rated.length === 1 && !changesStatus) {
     const title = rated[0].targets?.find((t) => t.type === "Game" || t.type === "Library")?.name;
-    const game = title ? ((await LibraryGame.findOne({ userId: uid, title }).select("_id title progressStatus").lean()) as any) : null;
+    const game = title ? await gameByTitle(userId, title) : null;
     if (!game || !["plan", "none", undefined, null].includes(game.progressStatus)) return undefined;
     // "slay the spire is goated, been playing it nonstop. 10/10": still going, so Playing, not Completed.
     const stillPlaying = STILL_PLAYING.test(message);
@@ -155,8 +158,8 @@ export async function followUpOffer(userId: string, intents: { type: string; tar
 /** "review and notes", "review", "notes" -- what the user wrote about these games, if anything. */
 export async function writtenFor(userId: string, titles: string[]): Promise<string | undefined> {
   const uid = new Types.ObjectId(userId);
-  const games = (await LibraryGame.find({ userId: uid, title: { $in: titles } }).select("_id").lean()) as any[];
-  const ids = games.map((g) => g._id);
+  const games = await db().game.findMany({ where: { userId, title: { in: titles } }, select: { id: true } });
+  const ids = games.map((g) => g.id);
   if (ids.length === 0) return undefined;
   const [reviews, notes] = await Promise.all([
     Review.countDocuments({ userId: uid, gameId: { $in: ids } }),
