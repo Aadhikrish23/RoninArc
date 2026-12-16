@@ -69,6 +69,31 @@ test.describe("Sync with RoninArc Cloud", () => {
     expect((await gameByTitle(phone, "Celeste")).progressStatus).toBe("playing");
   });
 
+  test("GET /sync/changes counts what a sync brought in from the phone, not what the PC pushed @positive", async ({ api, anon, user, request }) => {
+    expect((await anon.get("/sync/changes")).status()).toBe(401);
+    expect((await anon.post("/sync/soon")).status()).toBe(401);
+    const celeste = await api.addGame(byName("Celeste"));
+    await link(api, user);
+    const before = await json(await api.get("/sync/changes"));
+    expect(before).toMatchObject({ available: true, linked: true });
+
+    await api.patch(`/game/${celeste._id}`, { progressStatus: "playing" });
+    await syncNow(api); // only a push
+    expect((await json(await api.get("/sync/changes"))).seq).toBe(before.seq);
+
+    const phone = await cloudSignIn(request, user.email);
+    await phone.patch(`/game/${celeste._id}`, { progressStatus: "completed" });
+    await syncNow(api);
+    const after = await json(await api.get("/sync/changes"));
+    expect(after.seq).toBeGreaterThan(before.seq);
+    expect(after.at).toEqual(expect.any(String));
+
+    await syncNow(api); // nothing new
+    expect((await json(await api.get("/sync/changes"))).seq).toBe(after.seq);
+    // A round was just made: another is not started for a window that comes back to focus.
+    expect(await json(await api.post("/sync/soon"))).toEqual({ started: false });
+  });
+
   test("deleting on either side deletes on the other, with the game's notes @positive", async ({ api, user, request }) => {
     const hades = await api.addGame(byName("Hades"));
     const celeste = await api.addGame(byName("Celeste"));
