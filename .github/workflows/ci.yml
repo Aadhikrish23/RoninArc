@@ -25,6 +25,18 @@ jobs:
     defaults:
       run:
         working-directory: backend
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -36,6 +48,11 @@ jobs:
       - run: npm run db:generate
       - run: npm run build
       - run: npm test
+      # The same unit tests again on a real PostgreSQL server (the engine the app and the cloud run); `npm test` above is PGlite.
+      # test:pg uses the server named by TEST_DATABASE_URL as it is (the tests create and drop their own databases on it).
+      - run: npm run test:pg
+        env:
+          TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
 
   frontend:
     name: Desktop UI build

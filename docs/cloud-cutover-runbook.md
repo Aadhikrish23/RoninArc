@@ -37,7 +37,7 @@ Render builds from GitHub, so the `postgres-migration` branch has to be on GitHu
 
 ## Part 1. Check Atlas: how big is it?
 
-The importer can read Atlas without writing anything anywhere (`--dry-run`). It also converts every document exactly like the real run, so a bad value shows up now and not on the switch day.
+The importer can read Atlas without writing anything anywhere (`--dry-run`). It also converts every document exactly like the real run, so a bad value shows up now and not on the switch day. It opens no database, so it cannot see a clash with rows that are already there; accounts that share an email (ignoring case) are handled by the import itself (the lowest account id keeps the email, the later ones are imported with none), and the dry run lists the account ids it would do that to as a `note:`.
 
 1. In PowerShell (`E:\RoninArc\backend`):
    ```powershell
@@ -105,7 +105,7 @@ The importer can read Atlas without writing anything anywhere (`--dry-run`). It 
    $env:DATABASE_URL = "$(Read-Host 'Neon REHEARSAL direct string')".Trim()
    $expected = "PUT-THE-REHEARSAL-HOST-HERE"   # the REHEARSAL host you wrote down in Part 2
    $h = $null; $d = $null
-   if ($env:DATABASE_URL -match '^postgres(?:ql)?://[^@/\s]*@([^/:?\s]+)(?::\d+)?/([^?\s]*)') { $h = $Matches[1]; $d = $Matches[2] }
+   if ($env:DATABASE_URL -match '^postgres(?:ql)?://[^@/\s]*@([^/:?\s@]+)(?::\d+)?/([^?\s]*)') { $h = $Matches[1]; $d = $Matches[2] }
    if ($h -eq $expected) { Write-Host "OK: host $h, database $d" -ForegroundColor Green }
    else { Remove-Item Env:DATABASE_URL -ErrorAction SilentlyContinue; if ($h) { Write-Host "STOP: that string points at host $h, not the rehearsal branch. Nothing was imported." -ForegroundColor Red } else { Write-Host "STOP: that is not a plain postgresql://... string (a space, quotes, or a psql command around it?). Nothing was imported." -ForegroundColor Red } }
    ```
@@ -114,6 +114,8 @@ The importer can read Atlas without writing anything anywhere (`--dry-run`). It 
    npx tsx scripts/import-mongo.ts --from-uri $atlas --db $atlasDb
    ```
    (After a STOP, `$env:DATABASE_URL` is empty; the import command would then fail with "No database configured". Paste the right string and run the check again.)
+
+   If the string is a genuine Neon string and still gets "STOP: that is not a plain postgresql://... string", its password probably holds a special character (`@`, `/`, `:`, `?`, `#`, `%` or a space). Either percent-encode that character in the password (for example `@` becomes `%40`, `/` becomes `%2F`, `:` becomes `%3A`) or, simpler, reset the role's password in the Neon console (Roles, Reset password) and copy the new string.
 2. Good looks like: "Import finished." and a line per collection with `read N  written N` and **no** `MISMATCH`; the totals equal the ones from Part 1. A line `note: ...` about "owner id(s) ... have no account" or "dangling" is information, not an error (old leftovers are kept as they are).
 3. Check it in Neon too: console, branch `rehearsal`, **SQL Editor**:
    ```sql
@@ -151,7 +153,7 @@ Pick a time when nobody is using the phone app or PC sync. Allow 30 minutes. Whi
    $env:DATABASE_URL = "$(Read-Host 'Neon MAIN direct string')".Trim()
    $expected = "PUT-THE-MAIN-HOST-HERE"   # the MAIN host you wrote down in Part 2
    $h = $null; $d = $null
-   if ($env:DATABASE_URL -match '^postgres(?:ql)?://[^@/\s]*@([^/:?\s]+)(?::\d+)?/([^?\s]*)') { $h = $Matches[1]; $d = $Matches[2] }
+   if ($env:DATABASE_URL -match '^postgres(?:ql)?://[^@/\s]*@([^/:?\s@]+)(?::\d+)?/([^?\s]*)') { $h = $Matches[1]; $d = $Matches[2] }
    if ($h -eq $expected) { Write-Host "OK: host $h, database $d" -ForegroundColor Green }
    else { Remove-Item Env:DATABASE_URL -ErrorAction SilentlyContinue; if ($h) { Write-Host "STOP: that string points at host $h, not main. Nothing was imported." -ForegroundColor Red } else { Write-Host "STOP: that is not a plain postgresql://... string (a space, quotes, or a psql command around it?). Nothing was imported." -ForegroundColor Red } }
    ```

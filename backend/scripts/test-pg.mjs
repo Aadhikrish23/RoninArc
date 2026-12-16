@@ -11,7 +11,10 @@ import { fileURLToPath } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const port = Number(process.env.TEST_PG_PORT || 54330);
 const password = "postgres";
-const url = `postgres://postgres:${password}@127.0.0.1:${port}/postgres`;
+// TEST_DATABASE_URL already set (CI gives a Postgres service container): use that server as it is, start nothing. The tests create and
+// drop their own databases on it, so it must be a throw-away server.
+const external = process.env.TEST_DATABASE_URL || "";
+const url = external || `postgres://postgres:${password}@127.0.0.1:${port}/postgres`;
 
 async function startEmbedded() {
   const { default: EmbeddedPostgres } = await import("embedded-postgres");
@@ -61,11 +64,15 @@ async function waitUntilReady() {
 
 let stop;
 try {
-  try {
-    stop = await startEmbedded();
-  } catch (error) {
-    console.error(`[test:pg] embedded-postgres did not start (${error.message}); trying Docker's postgres:17`);
-    stop = startDocker();
+  if (external) {
+    stop = async () => undefined;
+  } else {
+    try {
+      stop = await startEmbedded();
+    } catch (error) {
+      console.error(`[test:pg] embedded-postgres did not start (${error.message}); trying Docker's postgres:17`);
+      stop = startDocker();
+    }
   }
   await waitUntilReady();
   const code = await new Promise((resolve) => {
