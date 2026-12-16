@@ -1,6 +1,7 @@
 import * as Sentry from "@sentry/node";
 import { logger } from "./logger";
 import { requestContext } from "./requestContext";
+import { scrubPcEvent } from "./pcScrub";
 
 export const sentryEnabled = () => Boolean(process.env.SENTRY_DSN) && process.env.RONINARC_OFFLINE !== "1";
 
@@ -10,11 +11,15 @@ export const sentryEnabled = () => Boolean(process.env.SENTRY_DSN) && process.en
  */
 export function initSentry() {
   if (!sentryEnabled()) return;
+  // Anything that is not RoninArc Cloud runs on somebody's PC (the packaged app, or a developer's).
+  const onPc = process.env.ELECTRON_EMBEDDED === "1" || process.env.CLOUD_MODE !== "true";
   Sentry.init({
     dsn: process.env.SENTRY_DSN,
     environment: process.env.SENTRY_ENVIRONMENT || process.env.NODE_ENV || "development",
     release: process.env.APP_VERSION,
-    tracesSampleRate: Number(process.env.SENTRY_TRACES_SAMPLE_RATE) || 0,
+    // Spans take another way out than beforeSend, so a PC sends none.
+    tracesSampleRate: onPc ? 0 : Number(process.env.SENTRY_TRACES_SAMPLE_RATE) || 0,
+    serverName: onPc ? "roninarc-pc" : undefined, // never the computer's name
     // Dedupe (on by default) drops an error identical to the previous one;
     // SENTRY_DEDUPE=false keeps every occurrence, e.g. for test runs.
     integrations: (defaults) =>
@@ -26,7 +31,7 @@ export function initSentry() {
         delete event.request.cookies;
         if (event.request.headers) delete event.request.headers.authorization;
       }
-      return event;
+      return onPc ? scrubPcEvent(event) : event;
     },
   });
 }
