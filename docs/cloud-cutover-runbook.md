@@ -62,6 +62,7 @@ The importer can read Atlas without writing anything anywhere (`--dry-run`). It 
    - Copy the **connection string**. It looks like `postgresql://neondb_owner:...@ep-xxxx.ap-southeast-1.aws.neon.tech/neondb?sslmode=require`.
    - Keep the `rehearsal` one and the `main` one in your password manager under clear names ("Neon rehearsal direct" and "Neon main direct").
 4. Good looks like: two strings, different `ep-...` hosts, neither containing `pooler`, both ending in `sslmode=require`.
+5. Write down the **host name** of each branch (the part between `@` and the next `/`, for example `ep-quiet-dew-a1b2c3.ap-southeast-1.aws.neon.tech`). A host name is not a secret and is not the password. Label them "REHEARSAL host" and "MAIN host". You use them below to check, before every import, that the string you pasted points at the database you meant.
 
 ## Part 3. Rehearse: second Render service, import, sync test
 
@@ -99,11 +100,18 @@ The importer can read Atlas without writing anything anywhere (`--dry-run`). It 
 
 ### 3b. Import Atlas into the rehearsal branch (from your PC)
 
-1. In PowerShell (`E:\RoninArc\backend`; `$atlas` and `$atlasDb` may still be set from Part 1, otherwise ask again as in Part 1):
+1. In PowerShell (`E:\RoninArc\backend`; `$atlas` and `$atlasDb` may still be set from Part 1, otherwise ask again as in Part 1). First paste the string and **check which database it points at**; this prints only the host and the database name, never the password, and clears the string again if the host is not the one you expect:
    ```powershell
    $env:DATABASE_URL = Read-Host "Neon REHEARSAL direct string"
+   $expected = "PUT-THE-REHEARSAL-HOST-HERE"   # the REHEARSAL host you wrote down in Part 2
+   $u = [System.Uri]($env:DATABASE_URL -replace '^postgres(ql)?://', 'http://')
+   if ($u.Host -ne $expected) { Remove-Item Env:DATABASE_URL; Write-Host "STOP: that string points at $($u.Host), not the rehearsal branch. Nothing was imported." -ForegroundColor Red } else { Write-Host "OK: host $($u.Host), database $($u.AbsolutePath.TrimStart('/'))" -ForegroundColor Green }
+   ```
+   Only if it says OK, run the import:
+   ```powershell
    npx tsx scripts/import-mongo.ts --from-uri $atlas --db $atlasDb
    ```
+   (After a STOP, `$env:DATABASE_URL` is empty; the import command would then fail with "No database configured". Paste the right string and run the check again.)
 2. Good looks like: "Import finished." and a line per collection with `read N  written N` and **no** `MISMATCH`; the totals equal the ones from Part 1. A line `note: ...` about "owner id(s) ... have no account" or "dangling" is information, not an error (old leftovers are kept as they are).
 3. Check it in Neon too: console, branch `rehearsal`, **SQL Editor**:
    ```sql
@@ -112,7 +120,8 @@ The importer can read Atlas without writing anything anywhere (`--dry-run`). It 
    ```
    The first query shows the finished import with its counts (written by the importer itself, inside the same transaction as the data). The second shows `users`, `games` and `notes` equal to the Part 1 numbers for `users`, `gamelibraries` and `notes`.
 4. Clear the variable when done: `Remove-Item Env:DATABASE_URL`.
-5. If the import failed or stopped halfway: nothing was written (it is one transaction) and you can run the same command again. If it ran fine and you want to run it again, the importer refuses ("already imported"); delete the `rehearsal` branch in Neon, create it again, and update the rehearsal service's `DATABASE_URL`.
+5. If the import failed or stopped halfway: nothing was written (it is one transaction) and you can run the same command again. If it ran fine and you want to run it again, the importer refuses ("already imported"). Reset the rehearsal branch as described in **Part 7** (or delete the `rehearsal` branch in Neon, create it again, and update the rehearsal service's `DATABASE_URL`), then do a fresh dry run (Part 1) before importing again.
+6. If you pasted the **main** string by mistake and the import ran: `main` is still unused by the live service at this point, so reset it with Part 7 (it is safe there), and start 3b again with the right string. Do not carry on with Part 4 until `main` has been reset or you have confirmed it is the database you want to import into again.
 
 ### 3c. Sync test against the rehearsal service
 
@@ -134,19 +143,26 @@ The e2e suite can talk to a cloud that runs elsewhere: `E2E_CLOUD_URL` (set in `
 Pick a time when nobody is using the phone app or PC sync. Allow 30 minutes. While the live service is stopped, apps show "cloud unreachable" or look offline; PCs and phones keep their data and sync again afterwards.
 
 1. **Stop writes.** Render, live service `roninarc-cloud`, **Settings** (bottom), **Suspend Service**. Good looks like: status Suspended, `/health` no longer answers.
-2. **Import into the real database** (Neon `main` branch, still empty):
+2. **Import into the real database** (Neon `main` branch, still empty). Check the host first, exactly as in 3b, then import:
    ```powershell
    cd E:\RoninArc\backend
    $env:DATABASE_URL = Read-Host "Neon MAIN direct string"
+   $expected = "PUT-THE-MAIN-HOST-HERE"   # the MAIN host you wrote down in Part 2
+   $u = [System.Uri]($env:DATABASE_URL -replace '^postgres(ql)?://', 'http://')
+   if ($u.Host -ne $expected) { Remove-Item Env:DATABASE_URL; Write-Host "STOP: that string points at $($u.Host), not main. Nothing was imported." -ForegroundColor Red } else { Write-Host "OK: host $($u.Host), database $($u.AbsolutePath.TrimStart('/'))" -ForegroundColor Green }
+   ```
+   Only if it says OK:
+   ```powershell
    npx tsx scripts/import-mongo.ts --from-uri $atlas --db $atlasDb
    Remove-Item Env:DATABASE_URL
    ```
+   If it says "already imported", `main` is not empty (an earlier import, or a rollback you are retrying): do not go on; see Part 7.
    (If `$atlas` is empty, set it again as in Part 1. Do not leave PowerShell open with the strings afterwards: close the window at the end.)
    Good looks like: the same as 3b. Counts must also match a **fresh** Atlas dry run (the live service is suspended, so Atlas can no longer change):
    ```powershell
    npx tsx scripts/import-mongo.ts --from-uri $atlas --db $atlasDb --dry-run
    ```
-   Same totals as the import's `read` column. If they differ, stop and go to Part 6 (nothing on the live service has changed yet except being suspended; resume it).
+   Same totals as the import's `read` column. If they differ, stop and go to Part 6 (nothing on the live service has changed yet except being suspended; resume it). After a failed attempt, Part 7 tells you how to start the import over.
 3. **Switch the live service**, still suspended. Render, `roninarc-cloud`:
    1. **Settings, Build & Deploy, Branch**: `postgres-migration` (or `main`, if the branch has been merged by then).
    2. **Environment**: add `DATABASE_URL` = the **main** direct string. Then **remove `MONGO_URI`** from the list (copy its value somewhere safe first; you still have it in `$atlas`). Removing it means that even if Render restarts the old build, the old code cannot reach Atlas and writes nothing. Choose **Save only** (no deploy yet) if Render asks.
@@ -177,7 +193,40 @@ If anything in step 5 does not look right, go to Part 6.
 2. **Environment**: put `MONGO_URI` back (from your password manager); remove `DATABASE_URL` (the old code ignores it, but remove it so nobody is confused).
 3. Deploy and check `/health` shows the **old** version, then the phone signs in.
 
-What you lose by rolling back: anything written to the new cloud after the switch (a new phone sign-up, a changed game) stays in Neon only. Rolling back within the first hour or so loses almost nothing; the longer you wait, the more phone-side changes would be lost, so decide early. Nothing in Atlas was ever modified by the switch.
+What you lose by rolling back: **everything written to the new cloud after the switch is missing from Atlas**, whoever made it: a phone sign-up, a changed game on the phone, **and changes made on a PC that synced to Neon after the switch**. Nothing is lost on the devices themselves: the phone and every PC still hold their own copy.
+
+What a PC does after a rollback (read from `backend/src/modules/sync/localSync.ts`): a PC pushes a row only when it has been edited since it was last marked as synced. Rows that reached Neon were marked as synced, and rows the PC pulled from Neon (for example a change made on the phone) are marked as synced too. So after the rollback the PC does **not** send them again to the restored cloud: they stay on the PC and are missing from the cloud copy (and so from the phone) until that row is edited again. The same goes for deletes: a delete the PC already reported is not reported again. Only things the PC had not yet pushed at the moment of the switch, and anything edited from then on, go up to the old cloud.
+
+There is no button in the app that makes a PC send its whole library again (the "stop syncing and sign in again" path that does it exists in the backend but is no longer wired to a screen). If you roll back after a day or more of use and want the missing changes back in the cloud, tell Claude before you do anything else: a small one-off script that marks a PC's rows as not synced is needed (not part of this task). Rolling back within the first hour or so loses very little; the longer you wait, the more is missing, so decide early.
+
+To avoid the problem, keep the first hours after the switch quiet: do not use the phone for new changes until you have checked the cloud (step 5 of Part 4) and decided to stay. Nothing in Atlas was ever modified by the switch.
+
+**Trying the switch again after a rollback:** `main` in Neon still holds the first attempt (with its import marker, so the importer will refuse). Start over with Part 7 first, then repeat Part 1 (a fresh dry run: Atlas changed again while it was live), and Part 4 from step 1.
+
+## Part 7. Starting the Neon database over (reset)
+
+The importer refuses to import into a database that already holds an import ("already imported"). That is a safety, so nothing is ever imported twice. To import again you must first empty the database. Everything RoninArc keeps in Neon lives in one schema called `roninarc`; dropping it removes every table and every row, and the backend creates it again on its next start.
+
+**When it is allowed**
+- The `rehearsal` branch: any time (it only holds test data).
+- The `main` branch: only while **no live service uses it** because the switch has not happened yet (you pasted the wrong string in 3b, or an import in Part 4 failed or needs repeating before the service was switched), or because you rolled back (Part 6) and the live service is back on Atlas. In the rollback case, everything written to the new cloud since the first switch is deleted by this, which is exactly what the rollback already gave up.
+- **Never** while the live `roninarc-cloud` service points at `main` and you intend to keep using it: it would delete every account and every library in the cloud, and Atlas (frozen at the time of the switch) would be the only copy.
+
+**How**
+1. Neon console, choose the branch at the top of the project page, **SQL Editor**. Check the branch name shown in the editor is the one you mean.
+2. Look first at what is in it, to be sure:
+   ```sql
+   select value from roninarc.meta where key = 'mongo_import';
+   select count(*) as users from roninarc.users;
+   ```
+   Expected for a database you want to reset: an import row with the counts you saw, and the number of users you expect. If the numbers are not what you expect, stop and ask.
+3. Wipe it:
+   ```sql
+   DROP SCHEMA roninarc CASCADE;
+   ```
+   This cannot be undone. (Alternatively, delete the whole branch or project in Neon and create it again; for `main`, create the project again and copy the new strings.)
+4. If a Render service uses this database, restart it afterwards (it recreates the empty tables on start), or leave it suspended until the import is done.
+5. Do a fresh dry run (Part 1; Atlas may have changed) and then the import, with the host check, as in 3b or Part 4 step 2.
 
 ---
 
