@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "electron .",
     "start": "electron .",
-    "predist": "node scripts/fetch-mongod.js && node scripts/fetch-postgres.js && npm --prefix ../backend run build && node scripts/bundle-backend.js && npm --prefix ../frontend run build && node scripts/copy-frontend.js",
+    "predist": "node scripts/check-release-config.js && node scripts/fetch-mongod.js && node scripts/fetch-postgres.js && npm --prefix ../backend run build && node scripts/bundle-backend.js && npm --prefix ../frontend run build && node scripts/copy-frontend.js",
     "dist": "electron-builder --publish never",
     "stage-release": "node scripts/stage-release.js"
   },

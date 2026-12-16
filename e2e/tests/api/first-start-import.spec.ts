@@ -382,11 +382,66 @@ test.describe("desktop helpers for the move (services/mongoImport.js)", () => {
     const main = fs.readFileSync(path.join(root, "desktop", "main.js"), "utf8");
     const text = /const IMPORT_FAILED_TEXT =\s*"([^"]*)"/.exec(main)?.[1];
     expect(text).toBe(
-      "RoninArc couldn't move your library to the new database. Nothing was changed, and your library is still safe on this PC. Please send a problem report; a fix will come in an update.",
+      "RoninArc couldn't move your library to the new database. Nothing was changed, and your library is still safe on this PC. A problem report was sent automatically (if you're offline, it goes the next time you're online), and a fix will come in an update.",
     );
+    expect(text).not.toMatch(/please send/i); // nothing is asked of the person: the report goes by itself
     expect(main).not.toMatch(/Reinstall RoninArc/i);
     expect(main).toContain("mongoImport.removeCopyQuietly(userData, debugLog)");
     expect(main).not.toMatch(/else mongoImport\.removeCopy\(userData\);/);
+  });
+
+  test("the failed import is reported (and awaited) BEFORE the dialog and the quit, with the importer's own error, the stage and the version @positive", () => {
+    const main = fs.readFileSync(path.join(root, "desktop", "main.js"), "utf8");
+    const at = (needle: string) => {
+      const i = main.indexOf(needle);
+      expect(i, needle).toBeGreaterThan(-1);
+      return i;
+    };
+    expect(at("await reportCrash(")).toBeLessThan(at("await settleReports()"));
+    expect(at("await settleReports()")).toBeLessThan(at("dialog.showErrorBox(\"RoninArc\", IMPORT_FAILED_TEXT)"));
+    expect(main).toContain("mongoImport.importFailureReport({ error: err, importError: failureCapture.text(), stage, version: app.getVersion() })");
+    expect(main).toContain("importWatch.failure.line(line, kind)");
+  });
+
+  test("the failure report carries the importer's error, the stage and the app version, scrubbed @positive", () => {
+    const { buildEvent } = desktopRequire("./services/crashReporter.js");
+    // what the backend prints on stdout when the import fails, over several lines (a database error does)
+    const capture = mongoImport.createFailureCapture();
+    const feed = (line: string) => capture.line(line, mongoImport.classifyLine(line));
+    feed("06:30:01 INFO  import started");
+    feed("06:30:02 ERROR import failed: Invalid insert: games.releaseDate (document 5f1a2b3c4d5e6f7a8b9c0d1e): not a date");
+    feed("duplicate key value violates unique constraint \"users_username_key\"");
+    feed("Key (username)=(RealPlayerName) already exists. owner jane@example.com in C:\\Users\\jane\\AppData");
+    feed("06:30:03 INFO  something else");
+    feed("this line is no part of the failure");
+    const report = mongoImport.importFailureReport({ error: new Error("The backend stopped while starting (exit code 1)."), importError: capture.text(), stage: "import", version: "3.0.0" });
+    expect(report.where).toBe("import.failed");
+    expect(report.level).toBe("fatal");
+    expect(report.message).toContain("Library import failed (import)");
+    expect(report.message).toContain("games.releaseDate (document 5f1a2b3c4d5e6f7a8b9c0d1e)");
+    expect(report.message).not.toContain("no part of the failure");
+    const event = buildEvent({ ...report, release: "roninarc@3.0.0", environment: "desktop" });
+    expect(event.tags).toMatchObject({ where: "import.failed", import_stage: "import", app_version: "3.0.0" });
+    expect(event.release).toBe("roninarc@3.0.0");
+    expect(event.extra.stage).toBe("import");
+    expect(event.extra.importError).toContain("games.releaseDate (document 5f1a2b3c4d5e6f7a8b9c0d1e)");
+    expect(event.extra.startError).toContain("exit code 1");
+    const text = JSON.stringify(event);
+    expect(text).not.toMatch(/RealPlayerName|jane/);
+    expect(text).toContain("Key (username)=([redacted])");
+  });
+
+  test("the failure capture reads the JSON log format and never grows without end @negative", () => {
+    const capture = mongoImport.createFailureCapture();
+    capture.line('{"level":50,"msg":"import failed: users.email (document 5f1a2b3c4d5e6f7a8b9c0d1e): missing"}', "failed");
+    expect(capture.text()).toBe("users.email (document 5f1a2b3c4d5e6f7a8b9c0d1e): missing");
+    const flood = mongoImport.createFailureCapture();
+    flood.line("06:30:02 ERROR import failed: x", "failed");
+    for (let i = 0; i < 500; i++) flood.line("y".repeat(200), null);
+    expect(flood.text().length).toBeLessThanOrEqual(3000);
+    expect(flood.text().split(" | ").length).toBeLessThanOrEqual(20);
+    expect(mongoImport.createFailureCapture().text()).toBe(""); // nothing printed: empty, the report falls back to the start error
+    expect(mongoImport.importFailureReport({ error: new Error("copy broke"), stage: "copy", version: "3.0.0" }).message).toBe("Library import failed (copy): copy broke");
   });
 
   test("only a log line whose message is an import marker counts, even split across chunks @negative", () => {

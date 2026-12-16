@@ -1,4 +1,5 @@
 {
   "github": { "owner": "<github user>", "repo": "<repository>" },
-  "cloudUrl": "https://<your RoninArc Cloud server, e.g. roninarc.onrender.com>"
+  "cloudUrl": "https://<your RoninArc Cloud server, e.g. roninarc.onrender.com>",
+  "sentryDsn": "https://<key>@<org>.ingest.sentry.io/<project id>"
 }

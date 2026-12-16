@@ -5,7 +5,9 @@ import os from "node:os";
 import path from "node:path";
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { createCrashReporter, parseDsn, scrub } = require("../../../desktop/services/crashReporter");
+const { createCrashReporter, parseDsn, scrub, buildEvent } = require("../../../desktop/services/crashReporter");
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { checkReleaseConfig, BYPASS_ENV } = require("../../../desktop/scripts/check-release-config");
 
 /** A stand-in for Sentry: records the envelopes it receives, can be switched "offline" (HTTP 503). */
 async function standIn() {
@@ -104,4 +106,92 @@ test.describe("automatic crash reports", () => {
     expect(await reporter.capture({ error: new Error("x"), where: "main" })).toBe(false);
     expect(fs.existsSync(path.join(dir, "crash-queue"))).toBe(false);
   });
+
+  test("scrubs the values of Postgres' `Key (column)=(value)` error details, whatever the column @positive", () => {
+    expect(scrub('duplicate key value violates unique constraint "users_username_key"\nKey (username)=(RealPlayer) already exists.')).toBe(
+      'duplicate key value violates unique constraint "users_username_key"\nKey (username)=([redacted]) already exists.',
+    );
+    expect(scrub("Key (email)=(jane@example.com) already exists.")).toBe("Key (email)=([redacted]) already exists.");
+    expect(scrub("Key (username)=(Bob (the) Builder) already exists.")).toBe("Key (username)=([redacted]) already exists.");
+    expect(scrub('Key (user_id)=(abc) is not present in table "users".')).toBe('Key (user_id)=([redacted]) is not present in table "users".');
+    expect(scrub("Key (username)=(RealPlayer).")).toBe("Key (username)=([redacted]).");
+    expect(scrub("no key detail here (x)=(y)")).toBe("no key detail here (x)=(y)");
+  });
+
+  test("tags are searchable labels, scrubbed, and can never replace `where` @positive", () => {
+    const event = buildEvent({ message: "m", where: "import.failed", tags: { import_stage: "copy", where: "x", token: "t0k", "bad key!": "v", app_version: "3.0.0 jane@example.com" }, release: "roninarc@3.0.0" });
+    expect(event.tags.where).toBe("import.failed");
+    expect(event.tags.import_stage).toBe("copy");
+    expect(event.tags.app_version).toBe("3.0.0 [email]");
+    expect(JSON.stringify(event.tags)).not.toMatch(/t0k|bad key/);
+  });
+
+  test("a send that never answers cannot hold the app: it gives up and the report waits on disk @negative", async () => {
+    const dir = tmp();
+    const reporter = createCrashReporter({ dsn: "https://k@o1.ingest.sentry.io/1", userDataDir: dir, release: "x", sender: () => new Promise(() => undefined), sendTimeoutMs: 150 });
+    const started = Date.now();
+    expect(await reporter.capture({ message: "import failed", where: "import.failed" })).toBe(true);
+    expect(Date.now() - started).toBeLessThan(3000);
+    expect(fs.readdirSync(path.join(dir, "crash-queue"))).toHaveLength(1);
+  });
+
+  test("a sender that throws is queued, never thrown out of capture @negative", async () => {
+    const dir = tmp();
+    const reporter = createCrashReporter({
+      dsn: "https://k@o1.ingest.sentry.io/1",
+      userDataDir: dir,
+      release: "x",
+      sender: () => {
+        throw new Error("socket exploded");
+      },
+    });
+    expect(await reporter.capture({ message: "boom", where: "import.failed" })).toBe(true);
+    expect(fs.readdirSync(path.join(dir, "crash-queue"))).toHaveLength(1);
+  });
 });
+
+test.describe("release config check (predist stops a build with no Sentry DSN)", () => {
+  const withRelease = (content: string | undefined) => {
+    const dir = tmp();
+    if (content !== undefined) fs.writeFileSync(path.join(dir, "release.json"), content);
+    return dir;
+  };
+  const VALID = JSON.stringify({ github: { owner: "o", repo: "r" }, sentryDsn: "https://abc123@o1.ingest.sentry.io/456" });
+
+  test("a valid https DSN passes @positive", () => {
+    expect(checkReleaseConfig(withRelease(VALID), {})).toEqual({ ok: true, bypassed: false, problem: "" });
+  });
+
+  test("a missing DSN, a missing file, junk, a placeholder or a plain-http address fails with a clear reason @negative", () => {
+    for (const content of [
+      JSON.stringify({ github: { owner: "o", repo: "r" } }),
+      JSON.stringify({ sentryDsn: "" }),
+      JSON.stringify({ sentryDsn: 42 }),
+      JSON.stringify({ sentryDsn: "not a dsn" }),
+      JSON.stringify({ sentryDsn: "https://o1.ingest.sentry.io/456" }), // no key
+      JSON.stringify({ sentryDsn: "https://<key>@<org>.ingest.sentry.io/<project id>" }), // the example file's placeholder
+      JSON.stringify({ sentryDsn: "http://abc@127.0.0.1:9/1" }), // never for a release
+      "{ not json",
+      undefined,
+    ]) {
+      const result = checkReleaseConfig(withRelease(content), {});
+      expect(result.ok, String(content)).toBe(false);
+      expect(result.problem, String(content)).toMatch(/release\.json/);
+    }
+  });
+
+  test("RONINARC_ALLOW_NO_SENTRY=1 (and only that exact value) lets a local test build through @positive", () => {
+    const dir = withRelease(undefined);
+    expect(checkReleaseConfig(dir, { [BYPASS_ENV]: "1" })).toMatchObject({ ok: true, bypassed: true });
+    for (const value of ["0", "", "true", "yes"]) expect(checkReleaseConfig(dir, { [BYPASS_ENV]: value }).ok, value).toBe(false);
+    expect(checkReleaseConfig(withRelease(VALID), { [BYPASS_ENV]: "1" })).toMatchObject({ ok: true, bypassed: false }); // a real DSN is never reported as bypassed
+  });
+
+  test("predist runs the check first, and the example file shows the key @positive", () => {
+    const desktop = path.resolve(__dirname, "../../../desktop");
+    const pkg = JSON.parse(fs.readFileSync(path.join(desktop, "package.json"), "utf8"));
+    expect(pkg.scripts.predist.startsWith("node scripts/check-release-config.js && ")).toBe(true);
+    expect(JSON.parse(fs.readFileSync(path.join(desktop, "release.example.json"), "utf8")).sentryDsn).toBe("https://<key>@<org>.ingest.sentry.io/<project id>");
+  });
+});
+

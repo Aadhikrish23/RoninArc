@@ -181,4 +181,54 @@ function classifyLine(line) {
   return match ? match[1] : null;
 }
 
-module.exports = { paths, needsImport, markImported, copyOldFolder, removeCopy, removeCopyQuietly, removeTreeNoFollow, lineReader, classifyLine, OLD_DIR, COPY_DIR, FLAG };
+const LOG_LINE_START = /^(?:\d{2}:\d{2}:\d{2} |\{)/;
+const FAILURE_MAX_LINES = 20;
+const FAILURE_MAX_CHARS = 3000;
+
+/**
+ * Collects what the backend printed about WHY the import failed: the `import failed: <message>` line and, when the message runs over
+ * several lines (a database error does), the lines after it, up to the next log line. Feed it every stdout line with its
+ * `classifyLine` result. `text()` is raw: crashReporter.scrub() runs over it before anything leaves the PC.
+ */
+function createFailureCapture() {
+  let lines = [];
+  let collecting = false;
+  return {
+    line(line, kind) {
+      if (kind === "failed") {
+        let text = line;
+        try {
+          const parsed = JSON.parse(line);
+          if (parsed && typeof parsed.msg === "string") text = parsed.msg;
+        } catch {
+          /* the console format: HH:MM:SS ERROR import failed: <message> */
+        }
+        const at = text.indexOf("import failed");
+        lines = [text.slice(at + "import failed".length).replace(/^:\s*/, "")];
+        collecting = true;
+      } else if (collecting) {
+        if (LOG_LINE_START.test(line) || lines.length >= FAILURE_MAX_LINES) collecting = false;
+        else if (line.trim()) lines.push(line.trim());
+      }
+    },
+    text: () => lines.join(" | ").slice(0, FAILURE_MAX_CHARS),
+  };
+}
+
+/**
+ * What goes to crashReporter.capture() when the library move fails: the importer's own error text (for example `coll.field (document <_id>)`
+ * from the backend), the stage it failed in (copy | mongod-start | import) and the app version, so a developer can fix it from the report alone.
+ * Nothing here is private by itself, and crashReporter scrubs every string (emails, user names, tokens, `Key (...)=(...)` values) on the way out.
+ */
+function importFailureReport({ error, importError = "", stage, version }) {
+  const startError = String(error && error.message ? error.message : error ?? "");
+  return {
+    message: `Library import failed (${stage}): ${importError || startError}`.slice(0, 1000),
+    where: "import.failed",
+    level: "fatal",
+    tags: { import_stage: stage, app_version: version },
+    extra: { stage, appVersion: version, importError, startError },
+  };
+}
+
+module.exports = { createFailureCapture, importFailureReport, paths, needsImport, markImported, copyOldFolder, removeCopy, removeCopyQuietly, removeTreeNoFollow, lineReader, classifyLine, OLD_DIR, COPY_DIR, FLAG };

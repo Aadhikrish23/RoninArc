@@ -46,6 +46,8 @@ function scrub(text) {
     .replace(/eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}/g, "[jwt redacted]")
     .replace(/([?&](?:key|api_key|token)=)[^&\s"']+/gi, "$1[redacted]")
     .replace(/("(?:password|newPassword|currentPassword|token|accessToken|refreshToken|jwt|authorization|enrollKey)"\s*:\s*")[^"]*(")/gi, "$1[redacted]$2")
+    // Postgres' own error detail ("Key (username)=(Bob) already exists."): the column stays, the value (an email, a username) goes.
+    .replace(/(Key \([^)\n]*\)=)\(.*?\)(?=\s+(?:already exists|is not present|is still referenced)|\.?\s*$)/gim, "$1([redacted])")
     .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "[email]")
     .replace(/([A-Za-z]:[\\/]+Users[\\/]+)[^\\/\s"']+/gi, "$1<user>")
     .replace(/(\/home\/|\/Users\/)[^/\s"']+/g, "$1<user>");
@@ -63,8 +65,19 @@ function scrubDeep(value, depth = 0) {
   return value;
 }
 
+/** Short searchable labels (for example the stage of a failed library move): a few strings, scrubbed. */
+function scrubTags(tags) {
+  const out = {};
+  if (tags && typeof tags === "object") {
+    for (const [k, v] of Object.entries(tags).slice(0, 8)) {
+      if (/^[a-z_]{1,32}$/.test(k) && !/pass|token|secret|key|auth/i.test(k) && (typeof v === "string" || typeof v === "number")) out[k] = scrub(String(v)).slice(0, 200);
+    }
+  }
+  return out;
+}
+
 /** A Sentry event from an Error (or any thrown value). */
-function buildEvent({ error, message, level = "error", where = "main", extra, release, environment }) {
+function buildEvent({ error, message, level = "error", where = "main", extra, tags, release, environment }) {
   const err = error instanceof Error ? error : undefined;
   const text = scrub(err ? err.message : String(message ?? error ?? "Unknown error")).slice(0, 1000);
   const event = {
@@ -75,7 +88,7 @@ function buildEvent({ error, message, level = "error", where = "main", extra, re
     release,
     environment,
     server_name: "redacted",
-    tags: { where, os: `${os.platform()} ${os.release()}` },
+    tags: { ...scrubTags(tags), where, os: `${os.platform()} ${os.release()}` },
     extra: scrubDeep(extra),
     // No user, no IP: Sentry is told not to infer one.
     user: { ip_address: null },
@@ -137,7 +150,7 @@ function post(endpoint, key, body) {
  * Starts the reporter. `capture(...)` is safe to call anywhere, any time: it never throws, never
  * blocks, and does nothing without a DSN.
  */
-function createCrashReporter({ dsn, userDataDir, release, environment = "desktop", log = () => {}, sender = post }) {
+function createCrashReporter({ dsn, userDataDir, release, environment = "desktop", log = () => {}, sender = post, sendTimeoutMs = SEND_TIMEOUT_MS + 2000 }) {
   const target = dsn ? parseDsn(dsn) : undefined;
   const queueDir = path.join(userDataDir, QUEUE_DIR);
   const recent = new Map(); // message -> last sent, so a crash loop is one report
@@ -156,7 +169,20 @@ function createCrashReporter({ dsn, userDataDir, release, environment = "desktop
     }
   };
 
-  const deliver = async (event) => (await sender(target.endpoint, target.key, envelope(event))) === true;
+  // A hard cap on top of the request's own 8 s timeout: a report that is awaited before the app quits (see main.js) must never hang it.
+  const deliver = async (event) => {
+    let timer;
+    const cap = new Promise((resolve) => {
+      timer = setTimeout(() => resolve(false), sendTimeoutMs);
+    });
+    try {
+      return (await Promise.race([sender(target.endpoint, target.key, envelope(event)), cap])) === true;
+    } catch {
+      return false;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
 
   /** Sends reports that were waiting from an offline launch. */
   const flushQueue = async () => {

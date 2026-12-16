@@ -107,7 +107,17 @@ function debugLog(...args) {
 // Automatic crash reports (services/crashReporter.js): off unless the build has a Sentry DSN.
 let crashReporter = null;
 let quitting = false; // our own children exiting while we close is not a crash
-const reportCrash = (input) => (crashReporter ? crashReporter.capture(input) : undefined);
+// Reports still on their way (sent, or written to crash-queue when offline). A fatal start-up failure waits for all of them before the dialog and the quit.
+const pendingReports = new Set();
+const reportCrash = (input) => {
+  if (!crashReporter) return undefined;
+  const report = crashReporter.capture(input);
+  pendingReports.add(report);
+  const done = () => pendingReports.delete(report);
+  report.then(done, done);
+  return report;
+};
+const settleReports = () => Promise.allSettled([...pendingReports]);
 // Monitors only: they report, then Electron does exactly what it did before.
 process.on("uncaughtExceptionMonitor", (error) => reportCrash({ error, where: "main.uncaught" }));
 process.on("unhandledRejection", (reason) => reportCrash({ error: reason instanceof Error ? reason : undefined, message: reason instanceof Error ? undefined : String(reason), where: "main.rejection" }));
@@ -265,6 +275,7 @@ function startBackend(extraEnv = {}, importWatch = null) {
     };
     const readLines = mongoImport.lineReader((line) => {
       const kind = importWatch ? mongoImport.classifyLine(line) : null;
+      if (importWatch) importWatch.failure.line(line, kind);
       if (kind === "started") {
         armTimeout(IMPORT_TIMEOUT_MS);
         importWatch.onStarted();
@@ -272,7 +283,7 @@ function startBackend(extraEnv = {}, importWatch = null) {
         armTimeout(STARTUP_TIMEOUT_MS);
         importWatch.onDone(kind);
       } else if (kind === "failed") {
-        importWatch.onFailed();
+        importWatch.onFailed(line);
       }
     });
     backendProcess.stdout.on("data", (chunk) => {
@@ -293,15 +304,23 @@ function startBackend(extraEnv = {}, importWatch = null) {
         reject(err);
       }
     });
-    backendProcess.on("exit", (code) => {
+    const child = backendProcess;
+    child.on("exit", (code) => {
       debugLog("[backend] exited with code", code);
       if (!quitting && code !== 0 && code !== null) reportCrash({ message: `The backend stopped unexpectedly (exit code ${code}).`, where: "backend.exit", level: "fatal" });
       backendProcess = null;
       clearTimeout(timer);
-      if (!settled) {
-        settled = true;
-        reject(new Error(`The backend stopped while starting (exit code ${code}).`));
-      }
+      // The last lines it printed (why the import failed) can still be on their way when "exit" fires: let the pipe drain (at most 1.5 s) before failing.
+      const drained = child.stdout.destroyed || child.stdout.readableEnded ? Promise.resolve() : new Promise((resolve) => {
+        child.stdout.once("close", resolve);
+        setTimeout(resolve, 1500);
+      });
+      void drained.then(() => {
+        if (!settled) {
+          settled = true;
+          reject(new Error(`The backend stopped while starting (exit code ${code}).`));
+        }
+      });
     });
 
     armTimeout(STARTUP_TIMEOUT_MS);
@@ -689,7 +708,7 @@ handleTrusted("launch-game", async (_event, gameId, exePath) => {
 const IMPORT_SPLASH_TEXT = "Moving your library to the new database…";
 // (No "reinstall 2.3.0" advice: every 2.x build force-updates to the newest release, so a downgrade cannot hold.)
 const IMPORT_FAILED_TEXT =
-  "RoninArc couldn't move your library to the new database. Nothing was changed, and your library is still safe on this PC. Please send a problem report; a fix will come in an update.";
+  "RoninArc couldn't move your library to the new database. Nothing was changed, and your library is still safe on this PC. A problem report was sent automatically (if you're offline, it goes the next time you're online), and a fix will come in an update.";
 
 /** Ends the import-time mongod and deletes its copy of the old folder (the old folder itself is never touched). */
 async function endImportMongo(userData) {
@@ -724,6 +743,8 @@ app.whenReady().then(async () => {
     const importing = mongoImport.needsImport(userData);
     let importStage = "none"; // none -> copying/starting mongod -> started -> done
     let importPrepFailed = false;
+    let prepStage = "copy"; // copy -> mongod-start: where the preparation of the old library stopped
+    const failureCapture = mongoImport.createFailureCapture(); // the backend's own words about why the import failed
     try {
       debugLog("app.whenReady: starting postgres...", importing ? "(and the old MongoDB on a copy of mongodb-data, to move the library)" : "");
       if (importing) setSplashMessage(splash, IMPORT_SPLASH_TEXT);
@@ -736,7 +757,10 @@ app.whenReady().then(async () => {
       // Postgres, and (only when there is a library to move) mongod on a copy of the old folder, start at the same time; wait
       // for both so a failure of one never leaves the other starting in the background while the app quits.
       const oldDatabase = importing
-        ? mongoImport.copyOldFolder(userData).then(startEmbeddedMongo).catch((err) => {
+        ? mongoImport.copyOldFolder(userData).then((copyDir) => {
+            prepStage = "mongod-start";
+            return startEmbeddedMongo(copyDir);
+          }).catch((err) => {
             importPrepFailed = true;
             throw err;
           })
@@ -764,6 +788,7 @@ app.whenReady().then(async () => {
         onlineEnv.MONGO_IMPORT_URI = `mongodb://127.0.0.1:${EMBEDDED_MONGO_PORT}`;
         onlineEnv.MONGO_IMPORT_DB = "RoninArc";
         importWatch = {
+          failure: failureCapture,
           onStarted: () => {
             importStage = "started";
             debugLog("import: started");
@@ -791,7 +816,14 @@ app.whenReady().then(async () => {
       debugLog("app.whenReady: FAILED", err.message || String(err));
       // The move began (or its preparation failed) and did not finish: the library stays where it was, and so does the old folder.
       const importFailure = importing && importStage !== "done" && (importStage === "started" || importPrepFailed);
-      await reportCrash({ error: err instanceof Error ? err : undefined, message: String(err?.message ?? err), where: importFailure ? "import.failed" : "startup.failed", level: "fatal" });
+      // The report goes out (or, offline, into crash-queue to go at the next launch) BEFORE the dialog and the quit; every send has a hard time limit.
+      const stage = importPrepFailed ? prepStage : "import";
+      await reportCrash(
+        importFailure
+          ? mongoImport.importFailureReport({ error: err, importError: failureCapture.text(), stage, version: app.getVersion() })
+          : { error: err instanceof Error ? err : undefined, message: String(err?.message ?? err), where: "startup.failed", level: "fatal" },
+      );
+      await settleReports();
       console.error("[startup] Failed to start embedded backend/database:", err);
       splash.destroy();
       if (importFailure) {

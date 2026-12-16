@@ -29,6 +29,7 @@ Two gitignored files sit in `desktop/` and are packaged into the installer. Copy
 - **`desktop/release.json`:**
   - `"github": { "owner": "Aadhikrish23", "repo": "RoninArc" }`, where updates come from (the older `"updateUrl"` form still works but can't do differential updates)
   - `"cloudUrl"`: RoninArc Cloud's address (see [../cloud/DEPLOY.md](../cloud/DEPLOY.md))
+  - `"sentryDsn"`: `https://<key>@<org>.ingest.sentry.io/<project id>` from your Sentry project (Settings -> Client Keys). **Required for a release:** it switches on the automatic crash reports (including the report of a failed library move, which is sent without the person doing anything). `predist` runs `desktop/scripts/check-release-config.js` first and stops the build with a clear message when it is missing or not a valid `https` DSN. For a local test build that is never sent to anyone, set `RONINARC_ALLOW_NO_SENTRY=1` (PowerShell: `$env:RONINARC_ALLOW_NO_SENTRY="1"`) to skip the check.
 
 **Warning:** don't send anyone a build made while these point at `localhost`. Those are test builds and only work on the machine that built them.
 
