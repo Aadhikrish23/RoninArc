@@ -201,6 +201,57 @@ const localPaths = {
   "/sync/now": {
     post: { tags, summary: "Run one sync cycle now", description: "The app syncs by itself, a minute apart and shortly after a change; this runs a cycle right away (diagnostics and tests). Failures show in `lastError`.", security: bearerAuth, responses: { 200: statusResponse("Synced (or why not)."), 401: responses.unauthorized } },
   },
+  "/sync/changes": {
+    get: {
+      tags,
+      summary: "Has a sync brought changes in?",
+      description:
+        "What the open app window asks every few seconds: `seq` goes up each time a sync round wrote something that came from the cloud (a game changed on the phone, a delete, a merge). A new number means the window should load its lists again. It is kept in memory (a restart starts at 0), answers without a database query of the data, and `linked` is false (or `available` false) when this PC does not sync, so the window can stop asking.",
+      security: bearerAuth,
+      responses: {
+        200: {
+          description: "The counter.",
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["available", "linked", "seq", "at"],
+                properties: {
+                  available: { type: "boolean", description: "This build has a cloud to sync with." },
+                  linked: { type: "boolean", description: "This account syncs with it (and does not need to sign in again)." },
+                  seq: { type: "integer", minimum: 0, description: "How many times a sync wrote what came from the cloud since this app started." },
+                  at: { type: ["string", "null"], format: "date-time", description: "When it last did, or null if it has not." },
+                },
+              },
+              example: { available: true, linked: true, seq: 3, at: "2026-12-16T10:15:00.000Z" },
+            },
+          },
+        },
+        401: responses.unauthorized,
+      },
+    },
+  },
+  "/sync/soon": {
+    post: {
+      tags,
+      summary: "Sync now because the window was brought back",
+      description:
+        "The app window gained focus: start a sync round at once so what was changed on the phone is on screen. Answers right away; the round runs on in the background (see `GET /sync/changes`). Never starts one while a round runs or when any round started in the last 15 seconds, and never for an account that does not sync (`started: false`).",
+      security: bearerAuth,
+      responses: {
+        202: {
+          description: "Whether a round was started.",
+          content: {
+            "application/json": {
+              schema: { type: "object", required: ["started"], properties: { started: { type: "boolean" } } },
+              example: { started: true },
+            },
+          },
+        },
+        401: responses.unauthorized,
+      },
+    },
+  },
   "/sync/status": {
     get: { tags, summary: "This PC's sync state", security: bearerAuth, responses: { 200: statusResponse("Whether this account syncs (every account made on a PC does), the last sync, what's waiting to go up."), 401: responses.unauthorized } },
   },

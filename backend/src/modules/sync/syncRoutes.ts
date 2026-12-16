@@ -8,6 +8,9 @@ import { rateLimit } from "../../shared/rateLimit";
 import { applyPush, pull } from "./cloudSync";
 import { SERVER_TIME_HEADER } from "./syncClock";
 import * as localSync from "./localSync";
+import * as syncStore from "./syncStore";
+import { remoteChangeState } from "./remoteChanges";
+import { cloudApiUrl } from "../../shared/runtimeMode";
 
 const PC_PASSWORD_HASH = /^\$2[aby]\$1[0-2]\$[./A-Za-z0-9]{53}$/;
 
@@ -62,6 +65,25 @@ if (isCloud()) {
   syncRouter.get("/pull", authMiddleware, wrap(async (req, res) => res.json(await pull(userId(req), typeof req.query.since === "string" ? req.query.since : undefined))));
 } else {
   syncRouter.get("/status", authMiddleware, wrap(async (req, res) => res.json(await localSync.status(userId(req)))));
+  // What the open window polls every few seconds: has a sync round written something that came from the cloud? One in-memory counter and
+  // one small lookup of the link. `linked` false (or `available` false) tells the window to stop asking.
+  syncRouter.get(
+    "/changes",
+    authMiddleware,
+    wrap(async (req, res) => {
+      const id = userId(req);
+      const available = !!cloudApiUrl();
+      res.json({ available, linked: available && (await syncStore.hasLink(id, { needsSignIn: false })), ...remoteChangeState(id) });
+    }),
+  );
+  // The window gained focus: a round now (never more often than every 15 s; the round runs on after this answers).
+  syncRouter.post(
+    "/soon",
+    authMiddleware,
+    wrap(async (req, res) => {
+      res.status(202).json({ started: await localSync.syncOnFocus(userId(req)) });
+    }),
+  );
   // The app syncs by itself (a minute apart, and shortly after a change). This runs one cycle right away, for diagnostics and tests; nothing in the UI uses it.
   syncRouter.post(
     "/now",

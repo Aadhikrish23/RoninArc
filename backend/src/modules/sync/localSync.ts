@@ -13,6 +13,8 @@ import { fromWire, rowColumns, toWire } from "./syncWire";
 import * as store from "./syncStore";
 import { SERVER_TIME_HEADER, offsetFromServerTime } from "./syncClock";
 import { pcNow } from "../../shared/clock";
+import { isDeepStrictEqual } from "node:util";
+import { noteRemoteChange } from "./remoteChanges";
 
 const log = moduleLogger("sync");
 
@@ -26,6 +28,8 @@ const AFTER_CHANGE_MS = 4_000;
 const HTTP_TIMEOUT_MS = 20_000;
 const CLOUD_WAKE_TIMEOUT_MS = 90_000;
 const ROUND_CALL_TIMEOUT_MS = 30_000;
+// The window gaining focus asks for a round, so what was changed on the phone is there when the person looks. Never more often than this.
+const FOCUS_SYNC_MIN_GAP_MS = 15_000;
 
 /* ------------------------------------------------------------------ */
 /* Talking to the cloud                                                 */
@@ -141,6 +145,21 @@ function learnClockOffset(userId: string, serverTime: unknown, sentAt: Date, rec
   if (offset !== undefined) clockOffsets.set(String(userId), offset);
 }
 
+/**
+ * Whether the cloud's version of a document says something other than this PC's copy (what the screens show), as opposed to the cloud
+ * sending back what this PC pushed a moment ago. Times and sync bookkeeping do not count; an unset field is the same as a missing one.
+ */
+function differs(coll: SyncedCollection, local: Record<string, any>, next: Record<string, any>): boolean {
+  const same = (a: unknown, b: unknown) => (a ?? null) === (b ?? null) || isDeepStrictEqual(a ?? null, b ?? null);
+  for (const [name, spec] of Object.entries(coll.fields)) {
+    if (coll.localOnly?.includes(name)) continue;
+    const mine = local[name];
+    const theirs = next[name] === undefined ? spec.def : next[name];
+    if (!same(mine, theirs)) return true;
+  }
+  return false;
+}
+
 /** One document from the cloud. A newer edit made here wins and goes up on the next push. `clockOffset`: cloud clock minus this PC's. */
 async function applyRemote(coll: SyncedCollection, wire: any, clockOffset = 0) {
   // When an edit made here happened, in the cloud's clock.
@@ -172,6 +191,7 @@ async function applyRemote(coll: SyncedCollection, wire: any, clockOffset = 0) {
   const twin = await findTwin(coll, next, !!local);
   if (!twin) {
     await save(db(), next);
+    if (!local || differs(coll, local, next)) noteRemoteChange(remote.userId);
     return;
   }
   if (isDirty(twin) && madeHere(twin) > +effective) return; // the push will merge it
@@ -184,6 +204,7 @@ async function applyRemote(coll: SyncedCollection, wire: any, clockOffset = 0) {
     await rewriteLocalRefs(tx, coll.name, twin.id, next.id);
     await save(tx, merged);
   }, TX_OPTIONS);
+  noteRemoteChange(remote.userId);
 }
 
 async function applyRemoteDelete(del: { coll: string; id: string; deletedAt: string }, clockOffset = 0) {
@@ -194,6 +215,7 @@ async function applyRemoteDelete(del: { coll: string; id: string; deletedAt: str
   if (isDirty(local) && +new Date(local.updatedAt) + clockOffset > +new Date(del.deletedAt)) return; // edited here after: keep it
   // Plain SQL: no tombstone, so this delete isn't pushed back.
   await db().$executeRawUnsafe(`DELETE FROM roninarc.${coll.table} WHERE id = $1`, del.id);
+  noteRemoteChange(local.userId);
 }
 
 /**
@@ -261,16 +283,18 @@ async function rowsById(coll: SyncedCollection, ids: string[]): Promise<any[]> {
 }
 
 /** An id merged away in the cloud: this PC's copy goes, and the fields only this PC has (the game's location) move to the survivor. */
-export async function applyRemap(r: { coll: string; from: string; to: string }) {
+export async function applyRemap(r: { coll: string; from: string; to: string }, userId?: string) {
   const coll = syncedByName.get(r.coll);
   if (!coll || !isId(r.from) || !isId(r.to)) return;
   // Nothing in here waits on the network.
+  let owner = userId;
   await db().$transaction(async (tx) => {
     await rewriteLocalRefs(tx, r.coll, r.from, r.to);
     // The cloud's copy arrives on the pull; this one merged into it. Per-PC fields exist only here, so they move to the
     // survivor instead of being lost with this copy.
     const delegate = (tx as any)[coll.model];
     const mine: any = await delegate.findUnique({ where: { id: r.from } });
+    owner = mine?.userId ?? owner;
     await tx.$executeRawUnsafe(`DELETE FROM roninarc.${coll.table} WHERE id = $1`, r.from); // plain SQL: no tombstone
     if (!mine || !coll.localOnly?.length) return;
     const kept: Record<string, any> = {};
@@ -286,6 +310,8 @@ export async function applyRemap(r: { coll: string; from: string; to: string }) 
       if (data) await delegate.create({ data: { id: r.to, ...data } });
     }
   }, TX_OPTIONS);
+  // An id changed under the open screens (a game's page, a collection's list): they load again.
+  if (owner) noteRemoteChange(owner);
 }
 
 /** Marks rows synced at the version that was sent; one edited again meanwhile has a newer updatedAt and goes up next round. */
@@ -345,7 +371,7 @@ async function pushOnce(link: store.LinkRow, userId: string, timeoutFor: () => n
   learnClockOffset(userId, answer.headers?.[SERVER_TIME_HEADER], sentAt, receivedAt);
   const clockOffset = clockOffsetOf(userId);
 
-  for (const r of result.remapped ?? []) await applyRemap(r);
+  for (const r of result.remapped ?? []) await applyRemap(r, userId);
   for (const [name, list] of Object.entries(sent)) await markSynced(syncedByName.get(name)!, list);
   for (const [name, docs] of Object.entries(result.rejected ?? {})) {
     const coll = syncedByName.get(name);
@@ -402,6 +428,7 @@ function watch(key: string, entry: Rounds) {
 }
 
 function syncRound(key: string): Promise<void> {
+  lastRoundAt.set(key, Date.now());
   return (async () => {
     let link: store.LinkRow | null = null;
     try {
@@ -438,6 +465,30 @@ function syncRound(key: string): Promise<void> {
       if (link) await store.updateLink(link.id, { lastError: message }).catch((updateError: any) => log.warn({ err: updateError?.message ?? String(updateError) }, "sync: couldn't record the failure on the link"));
     }
   })();
+}
+
+/** When the last round of each account started (or was asked for by the window): a focus request is judged by it. */
+const lastRoundAt = new Map<string, number>();
+/** Tests only: no round counts as recent. */
+export const forgetRecentRounds = () => lastRoundAt.clear();
+
+/**
+ * The window gained focus: sync now, so a change made on the phone is on screen without waiting for the minute's tick. Not when the
+ * account doesn't sync, while a round is running (it brings the news itself), or when any round started in the last 15 seconds (a free-plan
+ * cloud isn't hammered by someone switching windows). Resolves true when a round was started; the round runs on by itself.
+ */
+export async function syncOnFocus(userIdRaw: string): Promise<boolean> {
+  const key = String(userIdRaw);
+  if (isCloud() || !cloudApiUrl()) return false;
+  if (rounds.has(key) || Date.now() - (lastRoundAt.get(key) ?? 0) < FOCUS_SYNC_MIN_GAP_MS) return false;
+  // Claimed before the first await: two requests at once start one round.
+  lastRoundAt.set(key, Date.now());
+  if (!(await store.hasLink(key, { needsSignIn: false }))) {
+    lastRoundAt.delete(key);
+    return false;
+  }
+  void syncNow(key).catch(() => undefined);
+  return true;
 }
 
 const pendingTimers = new Map<string, NodeJS.Timeout>();
