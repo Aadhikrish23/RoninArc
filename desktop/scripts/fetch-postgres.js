@@ -21,7 +21,17 @@ const STAMP = ".roninarc-trim";
 // desktop/licenses, are copied to postgres-bin/licenses, and so land in the installed app at resources/postgres-bin/licenses.
 const LICENSES_SRC = path.join(__dirname, "..", "licenses");
 const LICENSES_DEST = "licenses";
-const REQUIRED_LICENSES = ["POSTGRESQL-LICENSE.txt", "ICU-LICENSE.txt", "EMBEDDED-POSTGRES-LICENSE.md", "NOTICE.txt"];
+// The four secondary ones belong to the DLLs the server loads (libcrypto, libintl, liblz4, libxml2); see NOTICE.txt.
+const REQUIRED_LICENSES = [
+  "POSTGRESQL-LICENSE.txt",
+  "ICU-LICENSE.txt",
+  "OPENSSL-LICENSE.txt",
+  "LGPL-2.1.txt",
+  "LZ4-LICENSE.txt",
+  "LIBXML2-LICENSE.txt",
+  "EMBEDDED-POSTGRES-LICENSE.md",
+  "NOTICE.txt",
+];
 
 /** Files kept, relative to the package's native folder. */
 const KEEP_FILES = [

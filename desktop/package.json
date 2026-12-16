@@ -39,6 +39,10 @@
         "to": "mongodb-bin"
       },
       {
+        "from": "licenses/MONGODB-SSPL-LICENSE.txt",
+        "to": "mongodb-bin/LICENSE-Community.txt"
+      },
+      {
         "from": "postgres-bin",
         "to": "postgres-bin"
       },
