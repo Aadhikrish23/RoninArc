@@ -7,6 +7,16 @@ const httpLogger = moduleLogger("http");
 const VALID_INCOMING_ID = /^[A-Za-z0-9._-]{1,64}$/;
 
 /**
+ * How loudly a finished request is logged. The health check and the open window's change poll (every few seconds, all day) are
+ * debug lines, so they do not bury real events in the daily log; a server error on them is still an error.
+ */
+export function requestLogLevel(path: string, status: number): "debug" | "info" | "warn" | "error" {
+  if (status >= 500) return "error";
+  if (path === "/health" || path === "/sync/changes") return "debug";
+  return status >= 400 ? "warn" : "info";
+}
+
+/**
  * Tags every request with an id (reusing a well-formed incoming X-Request-Id
  * so the frontend can correlate) and logs one line per response. Query
  * strings are dropped -- they can carry search text or OAuth parameters.
@@ -22,7 +32,7 @@ export function requestLogger(req: Request, res: Response, next: NextFunction) {
     const durationMs = Math.round(Number(process.hrtime.bigint() - started) / 1e6);
     const path = req.originalUrl.split("?")[0];
     const status = res.statusCode;
-    const level = path === "/health" ? "debug" : status >= 500 ? "error" : status >= 400 ? "warn" : "info";
+    const level = requestLogLevel(path, status);
     if (req.user?.id) store.userId = req.user.id;
     // Log inside the request's context so requestId/userId come from the mixin.
     requestContext.run(store, () =>
