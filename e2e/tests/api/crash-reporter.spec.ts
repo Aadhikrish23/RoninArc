@@ -118,6 +118,73 @@ test.describe("automatic crash reports", () => {
     expect(scrub("no key detail here (x)=(y)")).toBe("no key detail here (x)=(y)");
   });
 
+  test("realistic Postgres errors keep their column, constraint and table names and lose every value, row and hash @positive", () => {
+    const hash = ["$2b", "10", "N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy"].join("$");
+    const cases: { name: string; error: string; keeps: string[]; secrets: string[] }[] = [
+      {
+        name: "not-null",
+        error: `Raw query failed. Code: \`23502\`. Message: \`ERROR: null value in column "title" of relation "games" violates not-null constraint\nDETAIL: Failing row contains (5f1a2b3c4d5e6f7a8b9c0d1e, RealPlayer, ${hash}, Elden Ring (Shadow of the Erdtree), null, 2026-12-01 10:00:00+00).\``,
+        keeps: ['column "title"', 'relation "games"', "not-null constraint", "DETAIL: Failing row contains"],
+        secrets: ["RealPlayer", "Elden Ring", "Erdtree", "N9qo8u", "5f1a2b3c4d5e6f7a8b9c0d1e"],
+      },
+      {
+        name: "check",
+        error: `ERROR: new row for relation "games" violates check constraint "games_rating_check"\nDETAIL: Failing row contains (5f1a2b3c4d5e6f7a8b9c0d1e, Hollow Knight, 11, jane@example.com).`,
+        keeps: ['relation "games"', 'check constraint "games_rating_check"'],
+        secrets: ["Hollow Knight", "jane", "11,"],
+      },
+      {
+        name: "unique",
+        error: `ERROR: duplicate key value violates unique constraint "users_username_key"\nDETAIL: Key (username)=(RealPlayer) already exists.`,
+        keeps: ['unique constraint "users_username_key"', "Key (username)=", "already exists"],
+        secrets: ["RealPlayer"],
+      },
+      {
+        name: "invalid input (integer)",
+        error: `Raw query failed. Code: \`22P02\`. Message: \`ERROR: invalid input syntax for type integer: "Hollow Knight: Silksong"\``,
+        keeps: ["invalid input syntax for type integer"],
+        secrets: ["Hollow Knight", "Silksong"],
+      },
+      {
+        name: "invalid input (timestamp, enum, array)",
+        error: `invalid input syntax for type timestamp with time zone: "last tuesday, RealPlayer"\ninvalid input value for enum progress_status: "Beaten by RealPlayer"\nmalformed array literal: "{Elden Ring"`,
+        keeps: ["invalid input syntax for type timestamp with time zone", "invalid input value for enum progress_status", "malformed array literal"],
+        secrets: ["last tuesday", "RealPlayer", "Elden Ring"],
+      },
+      {
+        name: "out of range",
+        error: `ERROR: value "99999999999999" is out of range for type integer\nERROR: date/time field value out of range: "2026-13-45 Elden Ring"`,
+        keeps: ["is out of range for type integer", "date/time field value out of range"],
+        secrets: ["99999999999999", "Elden Ring"],
+      },
+      {
+        name: "foreign key",
+        error: `ERROR: insert or update on table "notes" violates foreign key constraint "notes_game_id_fkey"\nDETAIL: Key (game_id)=(5f1a2b3c4d5e6f7a8b9c0d1e) is not present in table "games".`,
+        keeps: ['table "notes"', 'foreign key constraint "notes_game_id_fkey"', "Key (game_id)=", 'table "games"'],
+        secrets: ["5f1a2b3c4d5e6f7a8b9c0d1e"],
+      },
+      {
+        name: "an unknown DETAIL line",
+        error: `ERROR: something new\nDETAIL: Value is 'RealPlayer' for column "title"; row (Elden Ring, ${hash}) rejected, key=(RealPlayer)`,
+        keeps: ["ERROR: something new", "DETAIL:"],
+        secrets: ["RealPlayer", "Elden Ring", "N9qo8u"],
+      },
+    ];
+    for (const c of cases) {
+      const out = scrub(c.error);
+      for (const keep of c.keeps) expect(out, `${c.name}: keeps ${keep}`).toContain(keep);
+      for (const secret of c.secrets) expect(out, `${c.name}: loses ${secret}`).not.toContain(secret);
+    }
+  });
+
+  test("a bcrypt hash is redacted anywhere, and coll.field (document _id) text survives @positive", () => {
+    const hash = ["$2a", "12", "abcdefghijklmnopqrstuuABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789."].join("$");
+    expect(scrub(`passwordHash is ${hash} and ${hash.replace("$2a", "$2y")}`)).toBe("passwordHash is [hash redacted] and [hash redacted]");
+    const importer = "games.releaseDate (document 5f1a2b3c4d5e6f7a8b9c0d1e): not a date";
+    expect(scrub(importer)).toBe(importer);
+    expect(scrub("users.passwordHash (document 5f1a2b3c4d5e6f7a8b9c0d1e): missing")).toBe("users.passwordHash (document 5f1a2b3c4d5e6f7a8b9c0d1e): missing");
+  });
+
   test("tags are searchable labels, scrubbed, and can never replace `where` @positive", () => {
     const event = buildEvent({ message: "m", where: "import.failed", tags: { import_stage: "copy", where: "x", token: "t0k", "bad key!": "v", app_version: "3.0.0 jane@example.com" }, release: "roninarc@3.0.0" });
     expect(event.tags.where).toBe("import.failed");

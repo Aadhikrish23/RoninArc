@@ -40,6 +40,18 @@ function parseDsn(dsn) {
 function scrub(text) {
   if (typeof text !== "string") return text;
   return text
+    // Account password hashes (bcrypt) can show up in a database error's row dump; anywhere they appear they go.
+    .replace(/\$2[abxy]\$\d{2}\$[./A-Za-z0-9]{20,}/g, "[hash redacted]")
+    // Database errors name columns, constraints and tables (a developer needs those) but also echo the offending VALUES back: a whole row
+    // ("Failing row contains (...)": user names, hashes, game titles), the text that did not parse as a number or date, ...
+    .replace(/(Failing row contains )\(.*$/gim, "$1([redacted])")
+    .replace(/(invalid input (?:syntax|value) for [^:\n]*:\s*).*$/gim, "$1[redacted]")
+    .replace(/(malformed (?:array|record|range|multirange) literal:\s*).*$/gim, "$1[redacted]")
+    .replace(/(date\/time field value out of range:\s*).*$/gim, "$1[redacted]")
+    .replace(/(invalid byte sequence for encoding "[^"\n]*":\s*).*$/gim, "$1[redacted]")
+    .replace(/(\bvalue )"[^"\n]*"( is out of range for type)/gi, '$1"[redacted]"$2')
+    // Any other DETAIL line: every parenthesised group (except the column list after "Key ") and every 'single-quoted' text is a value.
+    .replace(/(DETAIL:\s*)(.*)$/gim, (_m, label, rest) => label + rest.replace(/=\((?:[^()]|\([^()]*\))*\)/g, "=([redacted])").replace(/(?<!\bKey )\((?:[^()]|\([^()]*\))*\)/g, "([redacted])").replace(/'[^'\n]*'/g, "'[redacted]'"))
     .replace(/kg_[A-Za-z0-9_-]{8,}/g, "kg_[redacted]")
     .replace(/nvapi-[A-Za-z0-9_-]{8,}/g, "nvapi-[redacted]")
     .replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]{12,}/gi, "$1[redacted]")
