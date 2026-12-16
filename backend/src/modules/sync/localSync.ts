@@ -318,26 +318,50 @@ async function pushOnce(link: store.LinkRow, userId: string, timeoutFor: () => n
   return count + tombstones.length >= PUSH_BATCH;
 }
 
-const running = new Map<string, Promise<void>>();
+/** One account's rounds: the one running now, and at most one more waiting behind it. */
+interface Rounds {
+  active: Promise<void>;
+  queued?: Promise<void>;
+}
+const rounds = new Map<string, Rounds>();
 
 /**
- * Push, then pull. Never two at once for one user: a request during a round waits for it and
- * then runs its own (the running one may have started before the latest change). Failures are
- * recorded on the link, not thrown.
+ * Push, then pull. Never two at once for one user. A request during a round waits for it and then runs its own (the running one
+ * may have started before the latest change), but never more than ONE such follow-up waits: every request made while a round runs
+ * (and none is queued yet) shares it, so a slow or unreachable cloud, where one round can last minutes, never builds a queue. Whoever
+ * gets the follow-up still gets a round that starts after their call. Failures are recorded on the link, not thrown.
  */
 export function syncNow(userIdRaw: string): Promise<void> {
   const key = String(userIdRaw);
-  // A round that ended badly never stops the next one from running, and nobody has to have asked for its outcome.
-  const previous = (running.get(key) ?? Promise.resolve()).catch(() => undefined);
-  const task = previous.then(() => syncRound(key));
-  running.set(key, task);
-  // The cleanup chain is a promise of its own: it must never reject (nobody awaits it), while `task` itself still reaches whoever awaits it.
-  void task
+  const current = rounds.get(key);
+  if (!current) {
+    const entry: Rounds = { active: syncRound(key) };
+    rounds.set(key, entry);
+    watch(key, entry);
+    return entry.active;
+  }
+  if (current.queued) return current.queued;
+  // A round that ended badly never stops the follow-up from running.
+  const queued = current.active
+    .catch(() => undefined)
+    .then(() => {
+      current.queued = undefined;
+      current.active = syncRound(key);
+      watch(key, current);
+      return current.active;
+    });
+  current.queued = queued;
+  return queued;
+}
+
+/** Forgets the account's entry when its round is over and nothing waits. A promise of its own that never rejects (nobody awaits it). */
+function watch(key: string, entry: Rounds) {
+  const round = entry.active;
+  void round
     .catch(() => undefined)
     .finally(() => {
-      if (running.get(key) === task) running.delete(key);
+      if (entry.active === round && !entry.queued && rounds.get(key) === entry) rounds.delete(key);
     });
-  return task;
 }
 
 function syncRound(key: string): Promise<void> {
@@ -384,16 +408,30 @@ export function syncSoon(userId: string) {
 
 let scheduler: NodeJS.Timeout | undefined;
 
-/** Every minute, sync every linked account on this PC (picks up phone changes, retries offline). */
-export function startSyncScheduler() {
-  if (isCloud() || !cloudApiUrl() || scheduler) return;
-  const tick = async () => {
+let ticking = false;
+
+/**
+ * One visit of the scheduler: sync every linked account on this PC (picks up phone changes, retries offline). Skipped (false) while the
+ * previous visit is still running: with a cloud that answers slowly, ticks must not pile up behind each other.
+ */
+export async function schedulerTick(): Promise<boolean> {
+  if (ticking) return false;
+  ticking = true;
+  try {
     for (const userId of await store.syncingUserIds()) await syncNow(userId);
     // "Sync with my other devices" ticked while offline: try again now.
     for (const userId of await store.waitingIntentUserIds()) await autoLink(userId).catch(() => undefined);
-  };
-  setTimeout(() => void tick().catch(() => {}), 5_000);
-  scheduler = setInterval(() => void tick().catch(() => {}), SYNC_EVERY_MS);
+    return true;
+  } finally {
+    ticking = false;
+  }
+}
+
+/** Every minute, sync every linked account on this PC. */
+export function startSyncScheduler() {
+  if (isCloud() || !cloudApiUrl() || scheduler) return;
+  setTimeout(() => void schedulerTick().catch(() => {}), 5_000);
+  scheduler = setInterval(() => void schedulerTick().catch(() => {}), SYNC_EVERY_MS);
 }
 
 /* ------------------------------------------------------------------ */
