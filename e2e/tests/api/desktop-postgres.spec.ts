@@ -109,6 +109,36 @@ test.describe("trimmed binaries (fetch-postgres.js)", () => {
     expect(fs.readFileSync(path.join(binDir, "licenses", "ICU-LICENSE.txt"), "utf8")).toMatch(/Unicode, Inc\./);
   });
 
+  test("every library DLL the server loads has its full license text shipped, and the notice names each one @positive", () => {
+    const texts: Record<string, RegExp> = {
+      "OPENSSL-LICENSE.txt": /Apache License\s+Version 2\.0[\s\S]*END OF TERMS AND CONDITIONS/, // libcrypto-3-x64.dll (OpenSSL 3.x is Apache-2.0)
+      "LGPL-2.1.txt": /GNU LESSER GENERAL PUBLIC LICENSE\s+Version 2\.1[\s\S]*That's all there is to it!/, // libintl-9.dll
+      "LZ4-LICENSE.txt": /Yann Collet[\s\S]*Redistribution and use in source and binary forms[\s\S]*SUCH DAMAGE\./, // liblz4.dll
+      "LIBXML2-LICENSE.txt": /Permission is hereby granted, free of charge[\s\S]*Daniel Veillard|Daniel Veillard[\s\S]*Permission is hereby granted/, // libxml2.dll
+    };
+    for (const [name, pattern] of Object.entries(texts)) {
+      expect(fetchPostgres.REQUIRED_LICENSES, name).toContain(name);
+      expect(fs.readFileSync(path.join(binDir, "licenses", name), "utf8"), name).toMatch(pattern);
+    }
+    const dlls = fetchPostgres.listFiles(binDir).filter((f: string) => /^bin\/(libcrypto|libintl|liblz4|libxml2)/.test(f));
+    expect(dlls.length).toBe(4);
+    const notice = fs.readFileSync(path.join(binDir, "licenses", "NOTICE.txt"), "utf8");
+    for (const dll of dlls) expect(notice, dll).toContain(path.basename(dll));
+    expect(notice).toMatch(/gettext-0\.19\.8\.tar\.gz/); // where the LGPL library's source is
+    expect(notice).toMatch(/replace it with your own build/);
+  });
+
+  test("the bundled mongod.exe carries its Server Side Public License text into the installer @positive", () => {
+    const text = fs.readFileSync(path.join(desktop, "licenses", "MONGODB-SSPL-LICENSE.txt"), "utf8");
+    expect(text).toMatch(/Server Side Public License\s+VERSION 1, OCTOBER 16, 2018[\s\S]*END OF TERMS AND CONDITIONS/);
+    const pkg = JSON.parse(fs.readFileSync(path.join(desktop, "package.json"), "utf8"));
+    expect(pkg.build.extraResources).toContainEqual({ from: "licenses/MONGODB-SSPL-LICENSE.txt", to: "mongodb-bin/LICENSE-Community.txt" });
+    // the version named in the notice is the version fetch-mongod.js downloads
+    const mongoVersion = /MONGO_VERSION = "([^"]+)"/.exec(fs.readFileSync(path.join(desktop, "scripts", "fetch-mongod.js"), "utf8"))?.[1];
+    expect(mongoVersion).toBeTruthy();
+    expect(fs.readFileSync(path.join(desktop, "licenses", "NOTICE.txt"), "utf8")).toContain(`MongoDB ${mongoVersion}`);
+  });
+
   test("a second run with nothing changed copies nothing; a missing source file fails closed @negative", () => {
     expect(fetchPostgres.trimPostgres({ destDir: binDir }).skipped).toBe(true);
     const empty = fresh("empty-source");
@@ -231,6 +261,47 @@ test.describe("server lifecycle (postgres.js)", () => {
     expect((await query(second, "select count(*)::int c from survivors"))[0].c).toBe(500);
     expect(logText(root)).toMatch(/not properly shut down|automatic recovery/);
     second.stop();
+  });
+
+  test("a server left running by a crashed app on the same folder is stopped by pg_ctl, once, and the start goes through @negative", async () => {
+    const root = fresh("userdata");
+    const options = { dataDir: path.join(root, "pgdata"), binDir };
+    // The orphan: a postgres.exe that nobody supervises any more, running on the folder (what an Electron crash leaves behind).
+    // Started detached, because Node's own children are killed with their parent on Windows, which is not the case being tested.
+    const cluster = await postgres.ensureCluster(options.dataDir, { binDir });
+    const port = await postgres.freePort();
+    const orphan = spawn(path.join(cluster.binDir, "bin", "postgres.exe"), ["-D", cluster.dataDir, "-p", String(port), ...postgres.SETTINGS.flatMap((setting: string) => ["-c", setting])], {
+      detached: true,
+      stdio: "ignore",
+      windowsHide: true,
+    });
+    orphan.unref();
+    const info = { pid: orphan.pid as number, port };
+    try {
+      const handle = { port: info.port, password: cluster.password };
+      await expect.poll(() => postgres.probeSelectOne(handle).then(() => true, () => false), { timeout: 30_000 }).toBe(true);
+      await query(handle, "create table kept (n int); insert into kept values (7)");
+      expect(alive(info.pid)).toBe(true); // the orphan is still running on the folder, holding postmaster.pid
+
+      const second = await postgres.startPostgres(options);
+      started.push(second);
+      expect(second.created).toBe(false);
+      expect(second.pid).not.toBe(info.pid);
+      expect(alive(info.pid)).toBe(false); // the old server was asked to stop, by pg_ctl on this folder
+      expect((await query(second, "select n from kept"))[0].n).toBe(7);
+      expect(logText(root)).toMatch(/still using this folder; pg_ctl stop -m fast: stopped it/);
+      expect(logText(root)).not.toMatch(/not properly shut down|automatic recovery/); // a clean stop, not crash recovery
+      second.stop();
+    } finally {
+      if (alive(info.pid)) spawnSync("taskkill", ["/PID", String(info.pid), "/T", "/F"], { windowsHide: true }); // only the PID this test started
+    }
+  });
+
+  test("initdb is not run with --no-sync, so a power cut right after the first start cannot corrupt the new cluster @positive", () => {
+    const source = fs.readFileSync(path.join(desktop, "services", "postgres.js"), "utf8");
+    const initdbArgs = source.slice(source.indexOf("await runInitdb(tools, ["), source.indexOf("INIT_DONE), `${new Date()"));
+    expect(initdbArgs).toContain("--pgdata=");
+    expect(initdbArgs).not.toContain("--no-sync");
   });
 
   test("a port already in use is skipped: the server starts on another one @negative", async () => {

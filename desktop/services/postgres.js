@@ -7,7 +7,8 @@
 // Decisions behind this file are measured in the Gate A spike (.superpowers/sdd/2026-12-15-postgres-migration/pg-spike-report.md):
 //   - loopback only, scram-sha-256 with a random per-install password kept in <userData>/pg-password
 //   - the settings in SETTINGS keep the server at 5 processes and about 23 MB (fair measure) idle
-//   - first start: initdb with --no-sync, the default `postgres` database (no CREATE DATABASE)
+//   - first start: initdb (synced to disk: a power cut right after the first start must not leave a broken cluster that is never re-made),
+//     the default `postgres` database (no CREATE DATABASE)
 //   - a fresh free port at every start (a fixed one can be taken; a listener on 0.0.0.0 does not block 127.0.0.1)
 //   - stop with `pg_ctl stop -m fast` (0.15 s). Node's child.kill() is TerminateProcess on Windows: a crash, not a stop
 //   - postgres.exe and initdb.exe read their command line in the ANSI code page: a data folder with other characters
@@ -197,8 +198,8 @@ function isCompleteCluster(dir) {
 }
 
 /**
- * Makes sure `dataDir` holds a Postgres cluster. First run: initdb (`--no-sync`: the cluster is brand new and holds no user
- * data, the first checkpoint syncs it; saves 2.3 s) with a random superuser password written to `passwordFile` (default
+ * Makes sure `dataDir` holds a Postgres cluster. First run: initdb (WITH its fsync: without it a power cut or crash soon after the
+ * first start could leave a corrupt cluster that INIT_DONE then keeps from ever being made again; costs about 2.3 s once) with a random superuser password written to `passwordFile` (default
  * <dataDir>/../pg-password, i.e. <userData>/pg-password). A later run reuses both. initdb ends by writing a completion
  * marker (INIT_DONE): a folder without it (or without PG_VERSION) is the leftover of an initdb that was cut short (window closed,
  * power cut, antivirus) and has never been started, so it cannot hold user data: it is cleared and made again, with a new
@@ -241,7 +242,6 @@ async function ensureCluster(dataDir, { binDir, passwordFile, roots } = {}) {
       "--locale-provider=builtin",
       "--locale=C",
       "--builtin-locale=C.UTF-8",
-      "--no-sync",
     ]);
     fs.writeFileSync(path.join(realDataDir, INIT_DONE), `${new Date().toISOString()}\n`);
   } catch (err) {
@@ -409,6 +409,20 @@ function stopInstance(instance, timeoutSeconds = 15) {
 }
 
 /**
+ * Asks whatever server is running on this cluster's data folder to stop (`pg_ctl stop -m fast -w -D <folder>`): the postmaster
+ * named in that folder's postmaster.pid, nothing else. Returns { ok, detail }; ok means the folder's lock file is gone afterwards.
+ */
+function stopServerOn(cluster, timeoutSeconds = 15) {
+  const result = spawnSync(
+    path.join(cluster.binDir, "bin", "pg_ctl.exe"),
+    ["stop", "-D", cluster.dataDir, "-m", "fast", "-w", "-t", String(timeoutSeconds)],
+    { windowsHide: true, encoding: "utf8", timeout: (timeoutSeconds + 5) * 1000 },
+  );
+  const detail = `${result.stdout || ""}${result.stderr || ""}`.trim().split(/\r?\n/).pop() || `exit ${result.status}`;
+  return { ok: result.status === 0 && !fs.existsSync(path.join(cluster.realDataDir, "postmaster.pid")), detail };
+}
+
+/**
  * Starts the server. Makes the cluster first if there is none. Picks a free port on 127.0.0.1 (or tries `port` first), and
  * if postgres cannot bind it or exits early, tries again with a new one, up to 3 times. Resolves when the server logs that
  * it accepts connections AND a real `select 1` with the install's password succeeds.
@@ -441,6 +455,7 @@ async function startPostgres(options = {}) {
   }
 
   let lastProblem = "";
+  let orphanStopTried = false;
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     if (generation !== stopGeneration) throw closing();
     const port = attempt === 1 && preferredPort ? preferredPort : await freePort();
@@ -541,6 +556,18 @@ async function startPostgres(options = {}) {
     running.delete(instance);
     const text = readFrom(log, offset);
     if (/lock file "postmaster\.pid" already exists/i.test(text) && /Is another postmaster/i.test(text)) {
+      // The usual cause: this app's main process died (a crash) and left its own postgres.exe running on this very folder. Ask
+      // THAT server to stop (pg_ctl on this data folder, never by name or port) and start again, once. A server that does not
+      // stop, or a second failure, is reported as before.
+      if (!orphanStopTried) {
+        orphanStopTried = true;
+        const stopped = stopServerOn(cluster);
+        fs.appendFileSync(log, `${new Date().toISOString()} [roninarc] a server from an earlier run was still using this folder; pg_ctl stop -m fast: ${stopped.ok ? "stopped it" : `did not stop it (${stopped.detail})`}\n`);
+        if (stopped.ok) {
+          attempt--; // this was not a failed try of the new server
+          continue;
+        }
+      }
       throw new Error(`Another database server is already running on ${cluster.realDataDir}.\n${lastLines(text)}`);
     }
   }
