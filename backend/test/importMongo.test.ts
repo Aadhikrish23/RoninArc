@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import jwt from "jsonwebtoken";
 import { initDb, db, closeDb } from "../src/db/client";
 import { isId } from "../src/db/ids";
-import { ALREADY_IMPORTED, COLLECTIONS, TABLES, arrayLiteral, dryRunFromMongo, importFromMongo, importStatus, redactSecrets, type ImportReport } from "../src/db/importMongo";
+import { ALREADY_IMPORTED, COLLECTIONS, EmptySourceError, TABLES, arrayLiteral, dryRunFromMongo, emptySourceMessage, importFromMongo, importStatus, redactSecrets, type ImportReport } from "../src/db/importMongo";
 import { loginUser } from "../src/modules/auth/authService";
 import { testEnv } from "./helpers";
 
@@ -253,14 +253,15 @@ test("a dry run counts every collection like the real import would, with no data
   const report = await dryRunFromMongo({ kind: "dump", dir: DUMP });
   assert.deepEqual(report.counts, fixtureCounts());
   assert.ok(report.sourceBytes > 1000);
-  // It converts every row, so a bad value fails the dry run too, with the real importer's message.
+  // It converts every row, so a bad value is found by the dry run too, with the real importer's message.
   const bad = fs.mkdtempSync(path.join(os.tmpdir(), "roninarc-dry-"));
   try {
     for (const name of COLLECTIONS) fs.copyFileSync(path.join(DUMP, `${name}.ejson`), path.join(bad, `${name}.ejson`));
     const users = JSON.parse(fs.readFileSync(path.join(bad, "users.ejson"), "utf8"));
-    users[0]._id = { $oid: "not-an-id" };
+    users[0]._id = "not-an-id";
     fs.writeFileSync(path.join(bad, "users.ejson"), JSON.stringify(users));
-    await assert.rejects(dryRunFromMongo({ kind: "dump", dir: bad }));
+    const found = await dryRunFromMongo({ kind: "dump", dir: bad });
+    assert.deepEqual(found.errors, ["users._id (document with no usable _id): not a 24-character hex id"]);
   } finally {
     fs.rmSync(bad, { recursive: true, force: true });
   }
@@ -323,3 +324,147 @@ test("accounts that share an email (ignoring case) import: the lowest id keeps i
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+/* ---- Task 17: the 18 games of the early schema, every error in a dry run, an empty source ---- */
+
+const oid = (n: number) => ({ $oid: hex(n) });
+const at = { $date: "2026-03-01T10:00:00Z" };
+const NOTE_LEGACY = (n: number) => `${n} game(s) in the old "userid" format were skipped (made before RoninArc Cloud; never shown by 2.x)`;
+
+/** A scratch dump: the fixture's accounts, plus the given collections (the others are left out and read as empty). */
+function scratchDump(files: Record<string, unknown[]>) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "roninarc-task17-"));
+  fs.copyFileSync(path.join(DUMP, "users.ejson"), path.join(dir, "users.ejson"));
+  for (const [name, docs] of Object.entries(files)) fs.writeFileSync(path.join(dir, `${name}.ejson`), JSON.stringify(docs));
+  return dir;
+}
+const game = (id: number, extra: Record<string, unknown>) => ({ _id: oid(id), title: `Game ${id}`, createdAt: at, updatedAt: at, ...extra });
+const legacyGame = (id: number) => game(id, { userid: oid(0xa1), status: "playing", exePath: "C:\\old.exe" });
+
+/** Two early-schema games (c1, c2), one normal game (b1), and a collection, activity, playsession, note and review pointing at c1. */
+const legacyDump = () =>
+  scratchDump({
+    gamelibraries: [legacyGame(0xc1), game(0xb1, { userId: oid(0xa1) }), legacyGame(0xc2)],
+    collections: [{ _id: oid(0xe3), userId: oid(0xa1), name: "Shelf", gameIds: [oid(0xb1), oid(0xc1), oid(0xc2)], createdAt: at, updatedAt: at }],
+    activities: [{ _id: oid(0xe4), userId: oid(0xa1), type: "GAME_ADDED", message: "Added", gameId: oid(0xc1), createdAt: at, updatedAt: at }],
+    playsessions: [{ _id: oid(0xd1), userId: oid(0xa1), gameId: oid(0xc1), startedAt: at, durationMinutes: 10, createdAt: at, updatedAt: at }],
+    notes: [{ _id: oid(0xd2), userId: oid(0xa1), gameId: oid(0xc2), content: "old note", createdAt: at, updatedAt: at }],
+    reviews: [{ _id: oid(0xd3), userId: oid(0xa1), gameId: oid(0xb1), rating: 8, createdAt: at, updatedAt: at }],
+  });
+
+test("games in the old lower-case \"userid\" format are skipped: counts read N, skipped K, written N-K, a note, and references to them do not fail", () =>
+  withDb(async () => {
+    const dir = legacyDump();
+    try {
+      const report = await importDump(dir);
+      assert.deepEqual(report.counts.gamelibraries, { source: 3, imported: 1, skipped: 2 });
+      assert.deepEqual(report.counts.users, { source: 2, imported: 2 }, "other collections carry no skipped count");
+      assert.ok(report.warnings.includes(NOTE_LEGACY(2)), report.warnings.join(" | "));
+      assert.deepEqual((await rows(`SELECT id FROM roninarc.games`)).map((g) => g.id), [hex(0xb1)], "only the normal game was written");
+      // Ruling: the schema has no foreign keys and already keeps references to games that do not exist, so these stay as they are.
+      assert.equal((await rows(`SELECT count(*)::int AS n FROM roninarc.play_sessions WHERE game_id = $1`, hex(0xc1)))[0].n, 1);
+      assert.equal((await rows(`SELECT count(*)::int AS n FROM roninarc.notes WHERE game_id = $1`, hex(0xc2)))[0].n, 1);
+      assert.equal((await rows(`SELECT count(*)::int AS n FROM roninarc.activities WHERE game_id = $1`, hex(0xc1)))[0].n, 1);
+      assert.deepEqual((await rows(`SELECT game_ids FROM roninarc.collections`))[0].game_ids, [hex(0xb1), hex(0xc1), hex(0xc2)]);
+      // they are counted apart from references that were already broken
+      assert.equal(report.danglingRefs["playsessions.gameId -> gamelibraries (skipped legacy game)"], 1);
+      assert.equal(report.danglingRefs["notes.gameId -> gamelibraries (skipped legacy game)"], 1);
+      assert.equal(report.danglingRefs["activities.gameId -> gamelibraries (skipped legacy game)"], 1);
+      assert.equal(report.danglingRefs["collections.gameIds[] -> gamelibraries (skipped legacy game)"], 2);
+      assert.equal(report.danglingRefs["playsessions.gameId -> gamelibraries"], undefined);
+      // the marker records both numbers
+      const marker = (await rows(`SELECT value FROM roninarc.meta WHERE key = 'mongo_import'`))[0].value;
+      assert.equal(marker.counts.gamelibraries, 1);
+      assert.deepEqual(marker.skipped, { gamelibraries: 2 });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }));
+
+test("a clean import records no skipped games and adds no skipped count", () =>
+  withDb(async () => {
+    const report = await importDump();
+    assert.ok(!("skipped" in report.counts.gamelibraries));
+    assert.ok(!report.warnings.some((w) => w.includes("old \"userid\" format")));
+    assert.deepEqual((await rows(`SELECT value FROM roninarc.meta WHERE key = 'mongo_import'`))[0].value.skipped, {});
+  }));
+
+test("a game with neither userId nor userid still fails with its collection, field and _id @negative", () =>
+  withDb(async () => {
+    const dir = scratchDump({ gamelibraries: [legacyGame(0xc1), game(0xb7, {})] });
+    try {
+      const error = await importDump(dir).then(
+        () => assert.fail("should fail"),
+        (e: Error) => e,
+      );
+      assert.equal(error.message, `gamelibraries.userId (document ${hex(0xb7)}): not a 24-character hex id`);
+      assert.equal(await importStatus(db()), "none");
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }));
+
+test("a dry run reports the skipped games and still lists every error, not only the first @negative", async () => {
+  const dir = scratchDump({
+    gamelibraries: [legacyGame(0xc1), game(0xb1, { userId: oid(0xa1) }), game(0xb7, {}), game(0xb8, { userId: oid(0xa1), communityRating: "SECRET-TEXT" }), game(0xb9, { userId: "not-an-id" })],
+  });
+  try {
+    const report = await dryRunFromMongo({ kind: "dump", dir });
+    assert.deepEqual(report.errors.sort(), [
+      `gamelibraries.communityRating (document ${hex(0xb8)}): not a number`,
+      `gamelibraries.userId (document ${hex(0xb7)}): not a 24-character hex id`,
+      `gamelibraries.userId (document ${hex(0xb9)}): not a 24-character hex id`,
+    ]);
+    assert.ok(!report.errors.join("").includes("SECRET-TEXT"));
+    assert.equal(report.counts.gamelibraries, 5);
+    assert.deepEqual(report.skipped, { gamelibraries: 1 });
+    assert.ok(report.warnings.includes(NOTE_LEGACY(1)));
+    // the real import of the same data stops at the first one and writes nothing
+    await withDb(async () => {
+      await assert.rejects(importDump(dir), /gamelibraries\./);
+      assert.equal(await importStatus(db()), "none");
+    });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a dry run of good data has no errors", async () => {
+  const report = await dryRunFromMongo({ kind: "dump", dir: DUMP });
+  assert.deepEqual(report.errors, []);
+  assert.deepEqual(report.skipped, {});
+});
+
+test("an empty source: the importer still takes it unless it is told to refuse, and refuses before writing @negative", () =>
+  withDb(async () => {
+    const dir = scratchDump({});
+    fs.rmSync(path.join(dir, "users.ejson"));
+    try {
+      // the desktop first start: a PC with an empty library must still start, and gets the finished marker
+      const report = await importDump(dir);
+      assert.deepEqual(Object.values(report.counts).map((n) => n.source + n.imported), COLLECTIONS.map(() => 0));
+      assert.equal(await importStatus(db()), "done");
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }));
+
+test("with refuseEmptySource an empty source throws EmptySourceError with the database hint and writes nothing @negative", () =>
+  withDb(async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "roninarc-task17-empty-"));
+    try {
+      const before = await snapshot();
+      await assert.rejects(importDump(dir, { refuseEmptySource: true }), (e: Error) => e instanceof EmptySourceError && e.message === emptySourceMessage({ kind: "dump", dir }));
+      assert.deepEqual(await snapshot(), before);
+      assert.equal(await importStatus(db()), "none");
+      assert.equal(
+        emptySourceMessage({ kind: "uri", uri: "mongodb://u:s3cret@h/x", dbName: "test" }),
+        'The database "test" holds no RoninArc data. Check the database name: it is the part after the last "/" in the connection string; with nothing there, MongoDB uses "test".',
+      );
+      // a source with data is not refused
+      await importDump(DUMP, { refuseEmptySource: true });
+      assert.equal(await importStatus(db()), "done");
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }));

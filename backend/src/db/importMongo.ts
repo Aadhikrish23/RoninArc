@@ -8,8 +8,11 @@ import { newId } from "./ids";
 export type MongoSource = { kind: "uri"; uri: string; dbName: string } | { kind: "dump"; dir: string };
 
 export interface ImportReport {
-  /** Per Mongo collection: documents read, and rows that landed in Postgres (counted in the database, before the commit). */
-  counts: Record<string, { source: number; imported: number }>;
+  /**
+   * Per Mongo collection: documents read, and rows that landed in Postgres (counted in the database, before the commit).
+   * `skipped` (only present when there were some) is how many of the documents read were left out on purpose: source - skipped = imported.
+   */
+  counts: Record<string, { source: number; imported: number; skipped?: number }>;
   durationMs: number;
   /** Things worth a human's eye: fields that have no column, numbers that were rounded, owners without an account. Never document contents. */
   warnings: string[];
@@ -23,6 +26,22 @@ export interface ImportOptions {
   failAfter?: number;
   /** Tests only: rows per INSERT (default 500). */
   batchSize?: number;
+  /** The command line only: refuse a source that holds no documents at all (a wrong database name reads as empty). The desktop first start leaves this off: a PC with an empty library must still start. */
+  refuseEmptySource?: boolean;
+}
+
+/** The source holds no RoninArc data at all; `message` says what to check. */
+export class EmptySourceError extends Error {
+  constructor(source: MongoSource) {
+    super(emptySourceMessage(source));
+    this.name = "EmptySourceError";
+  }
+}
+
+/** What to tell a person whose import source turned out empty (nearly always a wrong database name). Holds no secrets: only the database name is shown. */
+export function emptySourceMessage(source: MongoSource): string {
+  if (source.kind === "dump") return `The dump folder holds no RoninArc data. Check that --from-dump points at the folder with the <collection>.ejson files.`;
+  return `The database "${source.dbName}" holds no RoninArc data. Check the database name: it is the part after the last "/" in the connection string; with nothing there, MongoDB uses "test".`;
 }
 
 /** Name of the `roninarc.meta` row that marks a finished import. */
@@ -382,6 +401,19 @@ interface Ctx {
   nowIso: string;
   notes: Notes;
   workspaceOf: Map<string, string>;
+  /** Set for a dry run: conversion errors are collected here (every bad document is listed) instead of stopping at the first. */
+  errors?: string[];
+}
+
+/** Runs one conversion step. A failure throws, unless errors are being collected: then it is recorded and the step gives `undefined`. */
+function guard<T>(ctx: Ctx, step: () => T): T | undefined {
+  try {
+    return step();
+  } catch (error) {
+    if (!ctx.errors) throw error;
+    ctx.errors.push(error instanceof Error ? error.message : String(error));
+    return undefined;
+  }
 }
 
 function convert(def: ColDef, doc: Doc, coll: string, ctx: Ctx): unknown {
@@ -452,22 +484,22 @@ function prepare(def: TableDef, docs: Doc[], ctx: Ctx): Prepared {
   const unmapped = new Set<string>();
   const rows = docs.map((doc) => {
     for (const key of Object.keys(doc)) if (!known.has(key)) unmapped.add(key);
-    const id = hexId(doc._id, whereIs(def.coll, "_id", doc));
+    const id = guard(ctx, () => hexId(doc._id, whereIs(def.coll, "_id", doc)));
     const row: unknown[] = [id];
     if (def.owned) {
-      const userId = hexId(doc.userId, whereIs(def.coll, "userId", doc));
-      row.push(userId, ctx.workspaceOf.get(userId));
+      const userId = guard(ctx, () => hexId(doc.userId, whereIs(def.coll, "userId", doc)));
+      row.push(userId, userId === undefined ? undefined : ctx.workspaceOf.get(userId));
     }
-    if (def.coll === "users") row.push(ctx.workspaceOf.get(id));
-    for (const col of def.cols) row.push(convert(col, doc, def.coll, ctx));
+    if (def.coll === "users") row.push(id === undefined ? undefined : ctx.workspaceOf.get(id));
+    for (const col of def.cols) row.push(guard(ctx, () => convert(col, doc, def.coll, ctx)));
     if (def.stamps) {
-      const created = present(doc.createdAt) ? isoDate(doc.createdAt, whereIs(def.coll, "createdAt", doc)) : null;
-      const updated = present(doc.updatedAt) ? isoDate(doc.updatedAt, whereIs(def.coll, "updatedAt", doc)) : null;
-      if (!created || !updated) ctx.notes.add(`${def.coll}: a missing createdAt/updatedAt was filled from the other, or the import time`);
+      const created = present(doc.createdAt) ? guard(ctx, () => isoDate(doc.createdAt, whereIs(def.coll, "createdAt", doc))) ?? null : null;
+      const updated = present(doc.updatedAt) ? guard(ctx, () => isoDate(doc.updatedAt, whereIs(def.coll, "updatedAt", doc))) ?? null : null;
+      if (!present(doc.createdAt) || !present(doc.updatedAt)) ctx.notes.add(`${def.coll}: a missing createdAt/updatedAt was filled from the other, or the import time`);
       row.push(created ?? updated ?? ctx.nowIso, updated ?? created ?? ctx.nowIso);
     }
     if (def.sync) {
-      for (const key of ["_changedAt", "_appliedAt", "_syncedUpdatedAt"]) row.push(present(doc[key]) ? isoDate(doc[key], whereIs(def.coll, key, doc)) : null);
+      for (const key of ["_changedAt", "_appliedAt", "_syncedUpdatedAt"]) row.push(present(doc[key]) ? guard(ctx, () => isoDate(doc[key], whereIs(def.coll, key, doc))) ?? null : null);
     }
     return row;
   });
@@ -479,7 +511,7 @@ function prepare(def: TableDef, docs: Doc[], ctx: Ctx): Prepared {
 /* References that point nowhere                                                                                      */
 /* ------------------------------------------------------------------------------------------------------------------ */
 
-function countDangling(source: Source): Record<string, number> {
+function countDangling(source: Source, skippedGames: Set<string>): Record<string, number> {
   const ids = (name: string) => new Set((source[name] ?? []).map((doc) => hexId(doc._id, whereIs(name, "_id", doc))));
   const users = ids("users");
   const games = ids("gamelibraries");
@@ -488,17 +520,21 @@ function countDangling(source: Source): Record<string, number> {
   const bump = (key: string, by = 1) => {
     if (by > 0) out[key] = (out[key] ?? 0) + by;
   };
+  /** A reference to a game that was skipped on purpose is counted apart from references that were already broken in the source. */
+  const gameRef = (key: string, id: string) => {
+    if (games.has(id)) return;
+    bump(skippedGames.has(id) ? `${key} (skipped legacy game)` : key);
+  };
   for (const def of TABLES) {
     if (!def.owned) continue;
     bump(`${def.coll}.userId -> users`, (source[def.coll] ?? []).filter((doc) => !users.has(hexId(doc.userId, whereIs(def.coll, "userId", doc)))).length);
   }
-  for (const name of ["playsessions", "notes", "reviews"]) bump(`${name}.gameId -> gamelibraries`, (source[name] ?? []).filter((doc) => !games.has(hexId(doc.gameId, whereIs(name, "gameId", doc)))).length);
-  bump("activities.gameId -> gamelibraries", (source.activities ?? []).filter((doc) => present(doc.gameId) && !games.has(hexId(doc.gameId, whereIs("activities", "gameId", doc)))).length);
+  for (const name of ["playsessions", "notes", "reviews"]) for (const doc of source[name] ?? []) gameRef(`${name}.gameId -> gamelibraries`, hexId(doc.gameId, whereIs(name, "gameId", doc)));
+  for (const doc of source.activities ?? []) {
+    if (present(doc.gameId)) gameRef("activities.gameId -> gamelibraries", hexId(doc.gameId, whereIs("activities", "gameId", doc)));
+  }
   bump("activities.collectionId -> collections", (source.activities ?? []).filter((doc) => present(doc.collectionId) && !collections.has(hexId(doc.collectionId, whereIs("activities", "collectionId", doc)))).length);
-  bump(
-    "collections.gameIds[] -> gamelibraries",
-    (source.collections ?? []).reduce((n, doc) => n + ((doc.gameIds as unknown[] | undefined) ?? []).filter((id) => !games.has(hexId(id, whereIs("collections", "gameIds", doc)))).length, 0),
-  );
+  for (const doc of source.collections ?? []) for (const id of (doc.gameIds as unknown[] | undefined) ?? []) gameRef("collections.gameIds[] -> gamelibraries", hexId(id, whereIs("collections", "gameIds", doc)));
   return out;
 }
 
@@ -554,10 +590,58 @@ function dedupeEmails(users: Doc[], notes: Notes): Doc[] {
   return users.map((doc) => (dropped.has(idOf(doc)) ? { ...doc, email: "" } : doc));
 }
 
-/** The rows an import would write, worked out from the source documents without touching any database. */
-function plan(source: Source, now: Date) {
+/** A game from the early schema (before RoninArc Cloud): no `userId`, an ObjectId in a lower-case `userid` instead. 2.x never showed them. */
+const isLegacyGame = (doc: Doc) => !present(doc.userId) && Object.prototype.hasOwnProperty.call(doc, "userid");
+
+/**
+ * Collecting mode only: drops (and reports) every document whose `_id`, or owner for an owned collection, is not an id, so the
+ * rest of `plan` can run over the others and find its own errors too. The real import never gets here: it stops at the first one.
+ */
+function dropUnreadable(data: Source, errors: string[]): Source {
+  const out: Source = { ...data };
+  for (const def of TABLES) {
+    out[def.coll] = data[def.coll].filter((doc) => {
+      let ok = true;
+      const check = (field: string) => {
+        try {
+          hexId(doc[field], whereIs(def.coll, field, doc));
+        } catch (error) {
+          errors.push((error as Error).message);
+          ok = false;
+        }
+      };
+      check("_id");
+      if (def.owned) check("userId");
+      return ok;
+    });
+  }
+  return out;
+}
+
+/**
+ * The rows an import would write, worked out from the source documents without touching any database. With `errors`, conversion
+ * errors are collected there (all of them) instead of thrown at the first.
+ */
+function plan(source: Source, now: Date, errors?: string[]) {
   const notes = new Notes();
-  const data: Source = { ...source, users: dedupeEmails(source.users, notes) };
+  // Games from the early schema are left out (the owner's decision); the others of the collection are imported as usual.
+  const skipped: Record<string, number> = {};
+  const skippedGames = new Set<string>();
+  const legacy = source.gamelibraries.filter(isLegacyGame);
+  if (legacy.length) {
+    skipped.gamelibraries = legacy.length;
+    for (const doc of legacy) {
+      try {
+        skippedGames.add(hexId(doc._id, whereIs("gamelibraries", "_id", doc)));
+      } catch {
+        // a skipped document with no usable _id cannot be referenced by anything
+      }
+    }
+    notes.add(`${legacy.length} game(s) in the old "userid" format were skipped (made before RoninArc Cloud; never shown by 2.x)`);
+  }
+  let data: Source = { ...source, gamelibraries: source.gamelibraries.filter((doc) => !isLegacyGame(doc)) };
+  if (errors) data = dropUnreadable(data, errors);
+  data = { ...data, users: dedupeEmails(data.users, notes) };
   // Every account gets a personal workspace, as sign-up gives one. Rows whose owner has no account (data that was never
   // cleaned up) still need a workspace id: those owners get one too, without an account row, and the report says so.
   const workspaceOf = new Map<string, string>();
@@ -581,10 +665,11 @@ function plan(source: Source, now: Date) {
   }
   if (workspaceOf.size > accounts) notes.add(`${workspaceOf.size - accounts} owner id(s) in the data have no account: each got a personal workspace and their rows were kept`);
 
-  const ctx: Ctx = { nowIso: now.toISOString(), notes, workspaceOf };
+  const ctx: Ctx = { nowIso: now.toISOString(), notes, workspaceOf, errors };
   const prepared = TABLES.map((def) => prepare(def, data[def.coll], ctx));
-  const danglingRefs = countDangling(data);
-  return { notes, workspaces, prepared, danglingRefs };
+  // A reference that is not an id was already reported above; counting dangling ones needs ids that all parse.
+  const danglingRefs = errors?.length ? {} : countDangling(data, skippedGames);
+  return { notes, workspaces, prepared, danglingRefs, skipped };
 }
 
 /**
@@ -601,9 +686,12 @@ export async function importFromMongo(source: MongoSource, client: Db, opts: Imp
   const startupWarnings: string[] = [];
   const data = source.kind === "dump" ? await readDump(source.dir, startupWarnings) : await readMongo(source.uri, source.dbName);
 
+  // Checked before anything is converted or opened for writing: a wrong database name reads as an empty one.
+  if (opts.refuseEmptySource && COLLECTIONS.every((name) => (data[name] ?? []).length === 0)) throw new EmptySourceError(source);
+
   const now = opts.now ?? new Date();
   const batch = Math.max(1, opts.batchSize ?? BATCH);
-  const { notes, workspaces, prepared, danglingRefs } = plan(data, now);
+  const { notes, workspaces, prepared, danglingRefs, skipped } = plan(data, now);
 
   const counts: ImportReport["counts"] = {};
   await client.$transaction(async (tx) => {
@@ -637,15 +725,23 @@ export async function importFromMongo(source: MongoSource, client: Db, opts: Imp
 
     for (const { def, rows } of prepared) {
       const imported = (await tableCount(tx, def.table)) - (before.get(def.table) ?? 0);
-      counts[def.coll] = { source: rows.length, imported };
+      counts[def.coll] = { source: data[def.coll].length, imported, ...(skipped[def.coll] ? { skipped: skipped[def.coll] } : {}) };
+      if (rows.length !== data[def.coll].length - (skipped[def.coll] ?? 0)) throw new Error(`${def.coll}: ${rows.length} rows were prepared from ${data[def.coll].length} documents; nothing was imported`);
     }
-    const mismatched = Object.entries(counts).filter(([, n]) => n.source !== n.imported);
-    if (mismatched.length) throw new Error(`import counts do not match (${mismatched.map(([name, n]) => `${name}: ${n.source} read, ${n.imported} written`).join("; ")}); nothing was imported`);
+    // read N, skipped K: N - K must have been written
+    const mismatched = Object.entries(counts).filter(([, n]) => n.source - (n.skipped ?? 0) !== n.imported);
+    if (mismatched.length) throw new Error(`import counts do not match (${mismatched.map(([name, n]) => `${name}: ${n.source} read, ${n.skipped ?? 0} skipped, ${n.imported} written`).join("; ")}); nothing was imported`);
 
     await tx.$executeRawUnsafe(
       `INSERT INTO roninarc.meta (key, value, updated_at) VALUES ($1, $2::jsonb, $3::timestamptz)`,
       IMPORT_MARKER,
-      jsonText({ importedAt: now.toISOString(), source: source.kind, counts: Object.fromEntries(Object.entries(counts).map(([name, n]) => [name, n.imported])) }),
+      jsonText({
+        importedAt: now.toISOString(),
+        source: source.kind,
+        counts: Object.fromEntries(Object.entries(counts).map(([name, n]) => [name, n.imported])),
+        // documents read but left out on purpose; read = written + skipped
+        skipped: skipped,
+      }),
       now.toISOString(),
     );
   }, TX_OPTIONS);
@@ -654,8 +750,12 @@ export async function importFromMongo(source: MongoSource, client: Db, opts: Imp
 }
 
 export interface DryRunReport {
-  /** Per Mongo collection: documents read (all of them would be written). */
+  /** Per Mongo collection: documents read. */
   counts: Record<string, number>;
+  /** Per Mongo collection with any: documents read that the real import would leave out on purpose (so it would write counts - skipped). */
+  skipped: Record<string, number>;
+  /** Every conversion error found, in the `coll.field (document <_id>): reason` form, with no values. The real import would stop at the first. Empty when the data converts. */
+  errors: string[];
   /** The source documents as JSON text, in bytes: a rough guide to the space they need in Postgres (indexes add some). */
   sourceBytes: number;
   durationMs: number;
@@ -664,16 +764,20 @@ export interface DryRunReport {
 }
 
 /**
- * Reads the source and converts every document exactly as `importFromMongo` would (so a bad value fails here with the same
- * message), but opens no database and writes nothing. For checking an Atlas database's size before the real import.
+ * Reads the source and converts every document exactly as `importFromMongo` would (so a bad value gives the same message), but
+ * opens no database and writes nothing. For checking an Atlas database's size before the real import. Unlike the real import it
+ * does not stop at the first bad document: every one is listed in `errors`.
  */
 export async function dryRunFromMongo(source: MongoSource, opts: Pick<ImportOptions, "now"> = {}): Promise<DryRunReport> {
   const started = Date.now();
   const startupWarnings: string[] = [];
   const data = source.kind === "dump" ? await readDump(source.dir, startupWarnings) : await readMongo(source.uri, source.dbName);
-  const { notes, prepared, danglingRefs } = plan(data, opts.now ?? new Date());
+  const errors: string[] = [];
+  const { notes, danglingRefs, skipped } = plan(data, opts.now ?? new Date(), errors);
   return {
-    counts: Object.fromEntries(prepared.map(({ def, rows }) => [def.coll, rows.length])),
+    counts: Object.fromEntries(COLLECTIONS.map((name) => [name, (data[name] ?? []).length])),
+    skipped,
+    errors,
     sourceBytes: COLLECTIONS.reduce((sum, name) => sum + Buffer.byteLength(EJSON.stringify(data[name] ?? [], { relaxed: true })), 0),
     durationMs: Date.now() - started,
     warnings: [...startupWarnings, ...notes.list()],

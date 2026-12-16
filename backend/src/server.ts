@@ -46,7 +46,7 @@ async function importOldLibrary() {
     const report = await importFromMongo({ kind: "uri", uri, dbName: process.env.MONGO_IMPORT_DB || "RoninArc" }, db());
     // Counts and notes only, never document contents.
     log.info(
-      { counts: Object.fromEntries(Object.entries(report.counts).map(([name, n]) => [name, `${n.imported}/${n.source}`])), ms: report.durationMs, warnings: report.warnings, danglingRefs: report.danglingRefs },
+      { counts: Object.fromEntries(Object.entries(report.counts).map(([name, n]) => [name, `${n.imported}/${n.source}${n.skipped ? ` (${n.skipped} skipped)` : ""}`])), ms: report.durationMs, warnings: report.warnings, danglingRefs: report.danglingRefs },
       "import report",
     );
     log.info("import done");
