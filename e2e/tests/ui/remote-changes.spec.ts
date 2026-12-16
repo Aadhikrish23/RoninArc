@@ -156,6 +156,19 @@ test.describe("The open window follows what a sync brings in", () => {
     await expect(section(page, "Completed games").getByText("Celeste")).toBeVisible({ timeout: 10_000 });
   });
 
+  test("an account that links while the window is open: what its first sync brought in is announced, not taken as the baseline @positive", async ({ authedPage: page, api }) => {
+    await api.addGame(byName("Celeste"));
+    let answer: Record<string, unknown> = { available: true, linked: false, seq: 0, at: null };
+    await page.route("**/sync/changes", (route) => route.fulfill({ json: answer }));
+    await open(page, "/library");
+    await expect(section(page, "Recently added").getByText("Celeste")).toBeVisible();
+    // The account links, and its first round pulls a library down (the counter is already 3 by the next look).
+    answer = { available: true, linked: true, seq: 3, at: new Date().toISOString() };
+    const reloaded = page.waitForRequest((r: any) => r.method() === "GET" && /\/game\/?$/.test(new URL(r.url()).pathname));
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await reloaded;
+  });
+
   test("nothing is polled for an account that does not sync with a cloud @negative", async ({ authedPage: page, api }) => {
     await api.addGame(byName("Celeste"));
     // This PC's answer says it is not linked (as for an account that has not been linked yet).

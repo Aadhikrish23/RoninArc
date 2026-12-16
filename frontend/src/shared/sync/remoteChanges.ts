@@ -54,6 +54,8 @@ export function startRemoteChangeWatch(): () => void {
   let busy = false;
   let lastSeq: number | null = null;
   let linked = false;
+  // The account was seen not linked: what its first sync brings in (a library coming down from the cloud) is news, not a baseline.
+  let sawUnlinked = false;
   let failures = 0;
   let lastSoonAt = 0;
 
@@ -82,8 +84,11 @@ export function startRemoteChangeWatch(): () => void {
       }
       if (!linked) {
         lastSeq = null;
+        sawUnlinked = true;
       } else if (lastSeq === null) {
         lastSeq = data.seq; // where it stands now: only what changes after this is news
+        if (sawUnlinked && data.seq > 0 && !stopped) announceRemoteChange(data.seq);
+        sawUnlinked = false;
       } else if (data.seq !== lastSeq) {
         lastSeq = data.seq;
         if (!stopped) announceRemoteChange(data.seq);
