@@ -327,19 +327,25 @@ const running = new Map<string, Promise<void>>();
  */
 export function syncNow(userIdRaw: string): Promise<void> {
   const key = String(userIdRaw);
-  const task = (running.get(key) ?? Promise.resolve()).then(() => syncRound(key));
+  // A round that ended badly never stops the next one from running, and nobody has to have asked for its outcome.
+  const previous = (running.get(key) ?? Promise.resolve()).catch(() => undefined);
+  const task = previous.then(() => syncRound(key));
   running.set(key, task);
-  void task.finally(() => {
-    if (running.get(key) === task) running.delete(key);
-  });
+  // The cleanup chain is a promise of its own: it must never reject (nobody awaits it), while `task` itself still reaches whoever awaits it.
+  void task
+    .catch(() => undefined)
+    .finally(() => {
+      if (running.get(key) === task) running.delete(key);
+    });
   return task;
 }
 
 function syncRound(key: string): Promise<void> {
   return (async () => {
-    const link = await store.findLink(key);
-    if (!link || link.needsSignIn) return;
+    let link: store.LinkRow | null = null;
     try {
+      link = await store.findLink(key);
+      if (!link || link.needsSignIn) return;
       const timeoutFor = roundTimeouts();
       // Each batch is marked synced as soon as the cloud has taken it: a later batch that fails leaves the earlier ones done.
       for (let i = 0; i < MAX_PUSH_BATCHES && (await pushOnce(link, key, timeoutFor)); i++);
@@ -355,7 +361,8 @@ function syncRound(key: string): Promise<void> {
     } catch (error: any) {
       const message = cloudError(error, "Sync failed.").message;
       log.warn({ err: error?.message ?? String(error) }, "sync round failed");
-      await store.updateLink(link.id, { lastError: message });
+      // Recording the failure can fail too (the database itself is what broke): that is only logged, never thrown out of the round.
+      if (link) await store.updateLink(link.id, { lastError: message }).catch((updateError: any) => log.warn({ err: updateError?.message ?? String(updateError) }, "sync: couldn't record the failure on the link"));
     }
   })();
 }
