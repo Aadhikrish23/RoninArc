@@ -6,6 +6,7 @@ import type { PastPlay as PastPlayEntry } from "../../playSession/types/playSess
 import type { Game } from "../types/library";
 import { eventBus } from "../../../shared/events/EventBus";
 import { getErrorMessage } from "../../../shared/utils/error";
+import { useRemoteChange } from "../../../shared/sync/useRemoteChange";
 
 type Precision = "day" | "month" | "year";
 
@@ -42,6 +43,11 @@ export default function PastPlay({ game }: { game: Game }) {
   useEffect(() => {
     if (open) void load();
   }, [open, load]);
+
+  // Past play added or removed on another device, while the panel is open: the list is read again, and stays as it is if that fails.
+  useRemoteChange(() => {
+    if (open) void playSessionApi.getPastPlay(game._id).then(setEntries).catch(() => undefined);
+  });
 
   const changed = () => {
     eventBus.publish("library.updated");

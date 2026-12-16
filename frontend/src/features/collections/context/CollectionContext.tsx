@@ -12,6 +12,7 @@ import {
 import { useToast } from "@chakra-ui/react";
 
 import collectionApi from "../api/collectionApi";
+import { useAuth } from "../../auth/context/AuthContext";
 import type { Collection } from "../types/collection";
 import { eventBus } from "../../../shared/events/EventBus";
 
@@ -62,6 +63,7 @@ export function CollectionProvider({
   children: ReactNode;
 }) {
   const toast = useToast();
+  const { isAuthenticated } = useAuth();
 
   const [collections, setCollections] =
     useState<Collection[]>([]);
@@ -71,6 +73,14 @@ export function CollectionProvider({
 
   // Only the first load says "loading"; a reload after that (the window reloads when a sync brings changes) updates the list in place.
   const hasLoadedRef = useRef(false);
+
+  // Signing out empties the list, so the next account never sees this one's collections (and its first load shows "loading" again).
+  useEffect(() => {
+    if (!isAuthenticated) {
+      hasLoadedRef.current = false;
+      setCollections([]);
+    }
+  }, [isAuthenticated]);
  const fetchCollections = useCallback(async () => {
     try {
       if (!hasLoadedRef.current) setLoading(true);
