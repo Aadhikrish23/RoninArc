@@ -7,6 +7,8 @@ import { useLibrary } from "../../library/hooks/useLibrary";
 import { getErrorMessage } from "../../../shared/utils/error";
 import { useRemoteChange } from "../../../shared/sync/useRemoteChange";
 
+const REMOTE_RELOAD_GAP_MS = 5 * 60_000;
+
 export function useRecommendations(options: { limit: number }) {
   const toast = useToast();
   const { addGame, updateStatus } = useLibrary();
@@ -14,6 +16,7 @@ export function useRecommendations(options: { limit: number }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const requestRef = useRef(0);
+  const lastLoadedAt = useRef(0);
   // Dismissed here: a reload that was already on its way mustn't bring them back.
   const hidden = useRef(new Set<number>());
 
@@ -28,11 +31,13 @@ export function useRecommendations(options: { limit: number }) {
       const result = await recommendationApi.getRecommendations({ limit: options.limit });
       // Ignore responses that arrive after a newer request.
       if (requestId !== requestRef.current) return;
+      lastLoadedAt.current = Date.now();
       setData({ ...result, discover: result.discover.filter((r) => !r.igdbId || !hidden.current.has(r.igdbId)) });
     } catch (err) {
       if (requestId === requestRef.current && !quiet) setError(getErrorMessage(err));
     } finally {
-      if (requestId === requestRef.current && !quiet) setLoading(false);
+      // Whoever answers last clears it: a quiet reload that replaced a loading one must not leave the skeleton up.
+      if (requestId === requestRef.current) setLoading(false);
     }
   }, [options.limit]);
 
@@ -40,7 +45,12 @@ export function useRecommendations(options: { limit: number }) {
     refresh();
   }, [refresh]);
 
-  useRemoteChange(() => void refresh(true));
+  // The suggestions reach the game database through the key proxy: a change from another device reloads them at most once in a while
+  // (a first sync of a big library announces many times), not on every change.
+  useRemoteChange(() => {
+    if (Date.now() - lastLoadedAt.current < REMOTE_RELOAD_GAP_MS) return;
+    void refresh(true);
+  });
 
   const removeLocally = (rec: Recommendation) =>
     setData((prev) =>
