@@ -533,9 +533,31 @@ export async function importStatus(client: Db): Promise<"none" | "done"> {
   return rows.length > 0 ? "done" : "none";
 }
 
+/**
+ * Two accounts may share an email once case is ignored (2.x tolerated that; Postgres' `users_email_unique_ci` does not). The account
+ * with the lowest `_id` keeps the email and every later one is imported with no email (`""`, which the app treats as "no email" like
+ * the legacy account, and which the unique index skips). The warning names account ids only, never the emails.
+ */
+function dedupeEmails(users: Doc[], notes: Notes): Doc[] {
+  const idOf = (doc: Doc) => hexId(doc._id, whereIs("users", "_id", doc));
+  const seen = new Set<string>();
+  const dropped = new Set<string>();
+  for (const doc of [...users].sort((a, b) => (idOf(a) < idOf(b) ? -1 : idOf(a) > idOf(b) ? 1 : 0))) {
+    const email = typeof doc.email === "string" ? doc.email : "";
+    if (!email) continue;
+    const key = email.toLowerCase();
+    if (seen.has(key)) dropped.add(idOf(doc));
+    else seen.add(key);
+  }
+  if (!dropped.size) return users;
+  notes.add(`users: ${dropped.size} account(s) shared an email with an earlier account (ignoring case); the earliest id kept it and these lost it (imported with no email): ${[...dropped].sort().join(", ")}`);
+  return users.map((doc) => (dropped.has(idOf(doc)) ? { ...doc, email: "" } : doc));
+}
+
 /** The rows an import would write, worked out from the source documents without touching any database. */
-function plan(data: Source, now: Date) {
+function plan(source: Source, now: Date) {
   const notes = new Notes();
+  const data: Source = { ...source, users: dedupeEmails(source.users, notes) };
   // Every account gets a personal workspace, as sign-up gives one. Rows whose owner has no account (data that was never
   // cleaned up) still need a workspace id: those owners get one too, without an account row, and the report says so.
   const workspaceOf = new Map<string, string>();

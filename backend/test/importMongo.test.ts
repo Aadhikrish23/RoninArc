@@ -273,3 +273,53 @@ test("a dry run leaves the target database untouched", () =>
     assert.deepEqual(await snapshot(), before);
     assert.equal(await importStatus(db()), "none");
   }));
+
+/** The fixture dump in a scratch folder, with extra accounts appended to users.ejson. */
+function dumpWithExtraUsers(extra: Array<Record<string, unknown>>) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "roninarc-dup-email-"));
+  for (const name of COLLECTIONS) fs.copyFileSync(path.join(DUMP, `${name}.ejson`), path.join(dir, `${name}.ejson`));
+  const users = JSON.parse(fs.readFileSync(path.join(dir, "users.ejson"), "utf8"));
+  fs.writeFileSync(path.join(dir, "users.ejson"), JSON.stringify([...users, ...extra]));
+  return dir;
+}
+const extraUser = (id: number, email: string) => ({
+  _id: { $oid: hex(id) },
+  username: `dup.user.${id}`,
+  email,
+  displayName: `Dup ${id}`,
+  passwordHash: "$2b$04$MtcXuBFxlzrEX7ICHw07RuqIu.GIAiDQaCEArn4weIIO6vZfA9wh2",
+  createdAt: { $date: "2026-03-01T10:00:00.000Z" },
+  updatedAt: { $date: "2026-03-01T10:00:00.000Z" },
+});
+
+test("accounts that share an email (ignoring case) import: the lowest id keeps it, the others get none, the warning names ids only", async () => {
+  // b2 is listed before b1 on purpose: the order in the file must not decide; the owner's email is repeated by a3 (other case) and a legacy-style "" twice.
+  const dir = dumpWithExtraUsers([extraUser(0xb2, "Dup@Example.test"), extraUser(0xb1, "dup@example.TEST"), extraUser(0xa3, "FIXTURE.owner@example.test"), extraUser(0xc1, ""), extraUser(0xc2, "")]);
+  try {
+    const expected = { ...fixtureCounts(), users: 7 };
+    const dry = await dryRunFromMongo({ kind: "dump", dir });
+    assert.equal(dry.counts.users, 7);
+    const warning = dry.warnings.find((w) => w.includes("shared an email"));
+    assert.ok(warning, "the dry run reports it");
+    assert.match(warning, new RegExp(`${hex(0xa3)}, ${hex(0xb2)}`));
+    assert.ok(!warning.includes(hex(0xb1)) && !warning.includes(hex(0xa1)) && !warning.includes(hex(0xc1)), "only the accounts that lost the email are named");
+    assert.ok(!/@|example/i.test(warning.replace(/\(ignoring case\)/, "")), "no email text in the warning");
+
+    await withDb(async () => {
+      const report = await importDump(dir);
+      for (const name of COLLECTIONS) assert.deepEqual(report.counts[name], { source: expected[name], imported: expected[name] }, name);
+      assert.ok(report.warnings.some((w) => w.includes("shared an email") && w.includes(hex(0xb2)) && w.includes(hex(0xa3))));
+      const byId = Object.fromEntries((await rows(`SELECT id, email FROM roninarc.users`)).map((u) => [u.id, u.email]));
+      assert.equal(byId[OWNER], "fixture.owner@example.test", "the lowest id keeps its email");
+      assert.equal(byId[hex(0xa3)], "");
+      assert.equal(byId[hex(0xb1)], "dup@example.TEST", "b1 (lower id) keeps it although it is listed after b2");
+      assert.equal(byId[hex(0xb2)], "");
+      assert.equal(byId[LEGACY], "");
+      assert.equal(byId[hex(0xc1)], "");
+      assert.equal(byId[hex(0xc2)], "", "two accounts with no email do not clash");
+      assert.equal(await importStatus(db()), "done");
+    });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

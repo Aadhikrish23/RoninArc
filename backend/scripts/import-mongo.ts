@@ -13,17 +13,37 @@ function usage(): never {
   process.exit(2);
 }
 
-function parseArgs(argv: string[]): MongoSource {
-  const get = (flag: string) => {
-    const at = argv.indexOf(flag);
-    return at >= 0 ? argv[at + 1] : undefined;
-  };
-  const uri = get("--from-uri");
-  const dump = get("--from-dump");
-  const dbName = get("--db");
-  if (uri && dump) usage();
-  if (dump) return { kind: "dump", dir: dump };
-  if (uri && dbName) return { kind: "uri", uri, dbName };
+const VALUE_FLAGS = new Set(["--from-uri", "--db", "--from-dump"]);
+const SWITCHES = new Set(["--dry-run"]);
+
+/** Exits with code 2 and a message before anything connects. Only the flag NAME is ever printed (a value can be a URI with a password). */
+function reject(message: string): never {
+  console.error(`${message}\n`);
+  return usage();
+}
+
+function parseArgs(argv: string[]): { source: MongoSource; dryRun: boolean } {
+  const values = new Map<string, string>();
+  let dryRun = false;
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    const name = arg.startsWith("--") ? arg.split("=")[0] : "";
+    if (SWITCHES.has(arg)) dryRun = true;
+    else if (VALUE_FLAGS.has(arg)) {
+      const value = argv[i + 1];
+      if (value === undefined || value.startsWith("--")) reject(`${arg} needs a value.`);
+      if (values.has(arg)) reject(`${arg} was given twice.`);
+      values.set(arg, value);
+      i++;
+    } else if (name) reject(`Unknown option ${name}. Nothing was read or written.`);
+    else reject("Unexpected argument (values only follow --from-uri, --db and --from-dump). Nothing was read or written.");
+  }
+  const uri = values.get("--from-uri");
+  const dump = values.get("--from-dump");
+  const dbName = values.get("--db");
+  if (uri && dump) reject("Give --from-uri or --from-dump, not both.");
+  if (dump) return { source: { kind: "dump", dir: dump }, dryRun };
+  if (uri && dbName) return { source: { kind: "uri", uri, dbName }, dryRun };
   return usage();
 }
 
@@ -50,11 +70,11 @@ function printDryRun(report: DryRunReport) {
 }
 
 async function main() {
-  const source = parseArgs(process.argv.slice(2));
+  const { source, dryRun } = parseArgs(process.argv.slice(2));
   const secrets = source.kind === "uri" ? [source.uri] : [];
   let code = 0;
   try {
-    if (process.argv.includes("--dry-run")) {
+    if (dryRun) {
       printDryRun(await dryRunFromMongo(source));
       process.exit(0);
     }
