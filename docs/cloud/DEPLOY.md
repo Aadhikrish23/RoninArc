@@ -3,7 +3,7 @@
 RoninArc Cloud is the same backend as the desktop app's, run with `CLOUD_MODE=true`. It serves:
 - the phone app, directly
 - PCs' sync ("Sync with my other devices" at sign-in, or Settings → RoninArc Cloud)
-- phone link codes: a linked PC asks for a 6-digit code, and a phone trades it for a session
+- the phone's sign-in: it signs in with the same email and password as the PC (since 1.0.3 there are no link codes)
 
 It needs five things:
 - **Neon:** the PostgreSQL database
@@ -71,5 +71,5 @@ keygate's project-wide daily caps still bound the total cost.
 - **The phone:** reads and writes the cloud copy.
 - **Conflicts:** when the same thing changes on both, the later change wins. The same game added on two devices becomes one, with both devices' notes and reviews.
 - **Passwords:** the cloud is the source of truth. A reset on the phone works on the PC at its next sign-in.
-- **Link codes:** kept in the `link_codes` table only as an HMAC (keyed with `JWT_SECRET`); the backend deletes them once they expire (10 minutes). Each account has at most one; a phone's claim deletes it. Changing `JWT_SECRET` invalidates outstanding codes and all sessions.
+- **Sessions:** changing `JWT_SECRET` signs everyone out (every access and refresh token stops working). Old link codes no longer exist: the `link_codes` table is left over from 1.0.2 and only its expiry cleanup still runs.
 - **Phone sign-ins:** the phone sends `X-RoninArc-Client: phone`, and the cloud records `phoneLinkedAt` on the account so the PC stops offering "Get your library on your phone".

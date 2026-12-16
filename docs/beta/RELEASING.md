@@ -44,7 +44,7 @@ Install the GitHub CLI and sign in once with `gh auth login`.
    Also set `version` in `backend/package.json` to the same number: `GET /health` reports it, which is how you confirm a cloud deploy is the new code.
 
    If the phone app changed, also bump `version` in `mobile/app.config.ts` (and `mobile/package.json`) **and raise `android.versionCode`**. Android refuses to install an APK over one with the same or a higher `versionCode`.
-2. **Build the installer.** `predist` fetches MongoDB, builds the backend from a clean `dist/` and the frontend, and copies the frontend in. `dist` runs `electron-builder --publish never`, so building never uploads anything.
+2. **Build the installer.** `predist` prepares the PostgreSQL server programs (trimmed from the `embedded-postgres` package, with their license texts) and fetches MongoDB 7.0.14's `mongod.exe` (3.0.0 still carries it, to move a 2.x library into PostgreSQL once; its license text ships too), builds the backend from a clean `dist/` and the frontend, and copies the frontend in. `dist` runs `electron-builder --publish never`, so building never uploads anything.
    ```bash
    npm run predist && npm run dist
    ```

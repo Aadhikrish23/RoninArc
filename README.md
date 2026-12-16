@@ -30,14 +30,14 @@ Current version: **1.0.8**. Downloads are on [GitHub releases](https://github.co
 
 | Part | Built with |
 |---|---|
-| Backend | Node.js, Express 5, TypeScript, MongoDB with Mongoose 9, JWT auth, pino logs, Sentry (optional), Swagger UI |
+| Backend | Node.js, Express 5, TypeScript, PostgreSQL with Prisma 7, JWT auth, pino logs, Sentry (optional), Swagger UI |
 | Desktop UI | React 19, Vite, Chakra UI v2, TanStack Query, React Router 7, framer-motion |
-| Desktop app | Electron 39, electron-builder (NSIS installer), electron-updater, an embedded MongoDB |
+| Desktop app | Electron 39, electron-builder (NSIS installer), electron-updater, an embedded PostgreSQL server |
 | Phone app | Expo, React Native, Expo Router, TanStack Query |
 | Landing page | React, Vite, deployed as a Render static site |
 | AI | NVIDIA NIM models with fallbacks (Ollama for local development) |
 | Game data | IGDB |
-| Cloud | Render (backend), MongoDB Atlas, Resend (email) |
+| Cloud | Render (backend), Neon (PostgreSQL), Resend (email) |
 | API keys | keygate, a Cloudflare Worker key proxy (separate repository) |
 | Tests | Playwright (API and UI projects) with mock IGDB, Resend and Sentry servers |
 
@@ -46,7 +46,7 @@ Current version: **1.0.8**. Downloads are on [GitHub releases](https://github.co
 ```
 backend/     Express API: runs inside the desktop app (local mode) and as RoninArc Cloud (CLOUD_MODE=true)
 frontend/    React UI for the desktop app
-desktop/     Electron app: embedded MongoDB, backend process, game launcher, play tracker, updater
+desktop/     Electron app: embedded PostgreSQL, backend process, game launcher, play tracker, updater
 mobile/      Expo Android app (talks to RoninArc Cloud)
 landing/     Marketing site with the download buttons
 e2e/         Playwright API and UI tests
@@ -56,7 +56,7 @@ render.yaml  Render Blueprint for RoninArc Cloud and the landing page
 
 ## Local development
 
-You need Node.js 22 and a MongoDB server on `localhost:27017` for development. The packaged app brings its own MongoDB.
+You need Node.js 22. The backend needs no database server for development: with `PGLITE_DIR` it runs PostgreSQL inside its own process (PGlite), or point `DATABASE_URL` at any PostgreSQL 17 server. The packaged app brings its own PostgreSQL server.
 
 ### Backend
 
@@ -68,7 +68,7 @@ npm run dev          # http://localhost:5000, Swagger at /api/docs
 
 `backend/.env` holds development settings and is never committed. Copy [`backend/.env.example`](backend/.env.example), which lists every setting the backend reads with a placeholder and a description. The main ones:
 
-- **Database and auth:** `LOCAL_URL_Mongo` (or `MONGO_URI`), `JWT_SECRET`, `PORT`
+- **Database and auth:** `PGLITE_DIR` (a folder; no server to install) or `DATABASE_URL` (a PostgreSQL server), `JWT_SECRET`, `PORT`
 - **CORS:** `ALLOWED_ORIGIN`, set to `http://localhost:5173` for the Vite dev server
 - **Game data:**
   - straight to IGDB with `IGDB_CLIENT_ID` and `IGDB_CLIENT_SECRET`
@@ -102,7 +102,7 @@ npm install
 npm run dev
 ```
 
-In development, Electron uses your dev servers. Only a packaged build starts its own MongoDB and backend.
+In development, Electron uses your dev servers. Only a packaged build starts its own PostgreSQL server and backend.
 
 ### RoninArc Cloud locally
 
@@ -138,7 +138,7 @@ npm run test:api     # about 630 API tests
 npm run test:ui      # UI tests in Chromium
 ```
 
-The suite starts its own MongoDB, mock IGDB, Resend and Sentry servers, a local backend, a cloud backend and the frontend, so it doesn't touch your data.
+The suite starts its own PostgreSQL server (plus a throw-away MongoDB, only as the source for the first-start-import test), mock IGDB, Resend and Sentry servers, a local backend, a cloud backend and the frontend, so it doesn't touch your data.
 
 ## Building the Windows installer
 
@@ -147,7 +147,7 @@ cd desktop
 npm run predist && npm run dist
 ```
 
-`predist` downloads MongoDB, builds the backend (from a clean `dist/`) and the frontend, and copies the frontend in. `dist` never uploads anything (`--publish never`).
+`predist` prepares the PostgreSQL server programs (trimmed from the `embedded-postgres` package) and fetches the MongoDB 7.0.14 `mongod.exe` that moves a library made by 2.x into PostgreSQL once, builds the backend (from a clean `dist/`) and the frontend, and copies the frontend in. `dist` never uploads anything (`--publish never`).
 
 The output goes to `desktop/dist/`: `RoninArc-Setup-<version>.exe`, its `.blockmap` and `latest.yml`.
 
