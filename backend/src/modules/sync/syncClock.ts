@@ -18,6 +18,14 @@ import { unwrap } from "./syncWire";
 export const MAX_CLOCK_OFFSET_MS = 24 * 60 * 60_000;
 
 /**
+ * A difference smaller than this is not a skewed clock. A PC whose clock is kept by the system (NTP) is within a fraction of a second
+ * of the cloud's, and what both measurements then see is mostly the time the call took: on the cloud's side that is always positive and
+ * would push the PC's edits later than they were (a busy cloud makes it more than the gap between two edits made a moment apart). So under
+ * this the offset is 0; from this up it is applied as measured (the error left is at most this much, the same order as the call itself).
+ */
+export const CLOCK_DEAD_BAND_MS = 2_000;
+
+/**
  * A call that took longer than this tells nothing useful about the clocks: the middle of the call is too far from when the cloud read
  * its clock (a free-plan cloud waking up takes up to a minute to answer the first call).
  */
@@ -42,7 +50,7 @@ export function offsetFromClientNow(clientNow: unknown, receivedAt: Date): numbe
   const sent = toMs(clientNow);
   if (sent === undefined) return 0;
   const offset = +receivedAt - sent;
-  return Math.abs(offset) <= MAX_CLOCK_OFFSET_MS ? offset : 0;
+  return Math.abs(offset) < CLOCK_DEAD_BAND_MS || Math.abs(offset) > MAX_CLOCK_OFFSET_MS ? 0 : offset;
 }
 
 /**
@@ -56,5 +64,6 @@ export function offsetFromServerTime(serverTime: unknown, sentAt: Date, received
   const rtt = +receivedAt - +sentAt;
   if (rtt < 0 || rtt > MAX_SAMPLE_RTT_MS) return undefined;
   const offset = cloud - (+sentAt + rtt / 2);
-  return Math.abs(offset) <= MAX_CLOCK_OFFSET_MS ? offset : undefined;
+  if (Math.abs(offset) > MAX_CLOCK_OFFSET_MS) return undefined;
+  return Math.abs(offset) < CLOCK_DEAD_BAND_MS ? 0 : offset;
 }

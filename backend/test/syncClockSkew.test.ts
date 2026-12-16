@@ -8,7 +8,7 @@ import { db } from "../src/db/client";
 import { workspaceIdFor } from "../src/db/workspace";
 import { applyPush } from "../src/modules/sync/cloudSync";
 import { applyPull, forgetClockOffset, syncNow } from "../src/modules/sync/localSync";
-import { MAX_CLOCK_OFFSET_MS, MAX_SAMPLE_RTT_MS, SERVER_TIME_HEADER, offsetFromClientNow, offsetFromServerTime } from "../src/modules/sync/syncClock";
+import { CLOCK_DEAD_BAND_MS, MAX_CLOCK_OFFSET_MS, MAX_SAMPLE_RTT_MS, SERVER_TIME_HEADER, offsetFromClientNow, offsetFromServerTime } from "../src/modules/sync/syncClock";
 import { pcNow, testClockOffsetMs } from "../src/shared/clock";
 import { touch } from "../src/db/touch";
 import { wireDate } from "../src/modules/sync/syncWire";
@@ -205,6 +205,26 @@ test("offsetFromServerTime: the cloud's clock minus the PC's, read at the middle
   assert.equal(offsetFromServerTime(new Date(NOW + 100 + MAX_CLOCK_OFFSET_MS + 1).toISOString(), sent, received), undefined);
   // A call that took long (the cloud was waking up) says nothing about the clocks.
   assert.equal(offsetFromServerTime(new Date(NOW).toISOString(), sent, new Date(NOW + MAX_SAMPLE_RTT_MS + 1)), undefined);
+});
+
+test("a difference under the dead-band (2 s) is not a skewed clock: both measurements give 0 there, and a real skew is still corrected", () => {
+  assert.equal(CLOCK_DEAD_BAND_MS, 2_000);
+  const received = new Date(NOW);
+  // The cloud's side: transit time of a push on a good clock must not move the PC's edits forward.
+  assert.equal(offsetFromClientNow(new Date(NOW - 50).toISOString(), received), 0, "50 ms of transit");
+  assert.equal(offsetFromClientNow(new Date(NOW - 1_500).toISOString(), received), 0, "1.5 s");
+  assert.equal(offsetFromClientNow(new Date(NOW + 1_500).toISOString(), received), 0, "1.5 s the other way");
+  assert.equal(offsetFromClientNow(new Date(NOW - 1_999).toISOString(), received), 0);
+  assert.equal(offsetFromClientNow(new Date(NOW - 2_000).toISOString(), received), 2_000, "from 2 s it is applied");
+  assert.equal(offsetFromClientNow(new Date(NOW - 2_500).toISOString(), received), 2_500);
+  assert.equal(offsetFromClientNow(new Date(NOW + 2_500).toISOString(), received), -2_500);
+  // The PC's side.
+  const sent = new Date(NOW);
+  const answered = new Date(NOW + 200);
+  assert.equal(offsetFromServerTime(new Date(NOW + 100 + 1_500).toISOString(), sent, answered), 0);
+  assert.equal(offsetFromServerTime(new Date(NOW + 100 - 1_500).toISOString(), sent, answered), 0);
+  assert.equal(offsetFromServerTime(new Date(NOW + 100 + 2_500).toISOString(), sent, answered), 2_500);
+  assert.equal(offsetFromServerTime(new Date(NOW + 100 - 2_500).toISOString(), sent, answered), -2_500);
 });
 
 /* ------------------------------------------------------------------ */
