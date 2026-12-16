@@ -1,6 +1,6 @@
 # RoninArc product document
 
-Version 2.3.0 (December 2026). Status: early beta, shared with invited testers.
+Version 3.0.0 (December 2026). Status: early beta, shared with invited testers.
 
 ## What it is
 
@@ -91,7 +91,7 @@ A static site with what RoninArc is, examples of talking to the assistant, and d
 
 ## Where data lives
 
-- **On the PC:** everything, in an embedded MongoDB in the user's app data folder.
+- **On the PC:** everything, in an embedded PostgreSQL database in the user's app data folder (RoninArc 2.x kept it in MongoDB; the first start of 3.0.0 moves it over and leaves the old folder untouched).
 - **In RoninArc Cloud:** a copy of each account's library. Executable paths and Steam/Epic sign-ins never leave the PC.
 - **Sent to services:** game searches go to IGDB, chat messages go to the AI model, and Steam/Epic library requests go to those stores. All of these pass through keygate.
 

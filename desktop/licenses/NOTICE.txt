@@ -1,0 +1,15 @@
+RoninArc stores your library in PostgreSQL. The PostgreSQL server programs in the "postgres-bin" folder next to this
+one are the unmodified Windows binaries distributed through the "embedded-postgres" npm package (see
+EMBEDDED-POSTGRES-LICENSE.md), and come with these licenses:
+
+  POSTGRESQL-LICENSE.txt   PostgreSQL itself (postgres.exe, initdb.exe, pg_ctl.exe, libpq.dll, plpgsql.dll, dict_snowball.dll)
+  ICU-LICENSE.txt          ICU (icudt67.dll, icuin67.dll, icuuc67.dll) and the Unicode data and third-party notices it carries
+
+The server also loads these libraries, each under its own license (see the upstream projects for the full texts):
+
+  libcrypto-3-x64.dll      OpenSSL 3, Apache License 2.0
+  libintl-9.dll            GNU gettext runtime, LGPL 2.1 or later
+  liblz4.dll               LZ4, BSD 2-Clause
+  libxml2.dll              libxml2, MIT
+
+PostgreSQL's source code is at https://www.postgresql.org/ftp/source/ .

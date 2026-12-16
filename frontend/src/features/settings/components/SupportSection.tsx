@@ -26,6 +26,9 @@ export default function SupportSection() {
         </Text>
         .
       </Text>
+      <Text mt={1}>
+        Your library is stored with PostgreSQL (PostgreSQL License). Its license texts are in the licenses folder inside the app's postgres-bin folder.
+      </Text>
     </Box>
   );
 }

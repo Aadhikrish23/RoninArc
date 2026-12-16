@@ -86,7 +86,9 @@ test.afterAll(() => {
 test.describe("trimmed binaries (fetch-postgres.js)", () => {
   test("keeps exactly the listed files and the trimmed folder still runs @positive", () => {
     const planned = fetchPostgres.plannedFiles(fetchPostgres.SOURCE);
-    const have = fetchPostgres.listFiles(binDir).filter((f: string) => f !== ".roninarc-trim");
+    const all = fetchPostgres.listFiles(binDir).filter((f: string) => f !== ".roninarc-trim");
+    // The license texts ride along in licenses/ (next test); everything else is exactly the keep-list.
+    const have = all.filter((f: string) => !f.startsWith("licenses/"));
     expect(have).toEqual(planned);
     for (const f of fetchPostgres.KEEP_FILES) expect(have, f).toContain(f);
     // Nothing from the dropped list sneaks in: no client tools, installer GUI libraries or translations.
@@ -96,6 +98,15 @@ test.describe("trimmed binaries (fetch-postgres.js)", () => {
     }
     const bytes = have.reduce((sum: number, f: string) => sum + fs.statSync(path.join(binDir, f)).size, 0);
     expect(bytes).toBeLessThan(60 * 1024 * 1024); // 51 MB measured; the untrimmed package is 103 MB
+  });
+
+  test("the PostgreSQL and ICU license texts are copied next to the binaries @positive", () => {
+    for (const name of fetchPostgres.REQUIRED_LICENSES) {
+      const text = fs.readFileSync(path.join(binDir, "licenses", name), "utf8");
+      expect(text.length, name).toBeGreaterThan(300);
+    }
+    expect(fs.readFileSync(path.join(binDir, "licenses", "POSTGRESQL-LICENSE.txt"), "utf8")).toMatch(/PostgreSQL Global Development Group[\s\S]*University of California/);
+    expect(fs.readFileSync(path.join(binDir, "licenses", "ICU-LICENSE.txt"), "utf8")).toMatch(/Unicode, Inc\./);
   });
 
   test("a second run with nothing changed copies nothing; a missing source file fails closed @negative", () => {

@@ -17,6 +17,11 @@ const root = path.resolve(__dirname, "..", "..");
 const SOURCE = path.join(root, "backend", "node_modules", "@embedded-postgres", "windows-x64", "native");
 const DEST = path.join(__dirname, "..", "postgres-bin");
 const STAMP = ".roninarc-trim";
+// The license texts that ship with the server (the package itself carries none but its own MIT wrapper license). They live in
+// desktop/licenses, are copied to postgres-bin/licenses, and so land in the installed app at resources/postgres-bin/licenses.
+const LICENSES_SRC = path.join(__dirname, "..", "licenses");
+const LICENSES_DEST = "licenses";
+const REQUIRED_LICENSES = ["POSTGRESQL-LICENSE.txt", "ICU-LICENSE.txt", "EMBEDDED-POSTGRES-LICENSE.md", "NOTICE.txt"];
 
 /** Files kept, relative to the package's native folder. */
 const KEEP_FILES = [
@@ -75,26 +80,33 @@ function plannedFiles(sourceDir) {
 }
 
 /** A fingerprint of the keep-list and the source's version, so a changed list or a bumped package re-trims. */
-function stampFor(sourceDir) {
+function stampFor(sourceDir, licensesDir = LICENSES_SRC) {
   let version = "unknown";
   try {
     version = JSON.parse(fs.readFileSync(path.join(sourceDir, "..", "package.json"), "utf8")).version;
   } catch {
     // an unusual layout: the keep-list hash alone decides
   }
-  const hash = crypto.createHash("sha256").update(JSON.stringify([KEEP_FILES, KEEP_DIRS, version])).digest("hex").slice(0, 16);
-  return `${version} ${hash}`;
+  const hash = crypto.createHash("sha256").update(JSON.stringify([KEEP_FILES, KEEP_DIRS, version]));
+  for (const name of REQUIRED_LICENSES) {
+    const file = path.join(licensesDir, name);
+    hash.update(fs.existsSync(file) ? fs.readFileSync(file) : "missing");
+  }
+  return `${version} ${hash.digest("hex").slice(0, 16)}`;
 }
 
 /**
  * Copies the keep-list from `sourceDir` (the package's native folder) into `destDir`, replacing it. Fails if a listed
  * file is missing. Returns { files, bytes, skipped } (skipped = the folder was already up to date).
  */
-function trimPostgres({ sourceDir = SOURCE, destDir = DEST, force = false } = {}) {
+function trimPostgres({ sourceDir = SOURCE, destDir = DEST, licensesDir = LICENSES_SRC, force = false } = {}) {
   if (!fs.existsSync(path.join(sourceDir, "bin", "postgres.exe"))) {
     throw new Error(`Postgres binaries not found at ${sourceDir}: run npm install in backend/ (embedded-postgres).`);
   }
-  const stamp = stampFor(sourceDir);
+  for (const name of REQUIRED_LICENSES) {
+    if (!fs.existsSync(path.join(licensesDir, name))) throw new Error(`License file ${name} is missing from ${licensesDir}; the installer must ship it.`);
+  }
+  const stamp = stampFor(sourceDir, licensesDir);
   const stampFile = path.join(destDir, STAMP);
   if (!force && fs.existsSync(stampFile) && fs.readFileSync(stampFile, "utf8") === stamp) {
     return { files: listFiles(destDir).filter((f) => f !== STAMP), bytes: 0, skipped: true };
@@ -111,11 +123,18 @@ function trimPostgres({ sourceDir = SOURCE, destDir = DEST, force = false } = {}
     fs.copyFileSync(path.join(sourceDir, file), to);
     bytes += fs.statSync(to).size;
   }
+  for (const name of REQUIRED_LICENSES) {
+    const to = path.join(destDir, LICENSES_DEST, name);
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    fs.copyFileSync(path.join(licensesDir, name), to);
+    files.push(`${LICENSES_DEST}/${name}`);
+    bytes += fs.statSync(to).size;
+  }
   fs.writeFileSync(stampFile, stamp);
   return { files, bytes, skipped: false };
 }
 
-module.exports = { trimPostgres, plannedFiles, listFiles, KEEP_FILES, KEEP_DIRS, SOURCE, DEST };
+module.exports = { trimPostgres, plannedFiles, listFiles, KEEP_FILES, KEEP_DIRS, REQUIRED_LICENSES, SOURCE, DEST };
 
 if (require.main === module) {
   try {

@@ -1,6 +1,6 @@
 # RoninArc roadmap
 
-Current release: **2.3.0**, on [GitHub releases](https://github.com/Aadhikrish23/RoninArc/releases).
+Current release: **3.0.0**, on [GitHub releases](https://github.com/Aadhikrish23/RoninArc/releases).
 
 ## Done
 
@@ -32,14 +32,14 @@ Current release: **2.3.0**, on [GitHub releases](https://github.com/Aadhikrish23
 - **Testing:** 24 playtest rounds, with every finding turned into a test.
 
 ### Desktop app
-- **Self-contained Windows installer:** embedded MongoDB, no Node install needed, splash screen on a slow start.
+- **Self-contained Windows installer:** embedded PostgreSQL (MongoDB before 3.0.0), no Node install needed, splash screen on a slow start.
 - **Keys:** handled through keygate, with per-install tokens.
 - **Updates:** automatic, from GitHub releases; from 1.0.2 on they download only what changed.
 - **Support:** problem reports zipped to the Desktop, including the AI logs, which now live in the app-data log folder and survive reinstalls.
 - **Settings:** redesigned as one column of rows.
 
 ### Cloud and phone
-- **RoninArc Cloud:** on Render and MongoDB Atlas, with password reset email through Resend.
+- **RoninArc Cloud:** on Render and a hosted PostgreSQL (Neon; MongoDB Atlas before 3.0.0), with password reset email through Resend.
 - **Sync:** offline-first, with merge-by-game, tombstones and "later change wins".
 - **Android app:** library, game pages, collections, dashboard, add games, the assistant and settings.
 - **Landing page:** download links that always point at the newest release.
@@ -92,12 +92,19 @@ Current release: **2.3.0**, on [GitHub releases](https://github.com/Aadhikrish23
 - "Read me my notes" is always a library lookup, whichever step the model plans.
 - **`backend/scripts/ai-model-eval.cjs`** replays a real prompt from an app log with 24 varied messages and scores each model, so model changes are judged before they ship (the test suite uses a stand-in model and cannot).
 
+### Done in 3.0.0 (2026-12-16)
+- **New database:** RoninArc stores your library in PostgreSQL instead of MongoDB, on the PC (a Postgres server bundled in the installer and started with the app) and in RoninArc Cloud (a hosted Postgres). Prisma replaces Mongoose; every API response, the sync format and the phone app are unchanged.
+- **One-time move:** the first start of 3.0.0 copies the old library into the new database, which takes a few seconds, and leaves the old `mongodb-data` folder untouched. A second start never imports again, and a start interrupted mid-import retries cleanly.
+- **Cloud:** a command-line importer (`backend/scripts/import-mongo.ts`, with a dry run) and a step-by-step runbook (`docs/cloud-cutover-runbook.md`) move the cloud's data from Atlas to Postgres.
+- **Licenses:** the PostgreSQL and ICU license texts ship inside the installed app (`resources/postgres-bin/licenses`), and Settings' footer says the library is stored with PostgreSQL.
+- Plan, spike and gate results: `docs/postgres-migration-plan.md`, `docs/postgres-gate-a.md`.
+
 ### Done in 2.3.0 (2026-12-15)
 - **Dated earlier play:** on a game's page, "When did you play it?" puts hours played before RoninArc on a day, month or year (several entries per game, removable). They show in the Dashboard's Week, Month and Year views; month and year entries sit under "Sometime this month/year" and never count as last played.
 - **Before RoninArc:** the Dashboard Playtime card lists each game's undated hours (a store's counter, or hours typed in without a date).
 - **Going back in time:** Previous and the date box reach any earlier week, month or year (to 1990); an empty period says "Nothing played". Jumping to a date narrows to that day only if something was played on it.
 - **Fixed:** a game added on both the phone and the PC lost its .exe path on the PC after syncing, so it could not be launched. The PC now keeps its own path.
-- Plan written for moving the database from MongoDB to PostgreSQL (`docs/postgres-migration-plan.md`); not started.
+- Plan written for moving the database from MongoDB to PostgreSQL (`docs/postgres-migration-plan.md`); done in 3.0.0.
 
 ### Done in 2.2.0 (2026-12-15)
 - **Dashboard playtime:** Week, Month and Year views (the month is a calendar, the year has a bar per month) and a "Go to date" box to look up any day, month or year.
