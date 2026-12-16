@@ -39,14 +39,26 @@ export function initDb(env: NodeJS.ProcessEnv = process.env): Promise<Db> {
  * server set to another zone (a developer machine, a differently configured host) every stored instant would be shifted
  * by the offset.
  */
-export const pgAdapter = (connectionString: string, env: NodeJS.ProcessEnv = process.env) =>
-  new PrismaPg({ connectionString, options: "-c timezone=UTC", ...(env.ELECTRON_EMBEDDED === "1" ? { max: EMBEDDED_POOL_MAX } : {}) });
+export const pgAdapter = (connectionString: string, env: NodeJS.ProcessEnv = process.env) => {
+  const pool = poolOptions(env);
+  return new PrismaPg({ connectionString, options: "-c timezone=UTC", ...pool });
+};
 
 /**
- * The packaged PC app has one user: 4 connections are plenty, and each busy one costs the bundled Postgres about 9 MB
- * (spike: 10 busy connections measured 57 MB against 23 MB idle). The cloud keeps the driver default.
+ * The packaged PC app has one user and its bundled Postgres pays for every open connection with a whole server process
+ * (about 18 MB of working set each, counted the way Task Manager adds them up): so a small pool, and idle connections are
+ * closed after a moment. The app's own background work (the sync check, every minute) opens one and lets it go again.
+ * The cloud keeps the driver defaults. `DB_POOL_MAX` and `DB_POOL_IDLE_MS` override either (tests, tuning).
  */
-export const EMBEDDED_POOL_MAX = 4;
+export const EMBEDDED_POOL_MAX = 1;
+export const EMBEDDED_POOL_IDLE_MS = 500;
+
+export function poolOptions(env: NodeJS.ProcessEnv): { max?: number; idleTimeoutMillis?: number } {
+  const embedded = env.ELECTRON_EMBEDDED === "1";
+  const max = Number(env.DB_POOL_MAX) || (embedded ? EMBEDDED_POOL_MAX : undefined);
+  const idle = env.DB_POOL_IDLE_MS !== undefined && env.DB_POOL_IDLE_MS !== "" ? Number(env.DB_POOL_IDLE_MS) : embedded ? EMBEDDED_POOL_IDLE_MS : undefined;
+  return { ...(max ? { max } : {}), ...(idle !== undefined && Number.isFinite(idle) ? { idleTimeoutMillis: idle } : {}) };
+}
 
 async function connect(env: NodeJS.ProcessEnv): Promise<Db> {
   let pglite: PgliteHandle | null = null;

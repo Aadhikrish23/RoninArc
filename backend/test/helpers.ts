@@ -50,7 +50,9 @@ async function createDatabase(): Promise<{ url: string; drop: () => Promise<void
 export async function testEnv(): Promise<{ env: NodeJS.ProcessEnv; cleanup: () => Promise<void> }> {
   if (engine === "pglite") return { env: { PGLITE_DIR: "memory://" } as NodeJS.ProcessEnv, cleanup: async () => undefined };
   const created = await createDatabase();
-  return { env: { DATABASE_URL: created.url } as NodeJS.ProcessEnv, cleanup: created.drop };
+  // DB_POOL_MAX / DB_POOL_IDLE_MS from the shell reach the pool, so the suite can be run with the packaged app's small pool.
+  const pool = Object.fromEntries(["DB_POOL_MAX", "DB_POOL_IDLE_MS"].filter((k) => process.env[k] !== undefined).map((k) => [k, process.env[k]]));
+  return { env: { DATABASE_URL: created.url, ...pool } as NodeJS.ProcessEnv, cleanup: created.drop };
 }
 
 /** A fresh database with a plain (unextended, unmigrated) Prisma client on it, plus raw SQL access (`pg`). */

@@ -87,6 +87,9 @@ export default defineConfig({
         // The PC app's PostgreSQL (PGlite in a folder, or with E2E_PC_ENGINE=postgres a database on the suite's server, as the
         // packaged app does), and the test-only SQL route the helpers in helpers/sql.ts use.
         ...(PC_ENGINE === "postgres" ? { DATABASE_URL: PC_DATABASE_URL } : { PGLITE_DIR: PC_PGLITE_DIR }),
+        // E2E_PC_POOL_MAX=1 (with E2E_PC_ENGINE=postgres) runs the suite with the packaged app's small connection pool; E2E_PC_POOL_IDLE_MS closes idle connections.
+        ...(process.env.E2E_PC_POOL_MAX ? { DB_POOL_MAX: process.env.E2E_PC_POOL_MAX } : {}),
+        ...(process.env.E2E_PC_POOL_IDLE_MS ? { DB_POOL_IDLE_MS: process.env.E2E_PC_POOL_IDLE_MS } : {}),
         E2E_SQL_HOOK: "1",
         ALLOWED_ORIGIN: WEB_URL,
         JWT_SECRET: "roninarc-e2e-secret",

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { initDb, db, closeDb, pgAdapter, EMBEDDED_POOL_MAX } from "../src/db/client";
+import { initDb, db, closeDb, pgAdapter, EMBEDDED_POOL_MAX, EMBEDDED_POOL_IDLE_MS } from "../src/db/client";
 import pg from "pg";
 import { engine, testEnv } from "./helpers";
 
@@ -99,11 +99,19 @@ test("timestamps round-trip whatever time zone the Postgres server is set to", {
   }
 });
 
-test("the packaged PC app limits its connection pool to 4; the cloud keeps the driver default; the UTC pin stays", () => {
-  const configOf = (env: NodeJS.ProcessEnv) => (pgAdapter("postgres://u:p@127.0.0.1:1/db", env) as unknown as { config: { max?: number; options?: string } }).config;
+test("the packaged PC app keeps a small pool and lets idle connections go; the cloud keeps the driver defaults; the UTC pin stays", () => {
+  const configOf = (env: NodeJS.ProcessEnv) => (pgAdapter("postgres://u:p@127.0.0.1:1/db", env) as unknown as { config: { max?: number; idleTimeoutMillis?: number; options?: string } }).config;
   assert.equal(configOf({ ELECTRON_EMBEDDED: "1" }).max, EMBEDDED_POOL_MAX);
-  assert.equal(EMBEDDED_POOL_MAX, 4);
-  assert.equal(configOf({}).max, undefined);
-  assert.equal(configOf({ ELECTRON_EMBEDDED: "0" }).max, undefined);
+  assert.equal(configOf({ ELECTRON_EMBEDDED: "1" }).idleTimeoutMillis, EMBEDDED_POOL_IDLE_MS);
+  assert.equal(EMBEDDED_POOL_MAX, 1);
+  assert.equal(EMBEDDED_POOL_IDLE_MS, 500);
+  for (const env of [{}, { ELECTRON_EMBEDDED: "0" }]) {
+    assert.equal(configOf(env).max, undefined);
+    assert.equal(configOf(env).idleTimeoutMillis, undefined);
+  }
+  // The overrides win, on either side.
+  assert.equal(configOf({ ELECTRON_EMBEDDED: "1", DB_POOL_MAX: "3", DB_POOL_IDLE_MS: "2000" }).max, 3);
+  assert.equal(configOf({ ELECTRON_EMBEDDED: "1", DB_POOL_MAX: "3", DB_POOL_IDLE_MS: "2000" }).idleTimeoutMillis, 2000);
+  assert.equal(configOf({ DB_POOL_MAX: "2" }).max, 2);
   for (const env of [{ ELECTRON_EMBEDDED: "1" }, {}]) assert.equal(configOf(env).options, "-c timezone=UTC");
 });

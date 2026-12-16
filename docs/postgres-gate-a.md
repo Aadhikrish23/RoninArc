@@ -233,3 +233,53 @@ Reading it honestly: **the strict total is over the owner's threshold, so the co
 | Installer | 137,690,042 bytes (131.3 MiB) | 138,073,478 |
 
 The same `/health` 200 and 200s on `/game`, `/collection`, `/dashboard/overview`, `/recommendations` were returned in every run. The bundle's remaining "mongoose" text is Sentry's own instrumentation code, not the package.
+
+### Task 11 tuning round (2026-12-16): connection pool and idle connections
+
+The owner chose "tune, then remeasure". Same app build, same method (summed working sets, 8 s after `/health`; "after use" = 2 s after the Library + Dashboard requests). The tuning changed
+`backend/src/db/client.ts` only: the packaged app's pool is now **1 connection** (was 4) and an idle connection is closed after **500 ms** (the driver default is 10 s).
+`DB_POOL_MAX` / `DB_POOL_IDLE_MS` override both (used by the tests; the cloud keeps the driver defaults). The Postgres settings in `desktop/services/postgres.js` were measured but **not changed** (below).
+
+What each step bought (MB, backend + all postgres.exe, mongod excluded; strict idle / strict after use; each row one to four runs):
+
+| Step | Postgres processes idle / after use | Strict idle | Strict after use | Fair idle / after use |
+|---|---|---|---|---|
+| Before: pool 4, default 10 s idle close (Task 11 first measurement) | 6 to 7 / 9 | 230.0 to 230.7 (215.2 fresh) | 269.9 to 276.1 | 164.0 to 164.7 / 175.0 to 180.8 |
+| Pool 2 | 7 / 7 | 233.5 to 235.4 | 240.3 to 242.4 | 166.4 to 168.3 / 172.7 to 174.8 |
+| Pool 1 | 6 / 6 | 215.4 to 215.7 | 222.8 to 222.9 | 162.0 to 162.4 / 169.5 |
+| Pool 1 + idle close 3000 ms | 6 / 6 | 216.2 to 216.4 | 222.8 | 162.9 to 163.0 / 169.4 |
+| Pool 1 + idle close 1000 ms | 6 / 6 | 216.0 | 222.4 to 222.6 | 162.5 / 169.0 |
+| **Pool 1 + idle close 500 ms (adopted)** | **5 / 5** | **194.0 to 197.8** | **200.7 to 204.0** | **153.4 to 157.9 / 160.8 to 164.1** |
+| Pool 2 + idle close 500 ms (one run, not adopted) | 5 / 5 | 198.9 | 205.7 | 158.0 / 164.8 |
+
+- The pool size alone barely moves the idle number (4 to 2 to 1 connections: the second connection is opened by the start-up work and stays for the 10 s default). What does is closing idle connections: the backend's
+  sync check (a few queries, first one 5 s after start, then every minute) holds a connection open; with a close time of 1 s or more it is still open at the 8 s mark, with 500 ms it is not. The sample is therefore sensitive to
+  that timing: with 1500 ms one run caught it closed and one did not (203.9 vs 222.7 after use).
+- The 5 processes that remain when nothing is happening, and why: `postmaster` (the server), `checkpointer`, `background writer`, `walwriter` (all four cannot be switched off in PostgreSQL 17) and the `autovacuum launcher`.
+  Already off from Task 4R: logical replication launcher and workers, WAL senders, parallel workers, extra bgworkers, archiver, stats collector (it is in the server since 15).
+  One more `client backend` appears only while the app is using the database, and goes 500 ms after the last query.
+- **Under sustained load** (the four Library/Dashboard requests in a loop from another process, so a connection is always busy) the app peaks at 6 processes: strict 230.8 to 233.2, fair 177.9 to 180.8 (backend 150 to 153, which also
+  grows under load). That is the honest peak: the "after use" number is taken 2 s after the page loads, when the connection has already been given back.
+- Postgres settings measured on pool 1 + 1.5 s idle close (not adopted): `autovacuum=off` removes the launcher process (4 processes, 51.1 MB against 63.7: about **-12.5 MB strict**, fair unchanged). It is not adopted because the
+  database would never be vacuumed or re-analysed automatically; if the owner wants it, a scheduled `VACUUM (ANALYZE)` from the app would replace it. `shared_buffers=8MB`, `wal_buffers=256kB`, `max_connections=10`,
+  `max_locks_per_transaction=32`, `max_worker_processes=0` together saved only about 2 MB (79.0 vs 81.4 summed): the 12 to 13 MB per process is mostly the program's own pages, which the summed basis counts once per process. Not adopted.
+- Correctness with one connection: backend unit tests on a real Postgres with `DB_POOL_MAX=1 DB_POOL_IDLE_MS=500` 143 of 143; full e2e suite with `E2E_PC_ENGINE=postgres E2E_PC_POOL_MAX=1 E2E_PC_POOL_IDLE_MS=500` 950 passed. No deadlock in the tombstone extension or callback transactions.
+
+Before and after (final build; 1 fresh start + 3 warm starts; backend + postgres.exe, mongod excluded, strict = summed working sets, fair = private working set + shared pages once):
+
+| | Before (first Task 11 measurement) | After tuning | 167.4 baseline / 187 line |
+|---|---|---|---|
+| Strict, idle | 230.0 to 230.7 (215.2 fresh) | **194.0 to 197.8** (fresh 194.4) | 7 to 11 over the 187 line |
+| Strict, after Library + Dashboard | 269.9 to 276.1 | **200.7 to 204.0** | 14 to 17 over the 187 line |
+| Strict, sustained load (peak) | not measured (4 connections: 280.6 in a later run) | 230.8 to 233.2 | |
+| Fair, idle | 164.0 to 164.7 (161.8 fresh) | **153.4 to 157.9** | under 167.4 |
+| Fair, after Library + Dashboard | 175.0 to 180.8 | **160.8 to 164.1** | under 167.4 |
+| Backend (WS) idle / after use | 132.5 to 134.1 / 135.8 to 142.1 | 130.8 to 135.2 / 138.1 to 141.5 | |
+| Postgres processes idle / after use | 6 to 7 / 9 | 5 / 5 | |
+| mongod (reported, excluded) | 114 to 119 | still started in this build | |
+
+Result: the strict total is still 7 to 17 MB over the 187 MB line (about 27 to 37 over 167.4), the fair total is back under 167.4 at idle and after use. Reaching the strict line needs either `autovacuum=off`
+(about -12.5 MB) or a smaller backend (130 to 140 MB; started alone the same bundle is 109 to 113 MB).
+
+Method notes for these runs: the workload now signs in as an existing local test user instead of signing up (a sign-up from the packaged app also creates an account on the live RoninArc Cloud and is rate limited
+there; the earlier runs of this document did that: the measurement accounts are named `gate*@example.com` on `roninarc-cloud.onrender.com`). The first-start figures of these runs: `/health` after 5.7 to 5.8 s on a fresh data folder, 2.3 to 2.4 s warm.
