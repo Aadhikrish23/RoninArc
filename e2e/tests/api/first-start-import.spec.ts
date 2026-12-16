@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import net from "node:net";
@@ -240,6 +241,66 @@ test.describe("desktop helpers for the move (services/mongoImport.js)", () => {
     expect(fs.existsSync(copy)).toBe(false);
     expect(fs.readFileSync(path.join(old, "WiredTiger"), "utf8")).toBe("wt");
     expect(fs.readdirSync(old, { recursive: true } as any).sort().map((name) => [name, fs.statSync(path.join(old, name as string)).mtimeMs])).toEqual(before);
+  });
+
+  test("a junction at mongodb-data (and junctions inside it) gives a real, independent copy; the original is never written to or removed @negative", async () => {
+    const userData = tmp();
+    // The "owner's" folder lives elsewhere (scratch, nothing real); mongodb-data is a junction to it, and one subfolder is a junction too.
+    const target = fs.mkdtempSync(path.join(os.tmpdir(), "roninarc-junction-target-"));
+    const inner = fs.mkdtempSync(path.join(os.tmpdir(), "roninarc-junction-inner-"));
+    cleanups.push(() => fs.rmSync(target, { recursive: true, force: true }));
+    cleanups.push(() => fs.rmSync(inner, { recursive: true, force: true }));
+    fs.mkdirSync(path.join(target, "journal"));
+    fs.writeFileSync(path.join(target, "WiredTiger"), "wt");
+    fs.writeFileSync(path.join(target, "mongod.lock"), "1234");
+    fs.writeFileSync(path.join(target, "journal", "WiredTigerLog.0000000001"), "log");
+    fs.writeFileSync(path.join(inner, "collection-1.wt"), "inner data");
+    fs.symlinkSync(inner, path.join(target, "linked-part"), "junction");
+    fs.symlinkSync(target, path.join(userData, "mongodb-data"), "junction");
+    expect(mongoImport.needsImport(userData)).toBe(true);
+    const manifest = (dir: string) =>
+      (fs.readdirSync(dir, { recursive: true }) as string[])
+        .map((name) => [name, fs.statSync(path.join(dir, name)).isDirectory() ? "dir" : crypto.createHash("sha256").update(fs.readFileSync(path.join(dir, name))).digest("hex")])
+        .sort();
+    const targetBefore = manifest(target);
+    const innerBefore = manifest(inner);
+
+    // a stale link left where the copy goes (a quit during an earlier import could leave anything): it must be replaced, never followed
+    fs.symlinkSync(target, path.join(userData, "mongo-import-copy"), "junction");
+    const copy = await mongoImport.copyOldFolder(userData);
+
+    expect(fs.lstatSync(copy).isSymbolicLink()).toBe(false);
+    expect(fs.lstatSync(copy).isDirectory()).toBe(true);
+    for (const name of fs.readdirSync(copy, { recursive: true }) as string[]) expect(fs.lstatSync(path.join(copy, name)).isSymbolicLink(), name).toBe(false);
+    expect(fs.realpathSync(copy).toLowerCase().startsWith(fs.realpathSync(target).toLowerCase())).toBe(false);
+    expect(fs.readFileSync(path.join(copy, "WiredTiger"), "utf8")).toBe("wt");
+    expect(fs.readFileSync(path.join(copy, "journal", "WiredTigerLog.0000000001"), "utf8")).toBe("log");
+    expect(fs.readFileSync(path.join(copy, "linked-part", "collection-1.wt"), "utf8")).toBe("inner data"); // the inner junction was followed into real files
+    expect(fs.existsSync(path.join(copy, "mongod.lock"))).toBe(false);
+
+    // what mongod does to its folder (writes, replays a journal) happens to the copy only
+    fs.writeFileSync(path.join(copy, "WiredTiger"), "changed by mongod");
+    fs.writeFileSync(path.join(copy, "linked-part", "collection-1.wt"), "changed by mongod");
+    fs.writeFileSync(path.join(copy, "new-file"), "x");
+    expect(manifest(target)).toEqual(targetBefore);
+    expect(manifest(inner)).toEqual(innerBefore);
+
+    mongoImport.removeCopy(userData);
+    expect(fs.existsSync(copy)).toBe(false);
+    expect(manifest(target)).toEqual(targetBefore);
+    expect(manifest(inner)).toEqual(innerBefore);
+    expect(fs.existsSync(path.join(userData, "mongodb-data"))).toBe(true); // the junction itself is untouched too
+
+    // removing a copy that is itself a link (or holds one) removes the link, never what it points at
+    fs.symlinkSync(target, path.join(userData, "mongo-import-copy"), "junction");
+    mongoImport.removeCopy(userData);
+    expect(fs.existsSync(path.join(userData, "mongo-import-copy"))).toBe(false);
+    expect(manifest(target)).toEqual(targetBefore);
+    fs.mkdirSync(path.join(userData, "mongo-import-copy"));
+    fs.symlinkSync(inner, path.join(userData, "mongo-import-copy", "part"), "junction");
+    mongoImport.removeCopy(userData);
+    expect(fs.existsSync(path.join(userData, "mongo-import-copy"))).toBe(false);
+    expect(manifest(inner)).toEqual(innerBefore);
   });
 
   test("only a log line whose message is an import marker counts, even split across chunks @negative", () => {

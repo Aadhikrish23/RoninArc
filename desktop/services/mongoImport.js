@@ -43,16 +43,86 @@ function markImported(userData, detail = "") {
   fs.writeFileSync(p.flag, `${new Date().toISOString()}${detail ? ` ${detail}` : ""}\n`);
 }
 
-/** Copies the old folder for mongod to run on. mongod.lock is not copied (a dead server's lock only makes the next start warn). */
+const sameOrInside = (inner, outer) => {
+  const a = path.resolve(inner).toLowerCase();
+  const b = path.resolve(outer).toLowerCase();
+  return a === b || a.startsWith(b.endsWith(path.sep) ? b : b + path.sep);
+};
+
+/** Every path under `dir` (not following links), links included. */
+function* walk(dir) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    yield full;
+    if (entry.isDirectory() && !entry.isSymbolicLink()) yield* walk(full);
+  }
+}
+
+/**
+ * Deletes a folder without ever following a link out of it: a symlink or junction (at the top or anywhere inside) is removed as
+ * the link it is, never its target. (`fs.rm` recursive is not relied on for this: what it does at a Windows junction depends on the Node version.)
+ */
+function removeTreeNoFollow(target) {
+  let stat;
+  try {
+    stat = fs.lstatSync(target);
+  } catch (err) {
+    if (err.code === "ENOENT") return;
+    throw err;
+  }
+  if (stat.isSymbolicLink()) {
+    // a directory junction/symlink is removed with rmdir on Windows, a file symlink with unlink; neither touches the target
+    try {
+      fs.rmdirSync(target);
+    } catch {
+      fs.unlinkSync(target);
+    }
+    return;
+  }
+  if (stat.isDirectory()) {
+    for (const name of fs.readdirSync(target)) removeTreeNoFollow(path.join(target, name));
+    fs.rmdirSync(target);
+    return;
+  }
+  fs.unlinkSync(target);
+}
+
+/**
+ * Copies the old folder for mongod to run on, as a real and independent copy WHATEVER `mongodb-data` is (a plain folder, a junction or
+ * symlink to somewhere else, or a folder with links inside it): links are followed and their contents copied (`dereference`), because
+ * a copy that is itself a link to the original would let mongod replay its journal into the user's own folder. Afterwards it checks that
+ * nothing in the copy is a link and that the copy and the original do not overlap on disk; if that fails it deletes the copy and throws
+ * (the caller shows the "couldn't move your library" dialog and nothing has been written to the original).
+ * mongod.lock is not copied (a dead server's lock only makes the next start warn).
+ */
 async function copyOldFolder(userData) {
   const p = paths(userData);
-  await fs.promises.rm(p.copyDir, { recursive: true, force: true });
-  await fs.promises.cp(p.oldDir, p.copyDir, { recursive: true, filter: (source) => path.basename(source) !== "mongod.lock" });
+  removeTreeNoFollow(p.copyDir); // a leftover (even a link) from an earlier start; only the link or the folder itself goes
+  const realOld = fs.realpathSync(p.oldDir);
+  await fs.promises.cp(p.oldDir, p.copyDir, { recursive: true, dereference: true, filter: (source) => path.basename(source) !== "mongod.lock" });
+  try {
+    if (fs.lstatSync(p.copyDir).isSymbolicLink()) throw new Error("the copy is a link");
+    for (const entry of walk(p.copyDir)) if (fs.lstatSync(entry).isSymbolicLink()) throw new Error("the copy contains a link");
+    const realCopy = fs.realpathSync(p.copyDir);
+    if (sameOrInside(realCopy, realOld) || sameOrInside(realOld, realCopy)) throw new Error("the copy and the old folder overlap");
+  } catch (err) {
+    removeTreeNoFollow(p.copyDir);
+    throw new Error(`The copy of the old library is not independent of the original (${err.message}); nothing was imported.`);
+  }
   return p.copyDir;
 }
 
-function removeCopy(userData) {
-  fs.rmSync(paths(userData).copyDir, { recursive: true, force: true });
+/** Deletes the temporary copy (links inside it are removed as links, never followed). Retries for a mongod still letting go of a file. */
+function removeCopy(userData, { retries = 0, delayMs = 300 } = {}) {
+  const dir = paths(userData).copyDir;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return removeTreeNoFollow(dir);
+    } catch (err) {
+      if (attempt >= retries) throw err;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delayMs);
+    }
+  }
 }
 
 /** Reads the backend's stdout in whole lines (a marker can arrive split across two chunks). */
@@ -79,4 +149,4 @@ function classifyLine(line) {
   return match ? match[1] : null;
 }
 
-module.exports = { paths, needsImport, markImported, copyOldFolder, removeCopy, lineReader, classifyLine, OLD_DIR, COPY_DIR, FLAG };
+module.exports = { paths, needsImport, markImported, copyOldFolder, removeCopy, removeTreeNoFollow, lineReader, classifyLine, OLD_DIR, COPY_DIR, FLAG };

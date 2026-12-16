@@ -701,7 +701,7 @@ async function endImportMongo(userData) {
     mongodProcess = null;
   }
   try {
-    fs.rmSync(mongoImport.paths(userData).copyDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+    mongoImport.removeCopy(userData, { retries: 10, delayMs: 300 });
   } catch (err) {
     debugLog("import: could not remove the temporary copy:", err.message || String(err));
   }
