@@ -8,21 +8,33 @@ EMBEDDED-POSTGRES-LICENSE.md), and come with these licenses:
 The server also loads these libraries (unmodified, as separate DLLs in the "bin" folder), each under its own license:
 
   libcrypto-3-x64.dll   OpenSSL 3.5.9, Apache License 2.0                           OPENSSL-LICENSE.txt
+  libssl-3-x64.dll      OpenSSL 3.5.9, Apache License 2.0                           OPENSSL-LICENSE.txt
   libintl-9.dll         GNU gettext runtime (libintl) 0.19.8, LGPL 2.1 or later    LGPL-2.1.txt
+  libiconv-2.dll        GNU libiconv 1.15, LGPL 2.1 or later                       LGPL-2.1.txt
   liblz4.dll            LZ4 1.11.1, BSD 2-Clause                                    LZ4-LICENSE.txt
   libxml2.dll           libxml2 2.15.4, MIT                                         LIBXML2-LICENSE.txt
+  libzstd.dll           Zstandard 1.5.7, BSD 3-Clause                               ZSTD-LICENSE.txt
+  zlib1.dll             zlib (Copyright 1995-2026 J.-l. Gailly and M. Adler), zlib  ZLIB-LICENSE.txt
 
 Source code:
 
   PostgreSQL   https://www.postgresql.org/ftp/source/
   OpenSSL      https://github.com/openssl/openssl/releases/tag/openssl-3.5.9
   libintl      https://ftp.gnu.org/gnu/gettext/gettext-0.19.8.tar.gz
+  libiconv     https://ftp.gnu.org/gnu/libiconv/libiconv-1.15.tar.gz
   LZ4          https://github.com/lz4/lz4/releases/tag/v1.11.1
   libxml2      https://gitlab.gnome.org/GNOME/libxml2/-/tags/v2.15.4
+  Zstandard    https://github.com/facebook/zstd/releases/tag/v1.5.7
+  zlib         https://github.com/madler/zlib
 
-libintl is free software under the GNU Lesser General Public License. It is not linked into RoninArc or into
-postgres.exe's file: it is the separate file bin\libintl-9.dll, so you can replace it with your own build of the
-library (the LGPL text is in LGPL-2.1.txt, the source at the address above).
+libintl and libiconv are free software under the GNU Lesser General Public License. They are not linked into RoninArc
+or into postgres.exe's file: they are the separate files bin\libintl-9.dll and bin\libiconv-2.dll. For either one,
+you can replace it with your own build of the library (the LGPL text is in LGPL-2.1.txt, the source at the addresses above).
+
+Microsoft Visual C++ Runtime: the vcruntime*.dll and msvcp*.dll files in postgres-bin\bin and in mongodb-bin are
+unmodified, Microsoft-signed files of the Visual C++ Redistributable, Copyright (c) Microsoft Corporation, shipped next
+to the programs that need them as "distributable code" under the Microsoft Visual Studio license terms
+(https://learn.microsoft.com/en-us/visualstudio/releases/2022/redistribution). They are not covered by the licenses above.
 
 Older versions of RoninArc (before 3.0.0) kept the library in MongoDB, and 3.0.0 still carries MongoDB 7.0.14's
 mongod.exe (in the "mongodb-bin" folder) to move a library made by those versions into PostgreSQL once. mongod.exe is

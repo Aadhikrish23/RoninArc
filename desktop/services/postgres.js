@@ -185,7 +185,9 @@ function runInitdb(binDir, args) {
     child.on("error", (err) => (initdbRuns.delete(child), reject(err)));
     child.on("exit", (code) => {
       initdbRuns.delete(child);
-      code === 0 ? resolve(output) : reject(new Error(`initdb failed (exit ${code}):\n${lastLines(output)}`));
+      if (code === 0) return resolve(output);
+      // A program Windows could not load (a missing DLL) prints nothing at all.
+      reject(Object.assign(new Error(`initdb failed (exit ${code}):\n${lastLines(output) || "it printed nothing"}`), { exitCode: code, output }));
     });
   });
 }

@@ -9,6 +9,8 @@ const path = require("path");
 const https = require("https");
 const crypto = require("crypto");
 const { execFileSync } = require("child_process");
+const { planVcRuntime, copyVcRuntime } = require("./vc-runtime");
+const { unresolvedImports } = require("./pe-imports");
 
 const MONGO_VERSION = "7.0.14";
 // SHA-256 of mongodb-windows-x86_64-7.0.14.zip, checked before anything is unpacked or run.
@@ -86,9 +88,19 @@ function download(url, dest) {
   });
 }
 
+/** mongod.exe needs the Visual C++ runtime next to it (a clean PC may not have it). Throws if it cannot be bundled. */
+function bundleRuntime(dir) {
+  const mongod = path.join(dir, "mongod.exe");
+  copyVcRuntime(planVcRuntime([mongod]), dir);
+  const programs = fs.readdirSync(dir).filter((f) => /\.(exe|dll)$/i.test(f));
+  const missing = unresolvedImports(dir, programs.map((f) => path.join(dir, f)));
+  if (missing.length > 0) throw new Error(`mongod.exe needs DLLs that are not shipped: ${missing.join(", ")}`);
+}
+
 async function main() {
   if (fs.existsSync(MONGOD_PATH)) {
     console.log("[fetch-mongod] mongod.exe already present, skipping download.");
+    bundleRuntime(BIN_DIR);
     return;
   }
 
@@ -120,10 +132,11 @@ async function main() {
   ]);
 
   fs.unlinkSync(ZIP_PATH);
+  bundleRuntime(BIN_DIR);
   console.log("[fetch-mongod] Done:", MONGOD_PATH);
 }
 
-module.exports = { sha256File, verifyChecksum, MONGO_VERSION, DOWNLOAD_URL };
+module.exports = { sha256File, verifyChecksum, bundleRuntime, MONGO_VERSION, DOWNLOAD_URL };
 
 if (require.main === module) {
   main().catch((err) => {

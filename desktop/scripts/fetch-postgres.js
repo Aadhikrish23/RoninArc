@@ -9,9 +9,15 @@
 // and the migrations, and shrinks from 103 MB (1,488 files) to 51 MB (about 660 files, 13.5 MB compressed). Everything not
 // listed is left out on purpose: contrib/encoding DLLs, translations, docs, installer GUI libraries (wx*), libcurl/libssl,
 // the client tools. There is no pg_dump, psql or pg_basebackup in the package at all.
+//
+// Every DLL a kept file imports must be kept too, or come with every Windows (checked below and by the test
+// desktop-bundled-dlls.spec.ts): a build PC has copies of many DLLs on its PATH, so running them here proves nothing.
+// The Visual C++ runtime is not in the package; vc-runtime.js adds it to bin/.
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
+const { unresolvedImports } = require("./pe-imports");
+const { planVcRuntime, copyVcRuntime } = require("./vc-runtime");
 
 const root = path.resolve(__dirname, "..", "..");
 const SOURCE = path.join(root, "backend", "node_modules", "@embedded-postgres", "windows-x64", "native");
@@ -21,7 +27,8 @@ const STAMP = ".roninarc-trim";
 // desktop/licenses, are copied to postgres-bin/licenses, and so land in the installed app at resources/postgres-bin/licenses.
 const LICENSES_SRC = path.join(__dirname, "..", "licenses");
 const LICENSES_DEST = "licenses";
-// The four secondary ones belong to the DLLs the server loads (libcrypto, libintl, liblz4, libxml2); see NOTICE.txt.
+// The secondary ones belong to the DLLs the server loads (libcrypto and libssl, libintl and libiconv, liblz4, libxml2,
+// libzstd, zlib1); see NOTICE.txt.
 const REQUIRED_LICENSES = [
   "POSTGRESQL-LICENSE.txt",
   "ICU-LICENSE.txt",
@@ -29,13 +36,15 @@ const REQUIRED_LICENSES = [
   "LGPL-2.1.txt",
   "LZ4-LICENSE.txt",
   "LIBXML2-LICENSE.txt",
+  "ZLIB-LICENSE.txt",
+  "ZSTD-LICENSE.txt",
   "EMBEDDED-POSTGRES-LICENSE.md",
   "NOTICE.txt",
 ];
 
 /** Files kept, relative to the package's native folder. */
 const KEEP_FILES = [
-  // bin: the three programs we run, plus the DLLs they load (found one at a time in the spike)
+  // bin: the three programs we run, plus every DLL they and their DLLs import
   "bin/postgres.exe",
   "bin/initdb.exe",
   "bin/pg_ctl.exe",
@@ -43,10 +52,14 @@ const KEEP_FILES = [
   "bin/icuin67.dll",
   "bin/icuuc67.dll",
   "bin/libcrypto-3-x64.dll",
+  "bin/libiconv-2.dll", // libintl-9 imports it
   "bin/libintl-9.dll",
   "bin/liblz4.dll",
   "bin/libpq.dll", // pg_ctl uses it
+  "bin/libssl-3-x64.dll", // postgres.exe and libpq import it
   "bin/libxml2.dll",
+  "bin/libzstd.dll", // postgres.exe imports it
+  "bin/zlib1.dll", // libxml2 imports it
   // lib: the procedural language the migrations' own schema needs, and the text-search stemmer initdb sets up
   "lib/plpgsql.dll",
   "lib/dict_snowball.dll",
@@ -90,14 +103,14 @@ function plannedFiles(sourceDir) {
 }
 
 /** A fingerprint of the keep-list and the source's version, so a changed list or a bumped package re-trims. */
-function stampFor(sourceDir, licensesDir = LICENSES_SRC) {
+function stampFor(sourceDir, runtime, licensesDir = LICENSES_SRC) {
   let version = "unknown";
   try {
     version = JSON.parse(fs.readFileSync(path.join(sourceDir, "..", "package.json"), "utf8")).version;
   } catch {
     // an unusual layout: the keep-list hash alone decides
   }
-  const hash = crypto.createHash("sha256").update(JSON.stringify([KEEP_FILES, KEEP_DIRS, version]));
+  const hash = crypto.createHash("sha256").update(JSON.stringify([KEEP_FILES, KEEP_DIRS, version, runtime.map((r) => [r.name, r.version])]));
   for (const name of REQUIRED_LICENSES) {
     const file = path.join(licensesDir, name);
     hash.update(fs.existsSync(file) ? fs.readFileSync(file) : "missing");
@@ -105,25 +118,31 @@ function stampFor(sourceDir, licensesDir = LICENSES_SRC) {
   return `${version} ${hash.digest("hex").slice(0, 16)}`;
 }
 
+const isProgram = (file) => /\.(exe|dll)$/i.test(file);
+
 /**
- * Copies the keep-list from `sourceDir` (the package's native folder) into `destDir`, replacing it. Fails if a listed
- * file is missing. Returns { files, bytes, skipped } (skipped = the folder was already up to date).
+ * Copies the keep-list from `sourceDir` (the package's native folder) into `destDir`, replacing it, and adds the Visual C++
+ * runtime to bin/. Fails if a listed file or a runtime DLL is missing, or a kept file imports a DLL that would not be there
+ * on a clean PC. Returns { files, bytes, skipped } (skipped = the folder was already up to date).
  */
-function trimPostgres({ sourceDir = SOURCE, destDir = DEST, licensesDir = LICENSES_SRC, force = false } = {}) {
+function trimPostgres({ sourceDir = SOURCE, destDir = DEST, licensesDir = LICENSES_SRC, force = false, runtimeDirs } = {}) {
   if (!fs.existsSync(path.join(sourceDir, "bin", "postgres.exe"))) {
     throw new Error(`Postgres binaries not found at ${sourceDir}: run npm install in backend/ (embedded-postgres).`);
   }
   for (const name of REQUIRED_LICENSES) {
     if (!fs.existsSync(path.join(licensesDir, name))) throw new Error(`License file ${name} is missing from ${licensesDir}; the installer must ship it.`);
   }
-  const stamp = stampFor(sourceDir, licensesDir);
-  const stampFile = path.join(destDir, STAMP);
-  if (!force && fs.existsSync(stampFile) && fs.readFileSync(stampFile, "utf8") === stamp) {
-    return { files: listFiles(destDir).filter((f) => f !== STAMP), bytes: 0, skipped: true };
-  }
   const files = plannedFiles(sourceDir);
   for (const file of files) {
     if (!fs.existsSync(path.join(sourceDir, file))) throw new Error(`Postgres package is missing ${file}; the keep-list needs updating.`);
+  }
+  const runtime = planVcRuntime(files.filter(isProgram).map((f) => path.join(sourceDir, f)), runtimeDirs);
+  const runtimeFiles = runtime.map((r) => `bin/${r.name}`);
+  const stamp = stampFor(sourceDir, runtime, licensesDir);
+  const stampFile = path.join(destDir, STAMP);
+  const complete = () => [...files, ...runtimeFiles].every((f) => fs.existsSync(path.join(destDir, f)));
+  if (!force && fs.existsSync(stampFile) && fs.readFileSync(stampFile, "utf8") === stamp && complete()) {
+    return { files: listFiles(destDir).filter((f) => f !== STAMP), bytes: 0, skipped: true };
   }
   fs.rmSync(destDir, { recursive: true, force: true });
   let bytes = 0;
@@ -133,6 +152,13 @@ function trimPostgres({ sourceDir = SOURCE, destDir = DEST, licensesDir = LICENS
     fs.copyFileSync(path.join(sourceDir, file), to);
     bytes += fs.statSync(to).size;
   }
+  copyVcRuntime(runtime, path.join(destDir, "bin"));
+  for (const file of runtimeFiles) {
+    files.push(file);
+    bytes += fs.statSync(path.join(destDir, file)).size;
+  }
+  const missing = unresolvedImports(path.join(destDir, "bin"), files.filter(isProgram).map((f) => path.join(destDir, f)));
+  if (missing.length > 0) throw new Error(`Postgres files import DLLs that are neither shipped nor part of Windows (add them to KEEP_FILES): ${missing.join(", ")}`);
   for (const name of REQUIRED_LICENSES) {
     const to = path.join(destDir, LICENSES_DEST, name);
     fs.mkdirSync(path.dirname(to), { recursive: true });

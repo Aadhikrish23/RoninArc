@@ -57,12 +57,19 @@ const alive = (pid: number) => {
 const programsUsing = (dir: string) => {
   const needle = dir.toLowerCase().replace(/'/g, "''");
   const script = `Get-CimInstance Win32_Process | Where-Object { ($_.Name -eq 'postgres.exe' -or $_.Name -eq 'initdb.exe') -and $_.CommandLine -and $_.CommandLine.ToLower().Contains('${needle}') } | Select-Object -ExpandProperty ProcessId`;
-  return execFileSync("powershell", ["-NoProfile", "-Command", script], { encoding: "utf8" }).split(/\s+/).filter(Boolean).map(Number);
+  return execFileSync(POWERSHELL, ["-NoProfile", "-Command", script], { encoding: "utf8" }).split(/\s+/).filter(Boolean).map(Number);
 };
 
 const logText = (dir: string) => fs.readFileSync(path.join(dir, "postgres.log"), "utf8");
 
+// The programs run here with a PATH of Windows alone, as on a clean PC: with this machine's PATH, a DLL missing from the
+// trimmed folder is found in some tool's folder (Git, Memurai) and the test passes on an installer that cannot start.
+const windowsDir = process.env.SystemRoot || "C:\\Windows";
+const realPath = process.env.PATH;
+const POWERSHELL = path.join(windowsDir, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+
 test.beforeAll(() => {
+  process.env.PATH = `${path.join(windowsDir, "System32")};${windowsDir}`;
   binDir = path.join(BASE, "postgres-bin");
   fetchPostgres.trimPostgres({ destDir: binDir });
 });
@@ -79,6 +86,7 @@ test.afterEach(() => {
 });
 
 test.afterAll(() => {
+  process.env.PATH = realPath;
   postgres.stopPostgres();
   if (!process.env.PG4R_DIR) fs.rmSync(BASE, { recursive: true, force: true });
 });
@@ -87,12 +95,14 @@ test.describe("trimmed binaries (fetch-postgres.js)", () => {
   test("keeps exactly the listed files and the trimmed folder still runs @positive", () => {
     const planned = fetchPostgres.plannedFiles(fetchPostgres.SOURCE);
     const all = fetchPostgres.listFiles(binDir).filter((f: string) => f !== ".roninarc-trim");
+    const vcRuntime = all.filter((f: string) => /^bin\/(vcruntime|msvcp)/.test(f));
+    expect(vcRuntime).toEqual(["bin/msvcp140.dll", "bin/vcruntime140.dll", "bin/vcruntime140_1.dll"]);
     // The license texts ride along in licenses/ (next test); everything else is exactly the keep-list.
-    const have = all.filter((f: string) => !f.startsWith("licenses/"));
+    const have = all.filter((f: string) => !f.startsWith("licenses/") && !vcRuntime.includes(f));
     expect(have).toEqual(planned);
     for (const f of fetchPostgres.KEEP_FILES) expect(have, f).toContain(f);
     // Nothing from the dropped list sneaks in: no client tools, installer GUI libraries or translations.
-    expect(have.filter((f: string) => /pg_dump|psql|wx.*\.dll|libcurl|libssl|share\/locale|share\/doc/.test(f))).toEqual([]);
+    expect(have.filter((f: string) => /pg_dump|psql|wx.*\.dll|libcurl|share\/locale|share\/doc/.test(f))).toEqual([]);
     for (const exe of ["postgres.exe", "initdb.exe", "pg_ctl.exe"]) {
       expect(spawnSync(path.join(binDir, "bin", exe), ["--version"], { encoding: "utf8" }).stdout, exe).toMatch(/\b17\./);
     }
@@ -115,17 +125,21 @@ test.describe("trimmed binaries (fetch-postgres.js)", () => {
       "LGPL-2.1.txt": /GNU LESSER GENERAL PUBLIC LICENSE\s+Version 2\.1[\s\S]*That's all there is to it!/, // libintl-9.dll
       "LZ4-LICENSE.txt": /Yann Collet[\s\S]*Redistribution and use in source and binary forms[\s\S]*SUCH DAMAGE\./, // liblz4.dll
       "LIBXML2-LICENSE.txt": /Permission is hereby granted, free of charge[\s\S]*Daniel Veillard|Daniel Veillard[\s\S]*Permission is hereby granted/, // libxml2.dll
+      "ZLIB-LICENSE.txt": /Jean-loup Gailly and Mark Adler[\s\S]*provided 'as-is'[\s\S]*may not be removed or altered/, // zlib1.dll
+      "ZSTD-LICENSE.txt": /BSD License[\s\S]*Zstandard[\s\S]*Redistribution and use in source and binary forms[\s\S]*SUCH DAMAGE\./, // libzstd.dll
     };
     for (const [name, pattern] of Object.entries(texts)) {
       expect(fetchPostgres.REQUIRED_LICENSES, name).toContain(name);
       expect(fs.readFileSync(path.join(binDir, "licenses", name), "utf8"), name).toMatch(pattern);
     }
-    const dlls = fetchPostgres.listFiles(binDir).filter((f: string) => /^bin\/(libcrypto|libintl|liblz4|libxml2)/.test(f));
-    expect(dlls.length).toBe(4);
+    const dlls = fetchPostgres.listFiles(binDir).filter((f: string) => /^bin\/(libcrypto|libssl|libintl|libiconv|liblz4|libxml2|libzstd|zlib1)/.test(f));
+    expect(dlls.length).toBe(8);
     const notice = fs.readFileSync(path.join(binDir, "licenses", "NOTICE.txt"), "utf8");
     for (const dll of dlls) expect(notice, dll).toContain(path.basename(dll));
     expect(notice).toMatch(/gettext-0\.19\.8\.tar\.gz/); // where the LGPL library's source is
     expect(notice).toMatch(/replace it with your own build/);
+    expect(notice).toMatch(/libiconv-1\.15\.tar\.gz/);
+    expect(notice).toMatch(/Visual C\+\+ Redistributable/);
   });
 
   test("the bundled mongod.exe carries its Server Side Public License text into the installer @positive", () => {

@@ -20,6 +20,7 @@ const pcScan = require("./services/pcScan");
 const postgres = require("./services/postgres");
 const offline = require("./services/offline");
 const mongoImport = require("./services/mongoImport");
+const { startupFailureReport, startupFailureText } = require("./services/startupFailure");
 
 const DEV_SERVER_URL = "http://localhost:5173";
 const isDev = !app.isPackaged;
@@ -821,7 +822,7 @@ app.whenReady().then(async () => {
       await reportCrash(
         importFailure
           ? mongoImport.importFailureReport({ error: err, importError: failureCapture.text(), stage, version: app.getVersion() })
-          : { error: err instanceof Error ? err : undefined, message: String(err?.message ?? err), where: "startup.failed", level: "fatal" },
+          : startupFailureReport({ error: err, version: app.getVersion() }),
       );
       await settleReports();
       console.error("[startup] Failed to start embedded backend/database:", err);
@@ -829,10 +830,7 @@ app.whenReady().then(async () => {
       if (importFailure) {
         dialog.showErrorBox("RoninArc", IMPORT_FAILED_TEXT);
       } else {
-        dialog.showErrorBox(
-          "RoninArc failed to start",
-          `RoninArc's local backend or database could not be started.\n\n${err.message || err}\n\nDetails are in ${DEBUG_LOG_PATH}`,
-        );
+        dialog.showErrorBox("RoninArc failed to start", startupFailureText(err, DEBUG_LOG_PATH));
       }
       app.quit();
       return;
