@@ -7,6 +7,14 @@
 const DLL_NOT_FOUND = 0xc0000135;
 const OUTPUT_TAIL = 1800; // crashReporter cuts every string at 2000, from the start: keep the END, where the error is
 
+/** The last whole lines of a long output: a line cut in the middle could keep half a user name past the scrubber. */
+function outputTail(output) {
+  if (output.length <= OUTPUT_TAIL) return output;
+  const cut = output.slice(-OUTPUT_TAIL);
+  const newline = cut.indexOf("\n");
+  return newline < 0 ? "" : cut.slice(newline + 1);
+}
+
 /** What goes to crashReporter.capture(), which scrubs every string. initdb's exit code and output travel with it. */
 function startupFailureReport({ error, version }) {
   const report = {
@@ -18,7 +26,7 @@ function startupFailureReport({ error, version }) {
   };
   if (typeof error?.exitCode === "number") {
     report.tags.initdb_exit = String(error.exitCode);
-    report.extra = { initdbExitCode: error.exitCode, initdbOutput: String(error.output ?? "").slice(-OUTPUT_TAIL) };
+    report.extra = { initdbExitCode: error.exitCode, initdbOutput: outputTail(String(error.output ?? "")) };
   }
   return report;
 }

@@ -36,10 +36,44 @@ function parseDsn(dsn) {
   }
 }
 
+/** This Windows account's names: the sign-in name and the profile folder's, which can differ and can hold spaces. Longest first. */
+function userNames() {
+  const names = [];
+  for (const read of [() => os.userInfo().username, () => path.basename(os.homedir())]) {
+    try {
+      names.push(read());
+    } catch {
+      // no such account information: the path rules below still apply
+    }
+  }
+  return [...new Set(names.filter(Boolean))].sort((a, b) => b.length - a.length);
+}
+
+/**
+ * Takes the Windows user name out wherever it stands, not only inside a path (initdb prints `owned by user "<name>"`).
+ * Whole words only (no letter or digit on either side), so a short name does not eat parts of other words.
+ */
+function scrubUserNames(text) {
+  let out = text.replace(/(owned by user )"[^"\n]*"/gi, '$1"<user>"');
+  for (const name of userNames()) {
+    out = out.replace(new RegExp(`(?<![\\p{L}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "giu"), "<user>");
+  }
+  return out;
+}
+
+/** Every string inside a value passed through `change`; nothing is cut or left out. */
+const mapStrings = (value, change) => {
+  if (typeof value === "string") return change(value);
+  if (Array.isArray(value)) return value.map((v) => mapStrings(v, change));
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, mapStrings(v, change)]));
+  return value;
+};
+
 /** Secrets, emails and the Windows user name never leave the PC. */
 function scrub(text) {
   if (typeof text !== "string") return text;
-  return text
+  // Names first: the path rule at the end stops at a space and would leave the rest of "John Smith" behind.
+  return scrubUserNames(text)
     // Account password hashes (bcrypt) can show up in a database error's row dump; anywhere they appear they go.
     .replace(/\$2[abxy]\$\d{2}\$[./A-Za-z0-9]{20,}/g, "[hash redacted]")
     // Database errors name columns, constraints and tables (a developer needs those) but also echo the offending VALUES back: a whole row
@@ -203,7 +237,8 @@ function createCrashReporter({ dsn, userDataDir, release, environment = "desktop
     for (const name of fs.readdirSync(queueDir).sort()) {
       const file = path.join(queueDir, name);
       try {
-        const event = JSON.parse(fs.readFileSync(file, "utf8"));
+        // Scrubbed again: a report may have been queued by a version that let the user name through.
+        const event = mapStrings(JSON.parse(fs.readFileSync(file, "utf8")), scrubUserNames);
         if (!(await deliver(event))) break; // still offline: keep the rest
         fs.rmSync(file, { force: true });
         sent++;
