@@ -56,6 +56,19 @@ test("a pull that brings a new document bumps the counter; the same document aga
   });
 });
 
+test("the echo of a game with empty artwork sources is not a change (the wire leaves empty objects out)", async () => {
+  await withDb(async () => {
+    resetRemoteChanges();
+    const user = await makeUser();
+    await localGame(user, ID(1), { artwork: { selectedSource: "manual", sources: {} } });
+    // What the cloud sends back for it: the wire drops the empty `sources`.
+    await applyPull({ changes: { games: [cloudGame(user, ID(1), { artwork: { selectedSource: "manual" } }, "2026-12-05T10:00:03.000Z")] }, deletes: [] });
+    assert.equal(seqOf(user), 0);
+    await applyPull({ changes: { games: [cloudGame(user, ID(1), { artwork: { selectedSource: "igdb" } }, "2026-12-06T10:00:00.000Z")] }, deletes: [] });
+    assert.equal(seqOf(user), 1, "a real change of artwork still is one");
+  });
+});
+
 test("a pulled edit of an existing document bumps the counter, one this PC's newer edit refuses does not", async () => {
   await withDb(async () => {
     resetRemoteChanges();

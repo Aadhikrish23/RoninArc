@@ -3,14 +3,13 @@ import type { Request, Response, NextFunction } from "express";
 import authMiddleware from "../auth/authMiddleware";
 import * as authServices from "../auth/authService";
 import AppError from "../../shared/errors/AppError";
-import { isCloud } from "../../shared/runtimeMode";
+import { cloudApiUrl, isCloud } from "../../shared/runtimeMode";
 import { rateLimit } from "../../shared/rateLimit";
 import { applyPush, pull } from "./cloudSync";
 import { SERVER_TIME_HEADER } from "./syncClock";
 import * as localSync from "./localSync";
 import * as syncStore from "./syncStore";
 import { remoteChangeState } from "./remoteChanges";
-import { cloudApiUrl } from "../../shared/runtimeMode";
 
 const PC_PASSWORD_HASH = /^\$2[aby]\$1[0-2]\$[./A-Za-z0-9]{53}$/;
 

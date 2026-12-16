@@ -86,7 +86,7 @@ export function fromWire(coll: SyncedCollection, wire: any): Record<string, any>
 }
 
 /** Empty objects are left out, as the Mongoose models did when saving (`providers: {}`, `artwork.sources: {}`). */
-const minimize = (v: any): any => {
+export const minimize = (v: any): any => {
   if (!plain(v)) return v;
   const out: Record<string, unknown> = {};
   for (const [k, x] of Object.entries(v)) {

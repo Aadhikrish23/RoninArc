@@ -9,7 +9,7 @@ import { createPersonalWorkspace, workspaceIdFor } from "../../db/workspace";
 import { displayNameOf, findUserByEmail, findUserById, findUserByUsername, moveAccountId, type UserRow } from "../auth/userStore";
 import { SYNCED, changedAt, rowsOf, syncedByName, type SyncedCollection } from "./syncCollections";
 import { naturalFilters } from "./syncKeys";
-import { fromWire, rowColumns, toWire } from "./syncWire";
+import { fromWire, minimize, rowColumns, toWire } from "./syncWire";
 import * as store from "./syncStore";
 import { SERVER_TIME_HEADER, offsetFromServerTime } from "./syncClock";
 import { pcNow } from "../../shared/clock";
@@ -150,7 +150,8 @@ function learnClockOffset(userId: string, serverTime: unknown, sentAt: Date, rec
  * sending back what this PC pushed a moment ago. Times and sync bookkeeping do not count; an unset field is the same as a missing one.
  */
 function differs(coll: SyncedCollection, local: Record<string, any>, next: Record<string, any>): boolean {
-  const same = (a: unknown, b: unknown) => (a ?? null) === (b ?? null) || isDeepStrictEqual(a ?? null, b ?? null);
+  // The wire leaves empty objects out (`artwork.sources: {}`), so a copy that came back through it is compared without them.
+  const same = (a: unknown, b: unknown) => (a ?? null) === (b ?? null) || isDeepStrictEqual(minimize(a ?? null), minimize(b ?? null));
   for (const [name, spec] of Object.entries(coll.fields)) {
     if (coll.localOnly?.includes(name)) continue;
     const mine = local[name];
