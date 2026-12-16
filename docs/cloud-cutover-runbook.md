@@ -100,12 +100,14 @@ The importer can read Atlas without writing anything anywhere (`--dry-run`). It 
 
 ### 3b. Import Atlas into the rehearsal branch (from your PC)
 
-1. In PowerShell (`E:\RoninArc\backend`; `$atlas` and `$atlasDb` may still be set from Part 1, otherwise ask again as in Part 1). First paste the string and **check which database it points at**; this prints only the host and the database name, never the password, and clears the string again if the host is not the one you expect:
+1. In PowerShell (`E:\RoninArc\backend`; `$atlas` and `$atlasDb` may still be set from Part 1, otherwise ask again as in Part 1). First paste the string and **check which database it points at**; this prints only the host and the database name, never the password (not even when the string is malformed: it never prints what you pasted), and clears the string again if the host is not the one you expect:
    ```powershell
-   $env:DATABASE_URL = Read-Host "Neon REHEARSAL direct string"
+   $env:DATABASE_URL = "$(Read-Host 'Neon REHEARSAL direct string')".Trim()
    $expected = "PUT-THE-REHEARSAL-HOST-HERE"   # the REHEARSAL host you wrote down in Part 2
-   $u = [System.Uri]($env:DATABASE_URL -replace '^postgres(ql)?://', 'http://')
-   if ($u.Host -ne $expected) { Remove-Item Env:DATABASE_URL; Write-Host "STOP: that string points at $($u.Host), not the rehearsal branch. Nothing was imported." -ForegroundColor Red } else { Write-Host "OK: host $($u.Host), database $($u.AbsolutePath.TrimStart('/'))" -ForegroundColor Green }
+   $h = $null; $d = $null
+   if ($env:DATABASE_URL -match '^postgres(?:ql)?://[^@/\s]*@([^/:?\s]+)(?::\d+)?/([^?\s]*)') { $h = $Matches[1]; $d = $Matches[2] }
+   if ($h -eq $expected) { Write-Host "OK: host $h, database $d" -ForegroundColor Green }
+   else { Remove-Item Env:DATABASE_URL -ErrorAction SilentlyContinue; if ($h) { Write-Host "STOP: that string points at host $h, not the rehearsal branch. Nothing was imported." -ForegroundColor Red } else { Write-Host "STOP: that is not a plain postgresql://... string (a space, quotes, or a psql command around it?). Nothing was imported." -ForegroundColor Red } }
    ```
    Only if it says OK, run the import:
    ```powershell
@@ -119,7 +121,7 @@ The importer can read Atlas without writing anything anywhere (`--dry-run`). It 
    select (select count(*) from roninarc.users) as users, (select count(*) from roninarc.games) as games, (select count(*) from roninarc.notes) as notes;
    ```
    The first query shows the finished import with its counts (written by the importer itself, inside the same transaction as the data). The second shows `users`, `games` and `notes` equal to the Part 1 numbers for `users`, `gamelibraries` and `notes`.
-4. Clear the variable when done: `Remove-Item Env:DATABASE_URL`.
+4. Clear the variable when done: `Remove-Item Env:DATABASE_URL -ErrorAction SilentlyContinue`.
 5. If the import failed or stopped halfway: nothing was written (it is one transaction) and you can run the same command again. If it ran fine and you want to run it again, the importer refuses ("already imported"). Reset the rehearsal branch as described in **Part 7** (or delete the `rehearsal` branch in Neon, create it again, and update the rehearsal service's `DATABASE_URL`), then do a fresh dry run (Part 1) before importing again.
 6. If you pasted the **main** string by mistake and the import ran: `main` is still unused by the live service at this point, so reset it with Part 7 (it is safe there), and start 3b again with the right string. Do not carry on with Part 4 until `main` has been reset or you have confirmed it is the database you want to import into again.
 
@@ -132,7 +134,7 @@ The e2e suite can talk to a cloud that runs elsewhere: `E2E_CLOUD_URL` (set in `
    cd E:\RoninArc\e2e
    $env:E2E_CLOUD_URL = "https://roninarc-cloud-rehearsal.onrender.com"
    npx playwright test --project=api tests/api/sync.spec.ts tests/api/sync-deletes.spec.ts -g "Sync with RoninArc Cloud|Sync and deletes made mid-round" --workers=2
-   Remove-Item Env:E2E_CLOUD_URL
+   Remove-Item Env:E2E_CLOUD_URL -ErrorAction SilentlyContinue
    ```
    (The suite still starts its own local servers as usual; that is normal. The first request may be slow while Render and Neon wake up; the tests wait.)
 2. Good looks like: all selected tests pass. Failures with "429" or "Too many" mean `RATE_LIMIT_MULTIPLIER` was not set on the rehearsal service; set it and run again. Failures that mention `5xx` or timeouts: open the rehearsal service's Logs in Render and send Claude the first error line.
@@ -146,15 +148,17 @@ Pick a time when nobody is using the phone app or PC sync. Allow 30 minutes. Whi
 2. **Import into the real database** (Neon `main` branch, still empty). Check the host first, exactly as in 3b, then import:
    ```powershell
    cd E:\RoninArc\backend
-   $env:DATABASE_URL = Read-Host "Neon MAIN direct string"
+   $env:DATABASE_URL = "$(Read-Host 'Neon MAIN direct string')".Trim()
    $expected = "PUT-THE-MAIN-HOST-HERE"   # the MAIN host you wrote down in Part 2
-   $u = [System.Uri]($env:DATABASE_URL -replace '^postgres(ql)?://', 'http://')
-   if ($u.Host -ne $expected) { Remove-Item Env:DATABASE_URL; Write-Host "STOP: that string points at $($u.Host), not main. Nothing was imported." -ForegroundColor Red } else { Write-Host "OK: host $($u.Host), database $($u.AbsolutePath.TrimStart('/'))" -ForegroundColor Green }
+   $h = $null; $d = $null
+   if ($env:DATABASE_URL -match '^postgres(?:ql)?://[^@/\s]*@([^/:?\s]+)(?::\d+)?/([^?\s]*)') { $h = $Matches[1]; $d = $Matches[2] }
+   if ($h -eq $expected) { Write-Host "OK: host $h, database $d" -ForegroundColor Green }
+   else { Remove-Item Env:DATABASE_URL -ErrorAction SilentlyContinue; if ($h) { Write-Host "STOP: that string points at host $h, not main. Nothing was imported." -ForegroundColor Red } else { Write-Host "STOP: that is not a plain postgresql://... string (a space, quotes, or a psql command around it?). Nothing was imported." -ForegroundColor Red } }
    ```
    Only if it says OK:
    ```powershell
    npx tsx scripts/import-mongo.ts --from-uri $atlas --db $atlasDb
-   Remove-Item Env:DATABASE_URL
+   Remove-Item Env:DATABASE_URL -ErrorAction SilentlyContinue
    ```
    If it says "already imported", `main` is not empty (an earlier import, or a rollback you are retrying): do not go on; see Part 7.
    (If `$atlas` is empty, set it again as in Part 1. Do not leave PowerShell open with the strings afterwards: close the window at the end.)
@@ -219,7 +223,7 @@ The importer refuses to import into a database that already holds an import ("al
    select value from roninarc.meta where key = 'mongo_import';
    select count(*) as users from roninarc.users;
    ```
-   Expected for a database you want to reset: an import row with the counts you saw, and the number of users you expect. If the numbers are not what you expect, stop and ask.
+   Expected for a database you want to reset: an import row with the counts you saw, and the number of users you expect. If the numbers are not what you expect, stop and ask. If instead you get an error like `relation "roninarc.meta" does not exist`, the branch is already empty: there is nothing to reset, go straight to step 5.
 3. Wipe it:
    ```sql
    DROP SCHEMA roninarc CASCADE;
