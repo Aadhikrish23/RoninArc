@@ -5,6 +5,7 @@ import recommendationApi from "../api/recommendationApi";
 import type { Recommendation, RecommendationResult } from "../types/recommendation";
 import { useLibrary } from "../../library/hooks/useLibrary";
 import { getErrorMessage } from "../../../shared/utils/error";
+import { useRemoteChange } from "../../../shared/sync/useRemoteChange";
 
 export function useRecommendations(options: { limit: number }) {
   const toast = useToast();
@@ -16,25 +17,30 @@ export function useRecommendations(options: { limit: number }) {
   // Dismissed here: a reload that was already on its way mustn't bring them back.
   const hidden = useRef(new Set<number>());
 
-  const refresh = useCallback(async () => {
+  // `quiet`: the suggestions load again where they are (a sync brought changes): no loading state, and a failure keeps what is shown.
+  const refresh = useCallback(async (quiet = false) => {
     const requestId = ++requestRef.current;
-    setLoading(true);
-    setError(null);
+    if (!quiet) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const result = await recommendationApi.getRecommendations({ limit: options.limit });
       // Ignore responses that arrive after a newer request.
       if (requestId !== requestRef.current) return;
       setData({ ...result, discover: result.discover.filter((r) => !r.igdbId || !hidden.current.has(r.igdbId)) });
     } catch (err) {
-      if (requestId === requestRef.current) setError(getErrorMessage(err));
+      if (requestId === requestRef.current && !quiet) setError(getErrorMessage(err));
     } finally {
-      if (requestId === requestRef.current) setLoading(false);
+      if (requestId === requestRef.current && !quiet) setLoading(false);
     }
   }, [options.limit]);
 
   useEffect(() => {
     refresh();
   }, [refresh]);
+
+  useRemoteChange(() => void refresh(true));
 
   const removeLocally = (rec: Recommendation) =>
     setData((prev) =>

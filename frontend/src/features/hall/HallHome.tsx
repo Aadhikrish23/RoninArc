@@ -15,6 +15,7 @@ import { canLaunchGames } from "../../shared/utils/runtime";
 import { bannerImage, coverImage, PLACEHOLDER_IMAGE } from "../../shared/utils/placeholderImage";
 import LoadError from "../../shared/components/LoadError";
 import { watchPixelRatio } from "../../shared/utils/watchPixelRatio";
+import { useRemoteChange } from "../../shared/sync/useRemoteChange";
 import { createPlayerScene, type CardRect, type DiscGame, type PlayerScene } from "./playerScene";
 import "./HallHome.css";
 
@@ -116,6 +117,10 @@ export default function HallHome() {
   const [minutes, setMinutes] = useState<Record<string, number>>({});
   const [lastPlayed, setLastPlayed] = useState<Record<string, string>>({});
 
+  // Bumped when a sync brought changes in from another device: what is read below is read again, in place.
+  const [remoteTick, setRemoteTick] = useState(0);
+  useRemoteChange(() => setRemoteTick((n) => n + 1));
+
   useEffect(() => {
     getDashboardOverview()
       .then((o) => {
@@ -123,7 +128,7 @@ export default function HallHome() {
         setLastPlayed(Object.fromEntries((o.continuePlaying ?? []).flatMap((c) => (c.lastPlayed ? [[c.game._id, c.lastPlayed]] : []))));
       })
       .catch(() => undefined);
-  }, []);
+  }, [remoteTick]);
 
   // Only what's installed on this PC, up to 7: playing games first, then by time played.
   const deck = useMemo(
@@ -223,7 +228,7 @@ export default function HallHome() {
     return () => {
       gone = true;
     };
-  }, [heroKey]);
+  }, [heroKey, remoteTick]);
 
   // A card picked from the side flies into the middle.
   useLayoutEffect(() => {

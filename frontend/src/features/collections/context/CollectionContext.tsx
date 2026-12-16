@@ -5,6 +5,7 @@ import {
   useState,
   useCallback,
   useEffect,
+  useRef,
   type ReactNode,
 } from "react";
 
@@ -68,13 +69,16 @@ export function CollectionProvider({
   const [loading, setLoading] =
     useState(false);
 
+  // Only the first load says "loading"; a reload after that (the window reloads when a sync brings changes) updates the list in place.
+  const hasLoadedRef = useRef(false);
  const fetchCollections = useCallback(async () => {
     try {
-      setLoading(true);
+      if (!hasLoadedRef.current) setLoading(true);
 
       const data = await collectionApi.getCollections();
 
       setCollections(data);
+      hasLoadedRef.current = true;
     } finally {
       setLoading(false);
     }
@@ -82,7 +86,7 @@ export function CollectionProvider({
 
   useEffect(() => {
     const unsubscribe = eventBus.subscribe("collection.updated", () => {
-      fetchCollections();
+      fetchCollections().catch(() => undefined); // keeps the list on screen when the reload fails
     });
     return unsubscribe;
   }, [fetchCollections]);

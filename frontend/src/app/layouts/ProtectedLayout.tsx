@@ -7,10 +7,13 @@ import AddEmailPrompt from "../../features/auth/components/AddEmailPrompt";
 import { AIAssistantLauncherProvider } from "../../features/ai/components/AIAssistantLauncher";
 import { LaunchProvider } from "../../features/library/context/LaunchContext";
 import ScrollToTop from "./ScrollToTop";
+import { useRemoteChangeWatch } from "../../shared/sync/useRemoteChange";
 
 export default function ProtectedLayout() {
   // Room under the page for the floating "Ask Ronin" button, so it never covers the last controls.
   const onHome = useLocation().pathname === "/";
+  // What the phone changed reaches the open window: the lists load again by themselves.
+  useRemoteChangeWatch();
   return (
     <LaunchProvider>
       <AIAssistantLauncherProvider>

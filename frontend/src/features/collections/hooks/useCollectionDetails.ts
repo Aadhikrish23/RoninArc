@@ -47,8 +47,9 @@ export function useCollectionDetails(collectionId?: string) {
     if (!collectionId) return;
     try {
       setCollection(await collectionApi.getCollectionById(collectionId));
-    } catch {
-      // keep what's on screen
+    } catch (err) {
+      // Deleted on another device: the page's own "Collection not found". Any other failure keeps what's on screen.
+      if ((err as { response?: { status?: number } })?.response?.status === 404) setCollection(null);
     }
   };
 

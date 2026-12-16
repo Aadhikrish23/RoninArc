@@ -48,7 +48,8 @@ const fetchLibrary = useCallback(async () => {
     setInitialized(true);
     hasLoadedRef.current = true;
   } catch (err: any) {
-    setError(err.message || "Failed to load library");
+    // A reload that fails while the games are on screen (the window reloads quietly when a sync brings changes) keeps them there.
+    if (!hasLoadedRef.current) setError(err.message || "Failed to load library");
   } finally {
     setLoading(false);
   }
@@ -65,6 +66,7 @@ const fetchLibrary = useCallback(async () => {
   // Clean state on logout
   useEffect(() => {
     if (!isAuthenticated) {
+      hasLoadedRef.current = false;
       setGames([]);
       setInitialized(false);
       setLoading(false);
