@@ -20,7 +20,35 @@ export const MONGO_URL = `mongodb://127.0.0.1:${MONGO_PORT}`;
 // database or its mock email server.
 /** The suite's own cloud (it is started either way). */
 export const LOCAL_CLOUD_URL = `http://localhost:${CLOUD_PORT}`;
-export const CLOUD_URL = (process.env.E2E_CLOUD_URL || "").replace(/\/+$/, "") || LOCAL_CLOUD_URL;
+/** The live RoninArc Cloud: the suite makes throw-away accounts and writes data, so it must never be pointed here. */
+export const LIVE_CLOUD_HOST = "roninarc-cloud.onrender.com";
+/** Hosts E2E_CLOUD_URL may name without any further say-so: this PC, and the rehearsal service of docs/cloud-cutover-runbook.md. */
+export const ALLOWED_CLOUD_HOSTS = ["localhost", "127.0.0.1", "[::1]", "roninarc-cloud-rehearsal.onrender.com"];
+
+/**
+ * Checks E2E_CLOUD_URL before anything starts. The live cloud host is refused always; any other host that is not in
+ * ALLOWED_CLOUD_HOSTS only with E2E_ALLOW_REMOTE_CLOUD=1 (your own throw-away service). Returns the URL without a trailing slash,
+ * or LOCAL_CLOUD_URL when none is set. Throws a plain message on a refusal (the suite then does not start at all).
+ */
+export function checkedCloudUrl(raw: string | undefined, allowRemote: string | undefined, local: string = LOCAL_CLOUD_URL): string {
+  const value = (raw || "").trim().replace(/\/+$/, "");
+  if (!value) return local;
+  let host: string;
+  try {
+    host = new URL(value).hostname.toLowerCase();
+  } catch {
+    throw new Error(`E2E_CLOUD_URL is not a valid URL (expected something like https://roninarc-cloud-rehearsal.onrender.com). Nothing was started.`);
+  }
+  const bare = host.replace(/\.$/, "");
+  if (bare === LIVE_CLOUD_HOST || bare.endsWith(`.${LIVE_CLOUD_HOST}`)) {
+    throw new Error(`E2E_CLOUD_URL names the LIVE RoninArc Cloud (${LIVE_CLOUD_HOST}). The e2e suite creates test accounts and data, so it never runs against it. Use the rehearsal service or leave E2E_CLOUD_URL unset. Nothing was started.`);
+  }
+  if (!ALLOWED_CLOUD_HOSTS.includes(bare) && allowRemote !== "1") {
+    throw new Error(`E2E_CLOUD_URL names ${bare}, which is not an allowed test cloud (allowed: ${ALLOWED_CLOUD_HOSTS.join(", ")}). If it really is your own throw-away service, also set E2E_ALLOW_REMOTE_CLOUD=1. Nothing was started.`);
+  }
+  return value;
+}
+export const CLOUD_URL = checkedCloudUrl(process.env.E2E_CLOUD_URL, process.env.E2E_ALLOW_REMOTE_CLOUD);
 export const RESEND_URL = `http://127.0.0.1:${RESEND_PORT}`;
 /** The cloud's per-user daily AI allowance in the suite (small, so the limit is testable). */
 export const CLOUD_AI_LIMIT = 3;
