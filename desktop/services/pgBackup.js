@@ -9,7 +9,7 @@
 // switch-over, together with a version-independent logical dump for upgrades, belongs to Tasks 13 and 14.
 const fs = require("node:fs");
 const path = require("node:path");
-const { startPostgres } = require("./postgres");
+const { startPostgres, INIT_DONE } = require("./postgres");
 
 // A running server's own bookkeeping: copying it would make the copy look like a live server.
 const SKIP = new Set(["postmaster.pid", "postmaster.opts"]);
@@ -92,6 +92,10 @@ function restoreColdBackup({ backupDir, dataDir, passwordFile }) {
   fs.rmSync(aside, { recursive: true, force: true });
   if (fs.existsSync(target)) fs.renameSync(target, aside);
   copyCluster(source, target);
+  // The copy leaves out postmaster.opts, and a backup of a cluster made before the completion marker existed has no marker either:
+  // without one of the two, the next start would take the restored folder for a cut-short initdb and clear it. A backup holds
+  // PG_VERSION (checked above), so it is a finished cluster.
+  if (!fs.existsSync(path.join(target, INIT_DONE))) fs.writeFileSync(path.join(target, INIT_DONE), `${new Date().toISOString()} restored\n`);
   fs.copyFileSync(path.join(path.resolve(backupDir), "pg-password"), pwFile);
   return { dataDir: target, keptAs: fs.existsSync(aside) ? aside : null };
 }

@@ -1,0 +1,262 @@
+import { spawn, type ChildProcess } from "node:child_process";
+import fs from "node:fs";
+import { createRequire } from "node:module";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { test, expect } from "@playwright/test";
+import { MONGO_URL } from "../../env";
+
+// First start of 3.0.0 on a PC: the library in the old MongoDB moves into Postgres once (backend/src/server.ts importOldLibrary,
+// started from desktop/main.js). Here the PC backend runs as the packaged app runs it, against the suite's mongod, which holds the
+// importer's synthetic fixture (backend/test/fixtures/mongo-dump: nothing real). The Gate C rehearsal on real data is separate.
+const root = path.resolve(__dirname, "../../..");
+const backendRequire = createRequire(path.join(root, "backend", "package.json"));
+const desktopRequire = createRequire(path.join(root, "desktop", "package.json"));
+const { MongoClient } = backendRequire("mongodb");
+const { EJSON } = backendRequire("bson");
+const FIXTURE = path.join(root, "backend", "test", "fixtures", "mongo-dump");
+const PASSWORD = "Fixture-pass-77";
+const OWNER = "fixture.owner@example.test";
+
+test.setTimeout(120_000);
+test.describe.configure({ mode: "serial" });
+
+const cleanups: Array<() => void> = [];
+test.afterAll(() => {
+  for (const cleanup of cleanups.splice(0).reverse()) {
+    try {
+      cleanup();
+    } catch {
+      // best effort
+    }
+  }
+});
+
+async function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const { port } = server.address() as net.AddressInfo;
+      server.close(() => resolve(port));
+    });
+  });
+}
+
+/** A database of its own on the suite's mongod, filled from the fixture. Returns its name. */
+async function seedMongo(): Promise<string> {
+  const dbName = `first_start_${Date.now()}_${Math.floor(Math.random() * 1e6)}`;
+  const client = new MongoClient(MONGO_URL);
+  await client.connect();
+  try {
+    for (const file of fs.readdirSync(FIXTURE).filter((name) => name.endsWith(".ejson"))) {
+      const docs = EJSON.parse(fs.readFileSync(path.join(FIXTURE, file), "utf8"));
+      if (docs.length) await client.db(dbName).collection(file.replace(/\.ejson$/, "")).insertMany(docs);
+    }
+  } finally {
+    await client.close();
+  }
+  cleanups.push(() => void new MongoClient(MONGO_URL).connect().then((c: any) => c.db(dbName).dropDatabase().finally(() => c.close())).catch(() => undefined));
+  return dbName;
+}
+
+interface Run {
+  child: ChildProcess;
+  port: number;
+  output: () => string;
+  exited: Promise<number | null>;
+  stop: () => Promise<void>;
+}
+
+/** The PC backend on a PGlite folder (the packaged app uses a Postgres server; same code path for the import), like main.js starts it. */
+async function startBackend(pgDir: string, extra: Record<string, string>): Promise<Run> {
+  const port = await freePort();
+  const logDir = fs.mkdtempSync(path.join(os.tmpdir(), "roninarc-firststart-logs-"));
+  cleanups.push(() => fs.rmSync(logDir, { recursive: true, force: true }));
+  let text = "";
+  const child = spawn(process.execPath, [path.join(root, "backend", "dist", "server.js")], {
+    cwd: logDir, // no .env is read from here
+    env: {
+      ...process.env,
+      PORT: String(port),
+      PGLITE_DIR: pgDir,
+      DATABASE_URL: "",
+      JWT_SECRET: "roninarc-first-start-secret",
+      LOG_DIR: logDir,
+      NODE_ENV: "production",
+      ELECTRON_EMBEDDED: "1",
+      RONINARC_OFFLINE: "1", // the fixture's sync link must not be tried
+      CLOUD_API_URL: "",
+      SENTRY_DSN: "",
+      ...extra,
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  child.stdout?.on("data", (chunk) => (text += chunk));
+  child.stderr?.on("data", (chunk) => (text += chunk));
+  const exited = new Promise<number | null>((resolve) => child.once("exit", (code) => resolve(code)));
+  const run: Run = {
+    child,
+    port,
+    output: () => text,
+    exited,
+    stop: async () => {
+      if (child.exitCode === null) child.kill();
+      await exited;
+    },
+  };
+  cleanups.push(() => child.kill());
+  return run;
+}
+
+async function waitUp(run: Run) {
+  const deadline = Date.now() + 90_000;
+  while (Date.now() < deadline) {
+    if (run.child.exitCode !== null) throw new Error(`the backend exited with ${run.child.exitCode}:\n${run.output()}`);
+    if (run.output().includes("Server is up and running")) return;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error(`the backend did not come up:\n${run.output()}`);
+}
+
+async function signIn(run: Run, email = OWNER, password = PASSWORD) {
+  const res = await fetch(`http://127.0.0.1:${run.port}/auth/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password }) });
+  return { status: res.status, body: (await res.json().catch(() => ({}))) as any };
+}
+
+async function games(run: Run) {
+  const { status, body } = await signIn(run);
+  expect(status).toBe(200);
+  const res = await fetch(`http://127.0.0.1:${run.port}/game`, { headers: { Authorization: `Bearer ${body.Data.accessToken}` } });
+  expect(res.status).toBe(200);
+  return ((await res.json()) as any).Data as Array<{ _id: string; title: string; igdbId: number; exePath: string }>;
+}
+
+const fixtureOwnerGames = () => (EJSON.parse(fs.readFileSync(path.join(FIXTURE, "gamelibraries.ejson"), "utf8")) as any[]).filter((g) => g.userId.toHexString() === "0000000000000000000000a1");
+
+test.describe("first start of 3.0.0: the old library moves to Postgres", () => {
+  test("serves the old games after the move, and a second start does not import again @positive", async () => {
+    const dbName = await seedMongo();
+    const pgDir = fs.mkdtempSync(path.join(os.tmpdir(), "roninarc-firststart-pg-"));
+    cleanups.push(() => fs.rmSync(pgDir, { recursive: true, force: true }));
+    const importEnv = { MONGO_IMPORT_URI: MONGO_URL, MONGO_IMPORT_DB: dbName };
+    const expected = fixtureOwnerGames();
+    expect(expected.length).toBeGreaterThan(0);
+
+    const first = await startBackend(pgDir, importEnv);
+    await waitUp(first);
+    // The lines main.js watches for, in the order it needs them.
+    const out1 = first.output();
+    expect(out1).toMatch(/import started/);
+    expect(out1).toMatch(/import report/);
+    expect(out1.indexOf("import started")).toBeLessThan(out1.indexOf("import done"));
+    expect(out1.indexOf("import done")).toBeLessThan(out1.indexOf("Server is up and running"));
+    const afterFirst = await games(first);
+    expect(afterFirst.map((g) => g.title).sort()).toEqual(expected.map((g) => g.title).sort());
+    // exePath and the duplicate igdbId both survived
+    expect(afterFirst.map((g) => g.exePath).filter(Boolean)).toEqual(expected.map((g) => g.exePath).filter(Boolean));
+    await first.stop();
+
+    // Same folder, same environment (the old database is still there): nothing is read from it, nothing is added.
+    const second = await startBackend(pgDir, importEnv);
+    await waitUp(second);
+    expect(second.output()).toMatch(/import skipped/);
+    expect(second.output()).not.toMatch(/import (started|done)/);
+    const afterSecond = await games(second);
+    expect(afterSecond.map((g) => g._id).sort()).toEqual(afterFirst.map((g) => g._id).sort());
+    await second.stop();
+  });
+
+  test("an unreachable old database fails with exit 1, never prints the password, and leaves Postgres empty for a clean retry @negative", async () => {
+    const pgDir = fs.mkdtempSync(path.join(os.tmpdir(), "roninarc-firststart-pg-"));
+    cleanups.push(() => fs.rmSync(pgDir, { recursive: true, force: true }));
+    const dead = await freePort();
+    const secret = "pw-that-must-not-leak-9f3a";
+    const failing = await startBackend(pgDir, { MONGO_IMPORT_URI: `mongodb://owner:${secret}@127.0.0.1:${dead}`, MONGO_IMPORT_DB: "RoninArc" });
+    expect(await failing.exited).toBe(1);
+    const out = failing.output();
+    expect(out).toMatch(/import started/);
+    expect(out).toMatch(/import failed/);
+    expect(out).not.toMatch(/import done/);
+    expect(out).not.toContain(secret);
+
+    // The retry (here: with the old database reachable) starts from nothing and succeeds.
+    const dbName = await seedMongo();
+    const retry = await startBackend(pgDir, { MONGO_IMPORT_URI: MONGO_URL, MONGO_IMPORT_DB: dbName });
+    await waitUp(retry);
+    expect(retry.output()).toMatch(/import done/);
+    expect((await games(retry)).length).toBe(fixtureOwnerGames().length);
+    await retry.stop();
+  });
+
+  test("without MONGO_IMPORT_URI the backend does not look for an old database @positive", async () => {
+    const pgDir = fs.mkdtempSync(path.join(os.tmpdir(), "roninarc-firststart-pg-"));
+    cleanups.push(() => fs.rmSync(pgDir, { recursive: true, force: true }));
+    const run = await startBackend(pgDir, {});
+    await waitUp(run);
+    expect(run.output()).not.toMatch(/import (started|done|skipped|failed)/);
+    expect((await signIn(run)).status).toBe(401);
+    await run.stop();
+  });
+});
+
+test.describe("desktop helpers for the move (services/mongoImport.js)", () => {
+  const mongoImport = desktopRequire("./services/mongoImport.js");
+  const tmp = () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "roninarc-userdata-"));
+    cleanups.push(() => fs.rmSync(dir, { recursive: true, force: true }));
+    return dir;
+  };
+
+  test("an import is needed only with an old folder and no flag @positive", () => {
+    const userData = tmp();
+    expect(mongoImport.needsImport(userData)).toBe(false); // a fresh install: nothing to move
+    fs.mkdirSync(path.join(userData, "mongodb-data"));
+    expect(mongoImport.needsImport(userData)).toBe(true);
+    fs.mkdirSync(path.join(userData, "pgdata"));
+    expect(mongoImport.needsImport(userData)).toBe(true);
+    mongoImport.markImported(userData, "imported");
+    expect(fs.existsSync(path.join(userData, "pgdata", ".imported"))).toBe(true);
+    expect(mongoImport.needsImport(userData)).toBe(false);
+  });
+
+  test("the old folder is copied for mongod and never changed; mongod.lock is left out @negative", async () => {
+    const userData = tmp();
+    const old = path.join(userData, "mongodb-data");
+    fs.mkdirSync(path.join(old, "journal"), { recursive: true });
+    fs.writeFileSync(path.join(old, "WiredTiger"), "wt");
+    fs.writeFileSync(path.join(old, "mongod.lock"), "1234");
+    fs.writeFileSync(path.join(old, "journal", "WiredTigerLog.0000000001"), "log");
+    const before = fs.readdirSync(old, { recursive: true } as any).sort().map((name) => [name, fs.statSync(path.join(old, name as string)).mtimeMs]);
+
+    const copy = await mongoImport.copyOldFolder(userData);
+    expect(copy).toBe(path.join(userData, "mongo-import-copy"));
+    expect(fs.readFileSync(path.join(copy, "journal", "WiredTigerLog.0000000001"), "utf8")).toBe("log");
+    expect(fs.existsSync(path.join(copy, "mongod.lock"))).toBe(false);
+    // what mongod does to its folder on start happens to the copy
+    fs.writeFileSync(path.join(copy, "WiredTiger"), "changed by mongod");
+    mongoImport.removeCopy(userData);
+    expect(fs.existsSync(copy)).toBe(false);
+    expect(fs.readFileSync(path.join(old, "WiredTiger"), "utf8")).toBe("wt");
+    expect(fs.readdirSync(old, { recursive: true } as any).sort().map((name) => [name, fs.statSync(path.join(old, name as string)).mtimeMs])).toEqual(before);
+  });
+
+  test("only a log line whose message is an import marker counts, even split across chunks @negative", () => {
+    const seen: Array<string | null> = [];
+    const read = mongoImport.lineReader((line: string) => seen.push(mongoImport.classifyLine(line)));
+    read("06:30:01 INFO  import star");
+    read("ted\n06:30:02 ERROR import failed: the import done flag was never written\n06:30:03 INFO  import report {}\n");
+    read('{"level":30,"msg":"import done"}\nnot a marker: import done\n');
+    expect(seen).toEqual(["started", "failed", null, "done", null]);
+  });
+});
+
+test.describe("offline test mode, desktop side (services/offline.js)", () => {
+  const offline = desktopRequire("./services/offline.js");
+
+  test("only loopback and local pages are allowed @negative", () => {
+    for (const url of ["http://localhost:5000/game", "http://127.0.0.1:5199/health", "http://[::1]:5000/", "file:///C:/app/index.html", "data:text/html,hi", "devtools://devtools/x"]) expect(offline.isBlockedUrl(url), url).toBe(false);
+    for (const url of ["https://roninarc-cloud.onrender.com/auth/login", "https://images.igdb.com/a.jpg", "http://203.0.113.5/", "http://localhost.evil.test/", "http://127.0.0.1.evil.test/", "not a url"]) expect(offline.isBlockedUrl(url), url).toBe(true);
+  });
+});

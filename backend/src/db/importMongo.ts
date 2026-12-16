@@ -341,6 +341,17 @@ class Notes {
 
 const present = (v: unknown) => v !== undefined && v !== null;
 
+/**
+ * `coll.field (document <_id>)`: where a bad value is, for an error message. The id is the document's own `_id` (24 hex characters,
+ * an id and not content), so the person fixing the data can find the document; the value itself is never printed.
+ */
+function whereIs(coll: string, field: string, doc: Doc): string {
+  const raw = doc?._id;
+  const hex = raw && typeof raw === "object" && typeof (raw as { toHexString?: unknown }).toHexString === "function" ? (raw as { toHexString(): string }).toHexString() : raw;
+  const id = typeof hex === "string" && /^[0-9a-fA-F]{24}$/.test(hex) ? hex.toLowerCase() : "with no usable _id";
+  return `${coll}.${field} (document ${id})`;
+}
+
 function hexId(value: unknown, where: string): string {
   const v = value && typeof value === "object" && typeof (value as { toHexString?: unknown }).toHexString === "function" ? (value as { toHexString(): string }).toHexString() : value;
   if (typeof v === "string" && /^[0-9a-fA-F]{24}$/.test(v)) return v.toLowerCase();
@@ -375,13 +386,13 @@ interface Ctx {
 
 function convert(def: ColDef, doc: Doc, coll: string, ctx: Ctx): unknown {
   const key = def.src ?? camel(def.col);
-  const where = `${coll}.${key}`;
+  const where = whereIs(coll, key, doc);
   const raw = doc[key];
   const missing = !present(raw);
   if (missing) {
     if (def.type === "strs" || def.type === "ids") return arrayLiteral([]);
     if (def.type === "strN" || def.type === "intN" || def.type === "numN" || def.type === "dateN" || def.type === "jsonN" || def.type === "idN") return null;
-    if (def.def === undefined) throw new Error(`${coll}: a document has no ${key}`);
+    if (def.def === undefined) throw new Error(`${where}: missing`);
     if (def.type === "json") return jsonText(def.def);
     return def.def;
   }
@@ -441,22 +452,22 @@ function prepare(def: TableDef, docs: Doc[], ctx: Ctx): Prepared {
   const unmapped = new Set<string>();
   const rows = docs.map((doc) => {
     for (const key of Object.keys(doc)) if (!known.has(key)) unmapped.add(key);
-    const id = hexId(doc._id, `${def.coll}._id`);
+    const id = hexId(doc._id, whereIs(def.coll, "_id", doc));
     const row: unknown[] = [id];
     if (def.owned) {
-      const userId = hexId(doc.userId, `${def.coll}.userId`);
+      const userId = hexId(doc.userId, whereIs(def.coll, "userId", doc));
       row.push(userId, ctx.workspaceOf.get(userId));
     }
     if (def.coll === "users") row.push(ctx.workspaceOf.get(id));
     for (const col of def.cols) row.push(convert(col, doc, def.coll, ctx));
     if (def.stamps) {
-      const created = present(doc.createdAt) ? isoDate(doc.createdAt, `${def.coll}.createdAt`) : null;
-      const updated = present(doc.updatedAt) ? isoDate(doc.updatedAt, `${def.coll}.updatedAt`) : null;
+      const created = present(doc.createdAt) ? isoDate(doc.createdAt, whereIs(def.coll, "createdAt", doc)) : null;
+      const updated = present(doc.updatedAt) ? isoDate(doc.updatedAt, whereIs(def.coll, "updatedAt", doc)) : null;
       if (!created || !updated) ctx.notes.add(`${def.coll}: a missing createdAt/updatedAt was filled from the other, or the import time`);
       row.push(created ?? updated ?? ctx.nowIso, updated ?? created ?? ctx.nowIso);
     }
     if (def.sync) {
-      for (const key of ["_changedAt", "_appliedAt", "_syncedUpdatedAt"]) row.push(present(doc[key]) ? isoDate(doc[key], `${def.coll}.${key}`) : null);
+      for (const key of ["_changedAt", "_appliedAt", "_syncedUpdatedAt"]) row.push(present(doc[key]) ? isoDate(doc[key], whereIs(def.coll, key, doc)) : null);
     }
     return row;
   });
@@ -469,7 +480,7 @@ function prepare(def: TableDef, docs: Doc[], ctx: Ctx): Prepared {
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 function countDangling(source: Source): Record<string, number> {
-  const ids = (name: string) => new Set((source[name] ?? []).map((doc) => hexId(doc._id, `${name}._id`)));
+  const ids = (name: string) => new Set((source[name] ?? []).map((doc) => hexId(doc._id, whereIs(name, "_id", doc))));
   const users = ids("users");
   const games = ids("gamelibraries");
   const collections = ids("collections");
@@ -479,14 +490,14 @@ function countDangling(source: Source): Record<string, number> {
   };
   for (const def of TABLES) {
     if (!def.owned) continue;
-    bump(`${def.coll}.userId -> users`, (source[def.coll] ?? []).filter((doc) => !users.has(hexId(doc.userId, `${def.coll}.userId`))).length);
+    bump(`${def.coll}.userId -> users`, (source[def.coll] ?? []).filter((doc) => !users.has(hexId(doc.userId, whereIs(def.coll, "userId", doc)))).length);
   }
-  for (const name of ["playsessions", "notes", "reviews"]) bump(`${name}.gameId -> gamelibraries`, (source[name] ?? []).filter((doc) => !games.has(hexId(doc.gameId, `${name}.gameId`))).length);
-  bump("activities.gameId -> gamelibraries", (source.activities ?? []).filter((doc) => present(doc.gameId) && !games.has(hexId(doc.gameId, "activities.gameId"))).length);
-  bump("activities.collectionId -> collections", (source.activities ?? []).filter((doc) => present(doc.collectionId) && !collections.has(hexId(doc.collectionId, "activities.collectionId"))).length);
+  for (const name of ["playsessions", "notes", "reviews"]) bump(`${name}.gameId -> gamelibraries`, (source[name] ?? []).filter((doc) => !games.has(hexId(doc.gameId, whereIs(name, "gameId", doc)))).length);
+  bump("activities.gameId -> gamelibraries", (source.activities ?? []).filter((doc) => present(doc.gameId) && !games.has(hexId(doc.gameId, whereIs("activities", "gameId", doc)))).length);
+  bump("activities.collectionId -> collections", (source.activities ?? []).filter((doc) => present(doc.collectionId) && !collections.has(hexId(doc.collectionId, whereIs("activities", "collectionId", doc)))).length);
   bump(
     "collections.gameIds[] -> gamelibraries",
-    (source.collections ?? []).reduce((n, doc) => n + ((doc.gameIds as unknown[] | undefined) ?? []).filter((id) => !games.has(hexId(id, "collections.gameIds"))).length, 0),
+    (source.collections ?? []).reduce((n, doc) => n + ((doc.gameIds as unknown[] | undefined) ?? []).filter((id) => !games.has(hexId(id, whereIs("collections", "gameIds", doc)))).length, 0),
   );
   return out;
 }
@@ -550,14 +561,14 @@ export async function importFromMongo(source: MongoSource, client: Db, opts: Imp
     workspaces.push([id, name || "Personal", userId, now.toISOString()]);
   };
   for (const user of data.users) {
-    const id = hexId(user._id, "users._id");
+    const id = hexId(user._id, whereIs("users", "_id", user));
     addWorkspace(id, String(user.displayName || user.username || "Personal"));
   }
   const accounts = workspaceOf.size;
   for (const def of TABLES) {
     if (!def.owned) continue;
     for (const doc of data[def.coll]) {
-      const owner = hexId(doc.userId, `${def.coll}.userId`);
+      const owner = hexId(doc.userId, whereIs(def.coll, "userId", doc));
       if (!workspaceOf.has(owner)) addWorkspace(owner, "Personal");
     }
   }

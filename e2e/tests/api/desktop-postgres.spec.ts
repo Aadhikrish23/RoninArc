@@ -470,6 +470,29 @@ test.describe("cold-copy backup (pgBackup.js)", () => {
     handle.stop();
   });
 
+  test("a backup of a cluster made before the completion marker existed is not cleared on the next start @negative", async () => {
+    const root = fresh("userdata");
+    const dataDir = path.join(root, "pgdata");
+    const options = { dataDir, binDir };
+    let handle = await postgres.startPostgres(options);
+    started.push(handle);
+    await query(handle, "create table saved (n int); insert into saved select generate_series(1, 50)");
+    const outcome = await pgBackup.coldBackup(handle, path.join(root, "backup"));
+    started.push(outcome.instance);
+    outcome.instance.stop();
+    // What a cold copy of a pre-marker cluster looks like: the marker is not there, and the copy never holds postmaster.opts.
+    fs.rmSync(path.join(root, "backup", "pgdata", postgres.INIT_DONE), { force: true });
+    expect(fs.existsSync(path.join(root, "backup", "pgdata", "postmaster.opts"))).toBe(false);
+
+    pgBackup.restoreColdBackup({ backupDir: path.join(root, "backup"), dataDir });
+    expect(fs.existsSync(path.join(dataDir, postgres.INIT_DONE))).toBe(true);
+    handle = await postgres.startPostgres(options);
+    started.push(handle);
+    expect(handle.created).toBe(false);
+    expect((await query(handle, "select count(*)::int c from saved"))[0].c).toBe(50);
+    handle.stop();
+  });
+
   test("restoring over a running server, or from a folder that is not a backup, is refused @negative", async () => {
     const root = fresh("userdata");
     const dataDir = path.join(root, "pgdata");

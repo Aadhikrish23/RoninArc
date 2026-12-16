@@ -6,4 +6,4 @@
 export const isCloud = () => process.env.CLOUD_MODE === "true";
 
 /** Where this PC's backend reaches RoninArc Cloud (local mode). Unset: sync isn't offered. */
-export const cloudApiUrl = () => (process.env.CLOUD_API_URL || "").replace(/\/+$/, "") || undefined;
+export const cloudApiUrl = () => (process.env.RONINARC_OFFLINE === "1" ? "" : process.env.CLOUD_API_URL || "").replace(/\/+$/, "") || undefined;

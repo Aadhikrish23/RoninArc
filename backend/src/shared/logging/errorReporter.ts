@@ -2,7 +2,7 @@ import * as Sentry from "@sentry/node";
 import { logger } from "./logger";
 import { requestContext } from "./requestContext";
 
-export const sentryEnabled = () => Boolean(process.env.SENTRY_DSN);
+export const sentryEnabled = () => Boolean(process.env.SENTRY_DSN) && process.env.RONINARC_OFFLINE !== "1";
 
 /**
  * Online error tracking. A no-op unless SENTRY_DSN is configured -- the JSON

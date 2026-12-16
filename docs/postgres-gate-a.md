@@ -283,3 +283,63 @@ Result: the strict total is still 7 to 17 MB over the 187 MB line (about 27 to 3
 
 Method notes for these runs: the workload now signs in as an existing local test user instead of signing up (a sign-up from the packaged app also creates an account on the live RoninArc Cloud and is rate limited
 there; the earlier runs of this document did that: the measurement accounts are named `gate*@example.com` on `roninarc-cloud.onrender.com`). The first-start figures of these runs: `/health` after 5.7 to 5.8 s on a fresh data folder, 2.3 to 2.4 s warm.
+
+## Gate C: first start of the new build on the owner's real library (2026-12-16, Task 13)
+
+**Verdict: PASS.** The packaged build (`desktop/dist/win-unpacked/RoninArc.exe`, never the installer) started on a copy of the owner's 15 Dec library,
+moved it from the old MongoDB into Postgres in 0.5 s, and showed it correctly. The copied `mongodb-data` folder is byte-for-byte unchanged (104 files, SHA-256 each,
+before and after both starts). A second start did not import again. The app was held to loopback only during the whole run (see "Isolation").
+
+Setup: the 15 Dec dump (`E:\RoninArc-backups\2026-12-15\mongo-dump\RoninArc`, read only) was restored into a scratch `mongod` on port 27999 (data `E:\RoninArc-gate-c\mongo`, 1,009
+documents), shut down cleanly (exit 0), and its data folder copied to `E:\RoninArc-gate-c\userdata\mongodb-data` (104 files, 302 MB, mostly journal). The app ran with
+`RONINARC_USER_DATA=E:\RoninArc-gate-c\userdata`, `RONINARC_BACKEND_PORT=5311`, `RONINARC_MONGO_PORT=27998`, `RONINARC_OFFLINE=1`.
+
+### Results (counts only; nothing personal was printed)
+
+| What | Source (15 Dec data) | Postgres / API after the first start |
+|---|---|---|
+| games | 314 | 314 (`GET /game`: 314, every one with `_id` and `id`) |
+| games with an exe path | 6 | 6; all 6 end in `.exe` and all 6 files exist on this PC |
+| duplicate (user, igdbId) pair | 1 | both rows imported (the importer's review focus 1) |
+| collections, games in each | 3: 4, 5, 6 | 3: 4, 5, 6 (UI shows "Soulslikes 6 games", "Batman Arkham 4 games", "God of War 5 games") |
+| Epic ownerships / play sessions / activities | 269 / 11 / 400 | 269 / 11 / 400 |
+| users / refresh tokens / sync link / tombstone / feedback | 2 / 6 / 1 / 1 / 2 | 2 / 6 / 1 / 1 / 2 |
+| games by status | none 268, plan 30, playing 3, completed 9, paused 2, dropped 2 | the same (API and dashboard "backlog.byStatus") |
+| dashboard: last 30 days | 493 min (from the 11 sessions) | 493 min; sessions in the last 7 days 1 (0 min); most-played game 536 min = the session sum |
+| dashboard: total playtime | n/a (rebuilt by the same service the unit tests pin to the Mongo output, Task 7) | 5,051 min = 84 h 11 m in the UI |
+| import marker | none | `mongo_import` row present, `<userData>/pgdata/.imported` written |
+
+The dashboard was also checked in the window (Home, Library, Dashboard screenshots in `E:\RoninArc-gate-c\run-first\ui-*.png`); the pictures are missing only because the
+image hosts were blocked on purpose (see below).
+
+### Timings
+
+| | First start | Second start |
+|---|---|---|
+| window opened to "Server is up" | 7.3 s | 1.6 s |
+| of which: copy of the 302 MB old folder (async) + mongod on the copy | about 1.3 s (parallel with initdb) | none |
+| of which: new Postgres folder (initdb) | 5.4 s | 0.56 s (start only) |
+| of which: the import itself (read + one transaction) | 0.49 s | none, skipped |
+| shutdown (close the window) | Postgres stopped cleanly in 1.1 s, no process left | same |
+
+### The old folder is never modified
+
+mongod was **not** run on the old folder. Before building this I tried the read-only route on a copy of the same data: `mongod --queryableBackupMode` does start and serves the 314 games,
+but it still rewrites the folder: 2 files changed (`WiredTiger.turtle`, `WiredTiger.wt`), 1 journal file added and 27 `internal-*.wt` files removed. A force-killed folder (what 2.3.0 leaves
+on every quit, because Node's `kill()` is `TerminateProcess` on Windows) needs journal recovery, which writes too. So the app COPIES `mongodb-data` to `<userData>\mongo-import-copy`
+(skipping `mongod.lock`), runs mongod on the copy, and deletes the copy when the import is over (or at the next start if a quit left it). The old folder is never opened and never deleted
+(3.1.0 decides that). Hash manifest (path, size, SHA-256) of `userdata\mongodb-data` before the first start and after each of the two starts: 104 files, 0 changed, 0 added, 0 removed.
+Cost: the copy needs free disk space equal to the old folder for the length of the import.
+
+### Isolation (nothing but loopback)
+
+The owner's data holds a working link to RoninArc Cloud with its tokens, so `RONINARC_OFFLINE=1` (test-only, honoured only when set) is enforced in layers:
+- Backend (`backend/src/shared/offline.ts`): no cloud address (no sync scheduler, no link status), no Sentry, no metadata enrichment, and every TCP connect to a non-loopback address is refused at the socket (`ENETUNREACH`, counted).
+- Electron main (`desktop/services/offline.js`): no key-proxy enrollment, no update check, no crash-report address, no cloud/Sentry address handed to the backend; Chromium resolves every host except localhost to "not found" and every non-loopback request is cancelled before it is sent; a Node-level socket guard as well.
+- Verified with the OS: a monitor (`Get-NetTCPConnection`, whole process tree of the app: RoninArc.exe x6, postgres, mongod, initdb, polled about every 1.4 s from before the window opened until after it closed) saw 715 loopback connections in the first run and 2,964 in the second, **0 non-loopback**. (A first monitor script had a bug, `-OwningProcess` takes one id and returned nothing; that run was discarded and redone from a clean copy. A positive control, a local listener and client, proved the fixed filter sees connections.)
+- In-app counters: backend and main-process socket refusals 0. The window tried 47 image loads (images.igdb.com 31, shared.akamai.steamstatic.com 10, cdn1.epicgames.com 6) while browsing Library and Dashboard; all were cancelled.
+- Every outbound call found: backend: cloud sync (scheduler every 60 s, link status), IGDB (enrichment at startup and search), Twitch token (dev only), keygate/NVIDIA/Ollama (AI), Steam Web API/OpenID, Epic API, Resend (cloud only), Sentry; main: keygate enrollment, electron-updater (GitHub), Sentry crash reporter, game-page store lookup (on click), Steam store search (on click), Epic/Steam sign-in windows (on click); window: cover art from IGDB, Steam and Epic CDNs.
+
+### Gate C notes
+- The first run was made with a fixed Chromium remote-debugging port (loopback) only so the window could be driven and photographed; the test account's session was set with a token signed by the copy's own `jwt-secret` (the owner's password is not known and was not needed).
+- The packaged backend bundle grows from 9.3 to 11.0 MB: the importer's `mongodb` driver is now in it (it is loaded only when `MONGO_IMPORT_URI` is set).

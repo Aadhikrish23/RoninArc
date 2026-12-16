@@ -167,6 +167,29 @@ test("a failure halfway leaves no imported rows and no marker, and a rerun succe
     assert.equal(await importStatus(db()), "done");
   }));
 
+test("a conversion error names the collection, the field and the document's _id, never its content @negative", () =>
+  withDb(async () => {
+    const copy = fs.mkdtempSync(path.join(os.tmpdir(), "roninarc-badimport-"));
+    try {
+      for (const name of fs.readdirSync(DUMP)) fs.copyFileSync(path.join(DUMP, name), path.join(copy, name));
+      const games = JSON.parse(fs.readFileSync(path.join(copy, "gamelibraries.ejson"), "utf8"));
+      const secretWords = "SECRET-CONTENT-NOT-A-NUMBER";
+      games[1].communityRating = secretWords;
+      fs.writeFileSync(path.join(copy, "gamelibraries.ejson"), JSON.stringify(games));
+      const wantedId = games[1]._id.$oid.toLowerCase();
+      const error = await importDump(copy).then(
+        () => assert.fail("the import should have failed"),
+        (e: Error) => e,
+      );
+      assert.match(error.message, /gamelibraries\.communityRating \(document [0-9a-f]{24}\): not a number/);
+      assert.ok(error.message.includes(wantedId), "the message carries the document's _id");
+      assert.ok(!error.message.includes(secretWords), "the message does not carry the value");
+      assert.equal(await importStatus(db()), "none");
+    } finally {
+      fs.rmSync(copy, { recursive: true, force: true });
+    }
+  }));
+
 test("a clash with rows already in the database rolls everything back @negative", () =>
   withDb(async () => {
     // an existing account with the same user name (an index the import would break)

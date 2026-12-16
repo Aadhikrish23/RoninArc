@@ -556,4 +556,4 @@ function stopPostgres() {
   return [...running].map((instance) => stopInstance(instance));
 }
 
-module.exports = { startPostgres, stopPostgres, ensureCluster, probeSelectOne, asciiPath, freePort, SETTINGS, USER, DATABASE };
+module.exports = { startPostgres, stopPostgres, ensureCluster, probeSelectOne, asciiPath, freePort, SETTINGS, USER, DATABASE, INIT_DONE };

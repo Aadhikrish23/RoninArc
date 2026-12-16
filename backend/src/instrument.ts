@@ -3,6 +3,9 @@
 import dotenv from "dotenv";
 dotenv.config();
 
+import { installOfflineGuard } from "./shared/offline";
+installOfflineGuard(); // RONINARC_OFFLINE=1 only (test runs on real data): no connection leaves this PC
+
 import { bridgeConsole } from "./shared/logging/logger";
 import { initSentry } from "./shared/logging/errorReporter";
 

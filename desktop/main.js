@@ -18,6 +18,8 @@ const { findGameExe } = require("./services/exeFinder");
 const windowFit = require("./services/windowFit");
 const pcScan = require("./services/pcScan");
 const postgres = require("./services/postgres");
+const offline = require("./services/offline");
+const mongoImport = require("./services/mongoImport");
 
 const DEV_SERVER_URL = "http://localhost:5173";
 const isDev = !app.isPackaged;
@@ -33,6 +35,8 @@ const TRUSTED_PAGES = {
 // per data folder, so a second copy of the app with its own folder can run beside the installed one.
 // It must be set BEFORE the lock below and before anything reads app.getPath("userData").
 if (process.env.RONINARC_USER_DATA) app.setPath("userData", path.resolve(process.env.RONINARC_USER_DATA));
+// RONINARC_OFFLINE=1: nothing leaves this PC (see services/offline.js). For running the packaged app on a copy of real data.
+offline.applyChromiumSwitches(app);
 
 // A port from the environment, or the default when it is unset or not a usable port number.
 function portFromEnv(name, fallback) {
@@ -68,7 +72,10 @@ const BACKEND_PORT = portFromEnv("RONINARC_BACKEND_PORT", 5000);
 // took over 30s reading the backend's 9,000 files: a 20s limit reported that as a failure.
 // A process that really dies is reported at once by its exit handler, so this can be generous.
 const STARTUP_TIMEOUT_MS = 3 * 60 * 1000;
+// From "import started" to "import done". The backend's transaction limit is 30 minutes; this is a little longer.
+const IMPORT_TIMEOUT_MS = 35 * 60 * 1000;
 let mongodProcess = null;
+let mongodStopping = false; // the import is over and we ended mongod ourselves
 let backendProcess = null;
 /** The PC's own Postgres server (services/postgres.js): { port, password, pid, url(), stop() }. */
 let postgresServer = null;
@@ -111,10 +118,12 @@ app.on("child-process-gone", (_event, details) => {
   if (details.reason !== "clean-exit") reportCrash({ message: `${details.type} process gone: ${details.reason} (exit ${details.exitCode})`, where: "child.gone", level: "fatal" });
 });
 
-function startEmbeddedMongo() {
+/**
+ * Starts the bundled MongoDB on `dataDir`. Since 3.0.0 it exists only for the one-time move of an old library into Postgres
+ * (see services/mongoImport.js), and then runs on a COPY of the old folder, never on the old folder itself.
+ */
+function startEmbeddedMongo(dataDir) {
   return new Promise((resolve, reject) => {
-    const dataDir = path.join(app.getPath("userData"), "mongodb-data");
-    fs.mkdirSync(dataDir, { recursive: true });
 
     const mongodPath = resourcePath("mongodb-bin", "mongod.exe");
     debugLog("startEmbeddedMongo: dataDir=", dataDir, "mongodPath=", mongodPath, "exists=", fs.existsSync(mongodPath));
@@ -143,7 +152,7 @@ function startEmbeddedMongo() {
     });
     mongodProcess.on("exit", (code) => {
       debugLog("[mongod] exited with code", code);
-      if (!quitting && code !== 0 && code !== null) reportCrash({ message: `The database stopped unexpectedly (exit code ${code}).`, where: "mongod.exit", level: "fatal" });
+      if (!quitting && !mongodStopping && code !== 0 && code !== null) reportCrash({ message: `The database stopped unexpectedly (exit code ${code}).`, where: "mongod.exit", level: "fatal" });
       mongodProcess = null;
       if (!settled) {
         settled = true;
@@ -211,7 +220,12 @@ async function keygateBackendEnv() {
   return keygate.backendEnv(config, token);
 }
 
-function startBackend(extraEnv = {}) {
+/**
+ * `importWatch` (when an old library is to be moved): { onStarted, onDone, onFailed } called when the backend prints the
+ * lines `import started` / `import done` / `import failed` (backend/src/server.ts). While the import runs the start-up
+ * time limit does not apply (a big library takes as long as it takes; the backend's own transaction limit is 30 minutes).
+ */
+function startBackend(extraEnv = {}, importWatch = null) {
   return new Promise((resolve, reject) => {
     const backendEntry = resourcePath("backend", "dist", "server.js");
     debugLog("startBackend: backendEntry=", backendEntry, "exists=", fs.existsSync(backendEntry), "execPath=", process.execPath);
@@ -225,7 +239,6 @@ function startBackend(extraEnv = {}) {
         ...extraEnv,
         ELECTRON_RUN_AS_NODE: "1",
         ELECTRON_EMBEDDED: "1",
-        MONGO_URI: `mongodb://127.0.0.1:${EMBEDDED_MONGO_PORT}/RoninArc`,
         // The PC's own Postgres server (started above); its address holds the install's password, so it is never logged.
         DATABASE_URL: postgresServer.url(),
         PGLITE_DIR: "", // the packaged app ships no PGlite: only the server above
@@ -239,11 +252,36 @@ function startBackend(extraEnv = {}) {
     debugLog("startBackend: spawned, pid=", backendProcess.pid);
 
     let settled = false;
+    let timer = null;
+    const armTimeout = (ms) => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          debugLog(`startBackend: TIMED OUT after ${ms / 1000}s`);
+          reject(new Error(`The backend didn't start within ${Math.round(ms / 60000)} minutes.`));
+        }
+      }, ms);
+    };
+    const readLines = mongoImport.lineReader((line) => {
+      const kind = importWatch ? mongoImport.classifyLine(line) : null;
+      if (kind === "started") {
+        armTimeout(IMPORT_TIMEOUT_MS);
+        importWatch.onStarted();
+      } else if (kind === "done" || kind === "skipped") {
+        armTimeout(STARTUP_TIMEOUT_MS);
+        importWatch.onDone(kind);
+      } else if (kind === "failed") {
+        importWatch.onFailed();
+      }
+    });
     backendProcess.stdout.on("data", (chunk) => {
       const text = chunk.toString();
       debugLog("[backend stdout]", text.slice(0, 300));
+      readLines(chunk);
       if (!settled && text.includes("Server is up and running")) {
         settled = true;
+        clearTimeout(timer);
         resolve();
       }
     });
@@ -259,19 +297,14 @@ function startBackend(extraEnv = {}) {
       debugLog("[backend] exited with code", code);
       if (!quitting && code !== 0 && code !== null) reportCrash({ message: `The backend stopped unexpectedly (exit code ${code}).`, where: "backend.exit", level: "fatal" });
       backendProcess = null;
+      clearTimeout(timer);
       if (!settled) {
         settled = true;
         reject(new Error(`The backend stopped while starting (exit code ${code}).`));
       }
     });
 
-    setTimeout(() => {
-      if (!settled) {
-        settled = true;
-        debugLog(`startBackend: TIMED OUT after ${STARTUP_TIMEOUT_MS / 1000}s`);
-        reject(new Error(`The backend didn't start within ${STARTUP_TIMEOUT_MS / 60000} minutes.`));
-      }
-    }, STARTUP_TIMEOUT_MS);
+    armTimeout(STARTUP_TIMEOUT_MS);
   });
 }
 
@@ -299,11 +332,22 @@ function createSplashWindow() {
   </style></head><body><h1>RoninArc</h1><i></i><p id="m">Starting RoninArc…</p></body></html>`;
   splash.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
   // Normally a few seconds. Only say "this can take a while" when it really is taking a while.
+  // (Not while a message of its own is up, such as the library move: that one has its own words.)
   const slow = setTimeout(() => {
-    if (!splash.isDestroyed()) splash.webContents.executeJavaScript('document.getElementById("m").textContent="Still starting. A slow start can take up to a minute."').catch(() => {});
+    if (!splash.isDestroyed() && !splash.customMessage) splash.webContents.executeJavaScript('document.getElementById("m").textContent="Still starting. A slow start can take up to a minute."').catch(() => {});
   }, 20_000);
   splash.once("closed", () => clearTimeout(slow));
   return splash;
+}
+
+/** Changes the splash window's line of text. */
+function setSplashMessage(splash, text) {
+  if (!splash || splash.isDestroyed()) return;
+  splash.customMessage = true;
+  const set = () => splash.webContents.executeJavaScript(`document.getElementById("m").textContent=${JSON.stringify(text)}`).catch(() => {});
+  // The page may still be loading when the first start-up step already knows what it is doing.
+  if (splash.webContents.isLoading()) splash.webContents.once("did-finish-load", set);
+  else void set();
 }
 
 function stopChildProcesses() {
@@ -641,40 +685,102 @@ handleTrusted("launch-game", async (_event, gameId, exePath) => {
   }
 });
 
+// The two texts of the library move (the first start of 3.0.0 on a PC that has an old MongoDB library).
+const IMPORT_SPLASH_TEXT = "Moving your library to the new database…";
+const IMPORT_FAILED_TEXT =
+  "RoninArc couldn't move your library to the new database. Nothing was changed. Reinstall RoninArc 2.3.0 to keep using your library, and send a problem report.";
+
+/** Ends the import-time mongod and deletes its copy of the old folder (the old folder itself is never touched). */
+async function endImportMongo(userData) {
+  const child = mongodProcess;
+  if (child) {
+    mongodStopping = true;
+    const exited = new Promise((resolve) => child.once("exit", resolve));
+    child.kill();
+    await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 15_000))]);
+    mongodProcess = null;
+  }
+  try {
+    fs.rmSync(mongoImport.paths(userData).copyDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  } catch (err) {
+    debugLog("import: could not remove the temporary copy:", err.message || String(err));
+  }
+}
+
 app.whenReady().then(async () => {
-  crashReporter = createCrashReporter({ dsn: loadSentryDsn(__dirname), userDataDir: app.getPath("userData"), release: `roninarc@${app.getVersion()}`, environment: isDev ? "development" : "desktop", log: debugLog });
+  // RONINARC_OFFLINE=1 only (services/offline.js): nothing but this PC is reachable, from the window or from this process.
+  offline.installNetGuard(debugLog);
+  offline.guardSession(session.defaultSession, debugLog);
+  if (offline.isOffline()) debugLog("OFFLINE test mode: no connection leaves this PC (no sync, enrollment, updates, enrichment or crash reports)");
+  crashReporter = createCrashReporter({ dsn: offline.isOffline() ? undefined : loadSentryDsn(__dirname), userDataDir: app.getPath("userData"), release: `roninarc@${app.getVersion()}`, environment: isDev ? "development" : "desktop", log: debugLog });
   void crashReporter.flushQueue();
   debugLog("app.whenReady: isDev=", isDev, "resourcesPath=", process.resourcesPath, "__dirname=", __dirname);
   let splash = null;
   if (!isDev) {
     splash = createSplashWindow();
+    const userData = app.getPath("userData");
+    // An old library (mongodb-data) that has not been moved to Postgres yet.
+    const importing = mongoImport.needsImport(userData);
+    let importStage = "none"; // none -> copying/starting mongod -> started -> done
+    let importPrepFailed = false;
     try {
-      debugLog("app.whenReady: starting embedded mongo and postgres...");
+      debugLog("app.whenReady: starting postgres...", importing ? "(and the old MongoDB on a copy of mongodb-data, to move the library)" : "");
+      if (importing) setSplashMessage(splash, IMPORT_SPLASH_TEXT);
+      else mongoImport.removeCopy(userData); // a copy left behind by a quit during an earlier import
       // The key-proxy enrollment is a network call; it runs while the database starts instead of after.
-      const onlineEnvPromise = keygateBackendEnv().catch((err) => {
+      const onlineEnvPromise = (offline.isOffline() ? Promise.resolve({}) : keygateBackendEnv()).catch((err) => {
         debugLog("keygate: failed", err && err.message ? err.message : String(err));
         return {};
       });
-      // Both databases start at the same time (until Task 13 removes mongod); wait for both so a failure of one never
-      // leaves the other starting in the background while the app quits.
-      const databases = await Promise.allSettled([startEmbeddedMongo(), startEmbeddedPostgres()]);
+      // Postgres, and (only when there is a library to move) mongod on a copy of the old folder, start at the same time; wait
+      // for both so a failure of one never leaves the other starting in the background while the app quits.
+      const oldDatabase = importing
+        ? mongoImport.copyOldFolder(userData).then(startEmbeddedMongo).catch((err) => {
+            importPrepFailed = true;
+            throw err;
+          })
+        : Promise.resolve();
+      const databases = await Promise.allSettled([oldDatabase, startEmbeddedPostgres()]);
       // Closed while starting: nothing failed, there is just nobody to start for. No error dialog, no crash report.
       if (quitting) return;
       const failed = databases.find((outcome) => outcome.status === "rejected");
       if (failed) throw failed.reason;
-      debugLog("app.whenReady: embedded mongo and postgres ready, starting backend...");
+      debugLog("app.whenReady: databases ready, starting backend...");
       // Never blocks startup: offline, the library still works and enrollment is retried next launch.
       const onlineEnv = await onlineEnvPromise;
       // RoninArc Cloud: this PC's library can sync with the phone app (Settings -> RoninArc Cloud).
       const cloudUrl = loadCloudUrl(__dirname);
-      if (cloudUrl) onlineEnv.CLOUD_API_URL = cloudUrl;
+      if (cloudUrl && !offline.isOffline()) onlineEnv.CLOUD_API_URL = cloudUrl;
       // The backend reports its own server errors (5xx) to the same Sentry project.
-      if (crashReporter.enabled()) {
+      if (crashReporter.enabled() && !offline.isOffline()) {
         onlineEnv.SENTRY_DSN = loadSentryDsn(__dirname);
         onlineEnv.SENTRY_ENVIRONMENT = "desktop";
         onlineEnv.APP_VERSION = `roninarc@${app.getVersion()}`;
       }
-      await startBackend(onlineEnv);
+      if (offline.isOffline()) onlineEnv.RONINARC_OFFLINE = "1";
+      let importWatch = null;
+      if (importing) {
+        onlineEnv.MONGO_IMPORT_URI = `mongodb://127.0.0.1:${EMBEDDED_MONGO_PORT}`;
+        onlineEnv.MONGO_IMPORT_DB = "RoninArc";
+        importWatch = {
+          onStarted: () => {
+            importStage = "started";
+            debugLog("import: started");
+          },
+          onDone: (kind) => {
+            importStage = "done";
+            debugLog(`import: ${kind === "done" ? "done" : "skipped (the database already holds the library)"}`);
+            try {
+              mongoImport.markImported(userData, kind === "done" ? "imported" : "already in the database");
+            } catch (err) {
+              debugLog("import: could not write the flag file (the database still says it is done):", err.message || String(err));
+            }
+            void endImportMongo(userData);
+          },
+          onFailed: () => debugLog("import: failed (the backend reported it)"),
+        };
+      }
+      await startBackend(onlineEnv, importWatch);
       debugLog("app.whenReady: backend ready");
     } catch (err) {
       if (quitting || err?.code === "ROINARC_CLOSING") {
@@ -682,13 +788,19 @@ app.whenReady().then(async () => {
         return;
       }
       debugLog("app.whenReady: FAILED", err.message || String(err));
-      await reportCrash({ error: err instanceof Error ? err : undefined, message: String(err?.message ?? err), where: "startup.failed", level: "fatal" });
+      // The move began (or its preparation failed) and did not finish: the library stays where it was, and so does the old folder.
+      const importFailure = importing && importStage !== "done" && (importStage === "started" || importPrepFailed);
+      await reportCrash({ error: err instanceof Error ? err : undefined, message: String(err?.message ?? err), where: importFailure ? "import.failed" : "startup.failed", level: "fatal" });
       console.error("[startup] Failed to start embedded backend/database:", err);
       splash.destroy();
-      dialog.showErrorBox(
-        "RoninArc failed to start",
-        `RoninArc's local backend or database could not be started.\n\n${err.message || err}\n\nDetails are in ${DEBUG_LOG_PATH}`,
-      );
+      if (importFailure) {
+        dialog.showErrorBox("RoninArc", IMPORT_FAILED_TEXT);
+      } else {
+        dialog.showErrorBox(
+          "RoninArc failed to start",
+          `RoninArc's local backend or database could not be started.\n\n${err.message || err}\n\nDetails are in ${DEBUG_LOG_PATH}`,
+        );
+      }
       app.quit();
       return;
     }
@@ -697,11 +809,8 @@ app.whenReady().then(async () => {
   const mainWindow = createMainWindow();
   if (splash) mainWindow.webContents.once("did-finish-load", () => splash.destroy());
 
-  updates = setupUpdates({
-    app,
-    dir: __dirname,
-    log: debugLog,
-  });
+  // (Not in RONINARC_OFFLINE test runs: the update check talks to GitHub. `updates` stays null and the pop-up reads "disabled".)
+  if (!offline.isOffline()) updates = setupUpdates({ app, dir: __dirname, log: debugLog });
 
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) {
