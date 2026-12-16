@@ -62,10 +62,10 @@ function* walk(dir) {
  * Deletes a folder without ever following a link out of it: a symlink or junction (at the top or anywhere inside) is removed as
  * the link it is, never its target. (`fs.rm` recursive is not relied on for this: what it does at a Windows junction depends on the Node version.)
  */
-function removeTreeNoFollow(target) {
+function removeTreeNoFollow(target, io = fs) {
   let stat;
   try {
-    stat = fs.lstatSync(target);
+    stat = io.lstatSync(target);
   } catch (err) {
     if (err.code === "ENOENT") return;
     throw err;
@@ -73,18 +73,36 @@ function removeTreeNoFollow(target) {
   if (stat.isSymbolicLink()) {
     // a directory junction/symlink is removed with rmdir on Windows, a file symlink with unlink; neither touches the target
     try {
-      fs.rmdirSync(target);
+      io.rmdirSync(target);
     } catch {
-      fs.unlinkSync(target);
+      io.unlinkSync(target);
     }
     return;
   }
   if (stat.isDirectory()) {
-    for (const name of fs.readdirSync(target)) removeTreeNoFollow(path.join(target, name));
-    fs.rmdirSync(target);
+    for (const name of io.readdirSync(target)) removeTreeNoFollow(path.join(target, name), io);
+    clearingReadOnly(() => io.rmdirSync(target), target, 0o777, io);
     return;
   }
-  fs.unlinkSync(target);
+  clearingReadOnly(() => io.unlinkSync(target), target, 0o666, io);
+}
+
+/**
+ * Runs a delete; if Windows refuses it because of the read-only attribute (EPERM/EACCES), clears that attribute once and tries again
+ * (what `fs.rm` does). Only ever called on a real file or folder (never on a link: chmod would follow it).
+ */
+function clearingReadOnly(remove, target, mode, io) {
+  try {
+    remove();
+  } catch (err) {
+    if (err.code !== "EPERM" && err.code !== "EACCES") throw err;
+    try {
+      io.chmodSync(target, mode);
+    } catch {
+      throw err;
+    }
+    remove();
+  }
 }
 
 /**
@@ -125,6 +143,20 @@ function removeCopy(userData, { retries = 0, delayMs = 300 } = {}) {
   }
 }
 
+/**
+ * removeCopy for the start-up path: the copy is housekeeping, so a copy that cannot be removed right now (a file an antivirus holds)
+ * is logged and left for the next start, and never stops the app from opening. Returns true when the copy is gone.
+ */
+function removeCopyQuietly(userData, log = () => {}, options = {}) {
+  try {
+    removeCopy(userData, options);
+    return true;
+  } catch (err) {
+    log("import: could not remove the temporary copy (it will be tried again next start):", err && err.message ? err.message : String(err));
+    return false;
+  }
+}
+
 /** Reads the backend's stdout in whole lines (a marker can arrive split across two chunks). */
 function lineReader(onLine) {
   let rest = "";
@@ -149,4 +181,4 @@ function classifyLine(line) {
   return match ? match[1] : null;
 }
 
-module.exports = { paths, needsImport, markImported, copyOldFolder, removeCopy, removeTreeNoFollow, lineReader, classifyLine, OLD_DIR, COPY_DIR, FLAG };
+module.exports = { paths, needsImport, markImported, copyOldFolder, removeCopy, removeCopyQuietly, removeTreeNoFollow, lineReader, classifyLine, OLD_DIR, COPY_DIR, FLAG };

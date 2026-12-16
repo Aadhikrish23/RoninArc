@@ -303,6 +303,92 @@ test.describe("desktop helpers for the move (services/mongoImport.js)", () => {
     expect(manifest(inner)).toEqual(innerBefore);
   });
 
+  test("a read-only file in the copy is cleared and removed, and a link is still never followed @negative", () => {
+    const userData = tmp();
+    const copy = path.join(userData, "mongo-import-copy");
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), "roninarc-readonly-outside-"));
+    cleanups.push(() => fs.rmSync(outside, { recursive: true, force: true }));
+    fs.writeFileSync(path.join(outside, "keep.wt"), "outside data");
+    fs.mkdirSync(path.join(copy, "journal"), { recursive: true });
+    fs.writeFileSync(path.join(copy, "WiredTiger.turtle"), "x");
+    fs.writeFileSync(path.join(copy, "journal", "WiredTigerLog.0000000001"), "y");
+    fs.symlinkSync(outside, path.join(copy, "linked-part"), "junction");
+    fs.chmodSync(path.join(copy, "WiredTiger.turtle"), 0o444); // read-only attribute on Windows
+    fs.chmodSync(path.join(copy, "journal", "WiredTigerLog.0000000001"), 0o444);
+    mongoImport.removeCopy(userData);
+    expect(fs.existsSync(copy)).toBe(false);
+    expect(fs.readFileSync(path.join(outside, "keep.wt"), "utf8")).toBe("outside data"); // the target of the link was never touched
+  });
+
+  test("a delete refused with EPERM gets one retry after the read-only attribute is cleared; a link is never chmod-ed @negative", () => {
+    // Node's own unlink already clears read-only on this Windows, so the retry is proven with a stand-in file system that refuses like an ACL would.
+    const readOnly = new Set(["/copy/a.wt", "/copy/sub"]);
+    const removed: string[] = [];
+    const chmods: string[] = [];
+    const kinds: Record<string, "dir" | "file" | "link"> = { "/copy": "dir", "/copy/a.wt": "file", "/copy/sub": "dir", "/copy/link": "link" };
+    const children: Record<string, string[]> = { "/copy": ["a.wt", "sub", "link"], "/copy/sub": [] };
+    const toKey = (p: string) => p.replace(/\\/g, "/").replace(/^[A-Za-z]:/, "");
+    const refuse = (p: string) => {
+      if (readOnly.has(toKey(p))) throw Object.assign(new Error("EPERM"), { code: "EPERM" });
+    };
+    const io = {
+      lstatSync: (p: string) => ({ isSymbolicLink: () => kinds[toKey(p)] === "link", isDirectory: () => kinds[toKey(p)] === "dir" }),
+      readdirSync: (p: string) => children[toKey(p)] ?? [],
+      rmdirSync: (p: string) => {
+        if (kinds[toKey(p)] === "link") return void removed.push(`link:${toKey(p)}`);
+        refuse(p);
+        removed.push(toKey(p));
+      },
+      unlinkSync: (p: string) => {
+        refuse(p);
+        removed.push(toKey(p));
+      },
+      chmodSync: (p: string) => {
+        chmods.push(toKey(p));
+        readOnly.delete(toKey(p));
+      },
+    };
+    mongoImport.removeTreeNoFollow("/copy", io);
+    expect(removed.sort()).toEqual(["/copy", "/copy/a.wt", "/copy/sub", "link:/copy/link"]);
+    expect(chmods.sort()).toEqual(["/copy/a.wt", "/copy/sub"]); // the link was removed as a link, never chmod-ed
+    // a refusal that survives the retry (or is not a permission error) still surfaces
+    readOnly.add("/copy/b.wt");
+    kinds["/copy/b.wt"] = "file";
+    io.chmodSync = () => {};
+    expect(() => mongoImport.removeTreeNoFollow("/copy/b.wt", io)).toThrow("EPERM");
+  });
+
+  test("a copy that cannot be removed is logged and never throws from the start-up helper @negative", async () => {
+    const userData = tmp();
+    const copy = path.join(userData, "mongo-import-copy");
+    fs.mkdirSync(copy, { recursive: true });
+    // a process whose working folder is the copy: Windows refuses to delete that folder while it runs
+    const holder = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { cwd: copy, stdio: "ignore" });
+    cleanups.push(() => holder.kill());
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const lines: string[] = [];
+    expect(() => mongoImport.removeCopy(userData)).toThrow();
+    expect(() => mongoImport.removeCopyQuietly(userData, (...parts: unknown[]) => lines.push(parts.join(" ")))).not.toThrow();
+    expect(mongoImport.removeCopyQuietly(userData, () => undefined)).toBe(false);
+    expect(lines.length).toBe(1);
+    expect(lines[0]).toContain("could not remove");
+    holder.kill();
+    await new Promise((resolve) => holder.once("exit", resolve));
+    expect(mongoImport.removeCopyQuietly(userData, () => undefined)).toBe(true); // once it lets go the next start removes it
+    expect(fs.existsSync(copy)).toBe(false);
+  });
+
+  test("the import-failure dialog gives no reinstall advice and main.js never lets copy cleanup block the start @negative", () => {
+    const main = fs.readFileSync(path.join(root, "desktop", "main.js"), "utf8");
+    const text = /const IMPORT_FAILED_TEXT =\s*"([^"]*)"/.exec(main)?.[1];
+    expect(text).toBe(
+      "RoninArc couldn't move your library to the new database. Nothing was changed, and your library is still safe on this PC. Please send a problem report; a fix will come in an update.",
+    );
+    expect(main).not.toMatch(/Reinstall RoninArc/i);
+    expect(main).toContain("mongoImport.removeCopyQuietly(userData, debugLog)");
+    expect(main).not.toMatch(/else mongoImport\.removeCopy\(userData\);/);
+  });
+
   test("only a log line whose message is an import marker counts, even split across chunks @negative", () => {
     const seen: Array<string | null> = [];
     const read = mongoImport.lineReader((line: string) => seen.push(mongoImport.classifyLine(line)));

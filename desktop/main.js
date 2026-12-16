@@ -687,8 +687,9 @@ handleTrusted("launch-game", async (_event, gameId, exePath) => {
 
 // The two texts of the library move (the first start of 3.0.0 on a PC that has an old MongoDB library).
 const IMPORT_SPLASH_TEXT = "Moving your library to the new database…";
+// (No "reinstall 2.3.0" advice: every 2.x build force-updates to the newest release, so a downgrade cannot hold.)
 const IMPORT_FAILED_TEXT =
-  "RoninArc couldn't move your library to the new database. Nothing was changed. Reinstall RoninArc 2.3.0 to keep using your library, and send a problem report.";
+  "RoninArc couldn't move your library to the new database. Nothing was changed, and your library is still safe on this PC. Please send a problem report; a fix will come in an update.";
 
 /** Ends the import-time mongod and deletes its copy of the old folder (the old folder itself is never touched). */
 async function endImportMongo(userData) {
@@ -726,7 +727,7 @@ app.whenReady().then(async () => {
     try {
       debugLog("app.whenReady: starting postgres...", importing ? "(and the old MongoDB on a copy of mongodb-data, to move the library)" : "");
       if (importing) setSplashMessage(splash, IMPORT_SPLASH_TEXT);
-      else mongoImport.removeCopy(userData); // a copy left behind by a quit during an earlier import
+      else mongoImport.removeCopyQuietly(userData, debugLog); // a copy left behind by a quit during an earlier import; housekeeping, never blocks the start
       // The key-proxy enrollment is a network call; it runs while the database starts instead of after.
       const onlineEnvPromise = (offline.isOffline() ? Promise.resolve({}) : keygateBackendEnv()).catch((err) => {
         debugLog("keygate: failed", err && err.message ? err.message : String(err));
