@@ -1,0 +1,27 @@
+[
+  {
+    "_id": {
+      "$oid": "0000000000000000000000e5"
+    },
+    "userId": {
+      "$oid": "0000000000000000000000a1"
+    },
+    "igdbId": {
+      "$numberInt": "777"
+    },
+    "title": "Not for me",
+    "createdAt": {
+      "$date": {
+        "$numberLong": "1772618400123"
+      }
+    },
+    "updatedAt": {
+      "$date": {
+        "$numberLong": "1772618400123"
+      }
+    },
+    "__v": {
+      "$numberInt": "0"
+    }
+  }
+]

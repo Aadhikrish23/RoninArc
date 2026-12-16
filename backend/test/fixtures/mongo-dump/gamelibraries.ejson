@@ -1,0 +1,347 @@
+[
+  {
+    "description": "",
+    "tags": [
+      "RPG",
+      "Co-op"
+    ],
+    "styleTags": [],
+    "artwork": {
+      "selectedSource": "igdb",
+      "sources": {
+        "igdb": "https://img.example.test/q.jpg"
+      }
+    },
+    "developer": "",
+    "exePath": "C:\\Games\\Fixture Quest\\quest.exe",
+    "custom": false,
+    "priorMinutes": {
+      "$numberInt": "90"
+    },
+    "progressStatus": "playing",
+    "providers": {},
+    "provider": "manual",
+    "screenshots": [],
+    "trailers": [],
+    "communityRating": {
+      "$numberDouble": "87.5"
+    },
+    "criticScore": {
+      "$numberInt": "80"
+    },
+    "website": "",
+    "playtime": {
+      "$numberDouble": "12.5"
+    },
+    "developers": [],
+    "series": [],
+    "publishers": [],
+    "metadataState": {
+      "status": "complete",
+      "lastAttempt": {
+        "$date": {
+          "$numberLong": "1772532000123"
+        }
+      },
+      "lastSuccess": {
+        "$date": {
+          "$numberLong": "1772532000123"
+        }
+      }
+    },
+    "rawgId": null,
+    "igdbId": {
+      "$numberInt": "1001"
+    },
+    "__v": {
+      "$numberInt": "0"
+    },
+    "_id": {
+      "$oid": "0000000000000000000000b1"
+    },
+    "userId": {
+      "$oid": "0000000000000000000000a1"
+    },
+    "title": "Fixture Quest",
+    "lastPlayedAt": {
+      "$date": {
+        "$numberLong": "1772618400123"
+      }
+    },
+    "normalizedTitle": "fixture quest",
+    "createdAt": {
+      "$date": {
+        "$numberLong": "1772359200123"
+      }
+    },
+    "updatedAt": {
+      "$date": {
+        "$numberLong": "1772704800123"
+      }
+    },
+    "_syncedUpdatedAt": {
+      "$date": {
+        "$numberLong": "1772704800123"
+      }
+    },
+    "metacritic": {
+      "$numberInt": "81"
+    },
+    "rawgRating": {
+      "$numberInt": "4"
+    }
+  },
+  {
+    "description": "",
+    "tags": [],
+    "styleTags": [],
+    "artwork": {
+      "selectedSource": "manual",
+      "sources": {}
+    },
+    "developer": "",
+    "exePath": "",
+    "custom": false,
+    "priorMinutes": {
+      "$numberInt": "0"
+    },
+    "progressStatus": "none",
+    "providers": {},
+    "provider": "manual",
+    "screenshots": [],
+    "trailers": [],
+    "communityRating": {
+      "$numberInt": "0"
+    },
+    "criticScore": null,
+    "website": "",
+    "playtime": {
+      "$numberInt": "0"
+    },
+    "developers": [],
+    "series": [],
+    "publishers": [],
+    "metadataState": {
+      "status": "none"
+    },
+    "rawgId": null,
+    "igdbId": {
+      "$numberInt": "2002"
+    },
+    "__v": {
+      "$numberInt": "0"
+    },
+    "_id": {
+      "$oid": "0000000000000000000000b2"
+    },
+    "userId": {
+      "$oid": "0000000000000000000000a1"
+    },
+    "title": "Twin Game",
+    "createdAt": {
+      "$date": {
+        "$numberLong": "1772359200123"
+      }
+    },
+    "updatedAt": {
+      "$date": {
+        "$numberLong": "1772445600123"
+      }
+    }
+  },
+  {
+    "description": "",
+    "tags": [],
+    "styleTags": [],
+    "artwork": {
+      "selectedSource": "manual",
+      "sources": {}
+    },
+    "developer": "",
+    "exePath": "",
+    "custom": false,
+    "priorMinutes": {
+      "$numberInt": "0"
+    },
+    "progressStatus": "none",
+    "providers": {},
+    "provider": "manual",
+    "screenshots": [],
+    "trailers": [],
+    "communityRating": {
+      "$numberInt": "0"
+    },
+    "criticScore": null,
+    "website": "",
+    "playtime": {
+      "$numberInt": "0"
+    },
+    "developers": [],
+    "series": [],
+    "publishers": [],
+    "metadataState": {
+      "status": "none"
+    },
+    "rawgId": null,
+    "igdbId": {
+      "$numberInt": "2002"
+    },
+    "__v": {
+      "$numberInt": "0"
+    },
+    "_id": {
+      "$oid": "0000000000000000000000b3"
+    },
+    "userId": {
+      "$oid": "0000000000000000000000a1"
+    },
+    "title": "Twin Game (second copy)",
+    "createdAt": {
+      "$date": {
+        "$numberLong": "1772359200123"
+      }
+    },
+    "updatedAt": {
+      "$date": {
+        "$numberLong": "1772445600123"
+      }
+    }
+  },
+  {
+    "description": "",
+    "tags": [
+      "Say \"hi\"",
+      "back\\slash",
+      "a, b",
+      "{curly}",
+      ""
+    ],
+    "styleTags": [],
+    "artwork": {
+      "selectedSource": "manual",
+      "sources": {}
+    },
+    "developer": "",
+    "exePath": "",
+    "custom": true,
+    "priorMinutes": {
+      "$numberInt": "0"
+    },
+    "progressStatus": "none",
+    "providers": {
+      "epic": {
+        "providerGameId": "fixture-app",
+        "owned": true,
+        "installed": false,
+        "syncedAt": {
+          "$date": {
+            "$numberLong": "1772532000123"
+          }
+        }
+      }
+    },
+    "provider": "epic",
+    "screenshots": [],
+    "trailers": [],
+    "communityRating": {
+      "$numberInt": "0"
+    },
+    "criticScore": null,
+    "website": "",
+    "playtime": {
+      "$numberInt": "0"
+    },
+    "developers": [
+      "Dev A"
+    ],
+    "series": [
+      "Fixture Series"
+    ],
+    "publishers": [
+      "Pub A"
+    ],
+    "metadataState": {
+      "status": "none"
+    },
+    "rawgId": null,
+    "igdbId": null,
+    "__v": {
+      "$numberInt": "0"
+    },
+    "_id": {
+      "$oid": "0000000000000000000000b4"
+    },
+    "userId": {
+      "$oid": "0000000000000000000000a1"
+    },
+    "title": "Odd \"Quoted\" \\ Title, {braces}",
+    "providerGameId": "fixture-app",
+    "providerTitle": "Odd Title",
+    "createdAt": {
+      "$date": {
+        "$numberLong": "1772445600123"
+      }
+    },
+    "updatedAt": {
+      "$date": {
+        "$numberLong": "1772532000123"
+      }
+    }
+  },
+  {
+    "description": "",
+    "tags": [],
+    "styleTags": [],
+    "artwork": {
+      "selectedSource": "manual",
+      "sources": {}
+    },
+    "developer": "",
+    "exePath": "",
+    "custom": false,
+    "priorMinutes": {
+      "$numberInt": "0"
+    },
+    "progressStatus": "none",
+    "providers": {},
+    "provider": "manual",
+    "screenshots": [],
+    "trailers": [],
+    "communityRating": {
+      "$numberInt": "0"
+    },
+    "criticScore": null,
+    "website": "",
+    "playtime": {
+      "$numberInt": "0"
+    },
+    "developers": [],
+    "series": [],
+    "publishers": [],
+    "metadataState": {
+      "status": "none"
+    },
+    "rawgId": null,
+    "igdbId": null,
+    "__v": {
+      "$numberInt": "0"
+    },
+    "_id": {
+      "$oid": "0000000000000000000000b5"
+    },
+    "userId": {
+      "$oid": "0000000000000000000000a2"
+    },
+    "title": "Legacy Game",
+    "createdAt": {
+      "$date": {
+        "$numberLong": "1772359200123"
+      }
+    },
+    "updatedAt": {
+      "$date": {
+        "$numberLong": "1772359200123"
+      }
+    }
+  }
+]

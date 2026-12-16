@@ -1,0 +1,30 @@
+[
+  {
+    "_id": {
+      "$oid": "0000000000000000000000e9"
+    },
+    "userId": {
+      "$oid": "0000000000000000000000a1"
+    },
+    "cloudUrl": "http://127.0.0.1:1",
+    "cloudUsername": "fixture-cloud",
+    "cloudEmail": "fixture.owner@example.test",
+    "accessToken": "fake-access-token",
+    "refreshToken": "fake-refresh-token",
+    "cursor": null,
+    "lastSyncAt": null,
+    "lastError": null,
+    "needsSignIn": false,
+    "phoneLinkedAt": null,
+    "createdAt": {
+      "$date": {
+        "$numberLong": "1772618400123"
+      }
+    },
+    "updatedAt": {
+      "$date": {
+        "$numberLong": "1772618400123"
+      }
+    }
+  }
+]

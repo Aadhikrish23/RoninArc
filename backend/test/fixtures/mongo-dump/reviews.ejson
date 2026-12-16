@@ -1,0 +1,30 @@
+[
+  {
+    "_id": {
+      "$oid": "0000000000000000000000e2"
+    },
+    "userId": {
+      "$oid": "0000000000000000000000a1"
+    },
+    "gameId": {
+      "$oid": "0000000000000000000000b1"
+    },
+    "rating": {
+      "$numberDouble": "7.5"
+    },
+    "reviewText": "Good.",
+    "createdAt": {
+      "$date": {
+        "$numberLong": "1772618400123"
+      }
+    },
+    "updatedAt": {
+      "$date": {
+        "$numberLong": "1772704800123"
+      }
+    },
+    "__v": {
+      "$numberInt": "0"
+    }
+  }
+]

@@ -1,0 +1,37 @@
+[
+  {
+    "_id": {
+      "$oid": "0000000000000000000000e1"
+    },
+    "userId": {
+      "$oid": "0000000000000000000000a1"
+    },
+    "gameId": {
+      "$oid": "0000000000000000000000b1"
+    },
+    "content": "Remember the second boss.",
+    "createdAt": {
+      "$date": {
+        "$numberLong": "1772618400123"
+      }
+    },
+    "updatedAt": {
+      "$date": {
+        "$numberLong": "1772704800123"
+      }
+    },
+    "_changedAt": {
+      "$date": {
+        "$numberLong": "1772704800123"
+      }
+    },
+    "_appliedAt": {
+      "$date": {
+        "$numberLong": "1772704800123"
+      }
+    },
+    "__v": {
+      "$numberInt": "0"
+    }
+  }
+]

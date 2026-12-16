@@ -1,0 +1,616 @@
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { EJSON } from "bson";
+import type { Db } from "./client";
+import { newId } from "./ids";
+
+/** Where the old data comes from: a running MongoDB, or a folder of `<collection>.ejson` files (the backup format). */
+export type MongoSource = { kind: "uri"; uri: string; dbName: string } | { kind: "dump"; dir: string };
+
+export interface ImportReport {
+  /** Per Mongo collection: documents read, and rows that landed in Postgres (counted in the database, before the commit). */
+  counts: Record<string, { source: number; imported: number }>;
+  durationMs: number;
+  /** Things worth a human's eye: fields that have no column, numbers that were rounded, owners without an account. Never document contents. */
+  warnings: string[];
+  /** Rows that point at a game, collection or account that is not in the data. They are imported as they are; this counts them. */
+  danglingRefs: Record<string, number>;
+}
+
+export interface ImportOptions {
+  now?: Date;
+  /** Tests only: throw after this many source documents have been inserted (the whole import then rolls back). */
+  failAfter?: number;
+  /** Tests only: rows per INSERT (default 500). */
+  batchSize?: number;
+}
+
+/** Name of the `roninarc.meta` row that marks a finished import. */
+export const IMPORT_MARKER = "mongo_import";
+export const ALREADY_IMPORTED = "already imported";
+
+const BATCH = 500;
+/** The whole import is one transaction, which can run long on a big cloud database. */
+const TX_OPTIONS = { maxWait: 60_000, timeout: 30 * 60_000 };
+
+type Doc = Record<string, any>;
+type Kind = "str" | "strN" | "int" | "intN" | "num" | "numN" | "bool" | "date" | "dateN" | "json" | "jsonN" | "ids" | "strs" | "id" | "idN";
+interface ColDef {
+  col: string;
+  /** Mongo field; defaults to the column name in camelCase. */
+  src?: string;
+  type: Kind;
+  /** Used when the field is missing. Without one a missing value is an error for a NOT NULL column. */
+  def?: unknown;
+}
+interface TableDef {
+  coll: string;
+  table: string;
+  /** Has user_id and workspace_id. */
+  owned: boolean;
+  /** created_at and updated_at columns (both NOT NULL, with each other as the fallback). */
+  stamps: boolean;
+  /** changed_at, applied_at and synced_updated_at columns (the sync bookkeeping, `_changedAt` etc. in Mongo). */
+  sync: boolean;
+  cols: ColDef[];
+}
+
+const camel = (name: string) => name.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
+const c = (col: string, type: Kind, def?: unknown, src?: string): ColDef => ({ col, type, def, src });
+
+const DEFAULT_ARTWORK = { selectedSource: "manual", sources: {} };
+const DEFAULT_METADATA_STATE = { status: "none" };
+
+/** Source collection -> table, in insert order (children after the accounts they belong to; there are no foreign keys, but this reads naturally). */
+export const TABLES: TableDef[] = [
+  {
+    coll: "users",
+    table: "users",
+    owned: false,
+    stamps: true,
+    sync: false,
+    cols: [
+      c("username", "str"),
+      c("display_name", "strN"),
+      c("email", "strN"),
+      c("password_hash", "str"),
+      c("tokens_valid_after", "dateN"),
+      c("phone_linked_at", "dateN"),
+      c("providers", "jsonN"),
+    ],
+  },
+  {
+    coll: "refreshtokens",
+    table: "refresh_tokens",
+    owned: true,
+    stamps: true,
+    sync: false,
+    cols: [c("token", "str"), c("expires_at", "date")],
+  },
+  {
+    coll: "passwordresets",
+    table: "password_resets",
+    owned: true,
+    stamps: true,
+    sync: false,
+    cols: [c("token_hash", "str"), c("expires_at", "date"), c("used_at", "dateN")],
+  },
+  {
+    coll: "gamelibraries",
+    table: "games",
+    owned: true,
+    stamps: true,
+    sync: true,
+    cols: [
+      c("rawg_id", "intN"),
+      c("igdb_id", "intN"),
+      c("title", "str"),
+      c("description", "str", ""),
+      c("tags", "strs"),
+      c("style_tags", "strs"),
+      c("artwork", "json", DEFAULT_ARTWORK),
+      c("developer", "str", ""),
+      c("exe_path", "str", ""),
+      c("custom", "bool", false),
+      c("prior_minutes", "int", 0),
+      c("last_played_at", "dateN"),
+      c("progress_status", "str", "none"),
+      c("providers", "json", {}),
+      c("provider", "str", "manual"),
+      c("provider_game_id", "strN"),
+      c("provider_title", "strN"),
+      c("normalized_title", "strN"),
+      c("metadata_synced_at", "dateN"),
+      c("screenshots", "strs"),
+      c("trailers", "strs"),
+      c("community_rating", "num", 0),
+      c("critic_score", "numN"),
+      c("website", "str", ""),
+      c("playtime", "num", 0),
+      c("developers", "strs"),
+      c("series", "strs"),
+      c("publishers", "strs"),
+      c("metadata_state", "json", DEFAULT_METADATA_STATE),
+    ],
+  },
+  {
+    coll: "epicownerships",
+    table: "epic_ownerships",
+    owned: true,
+    stamps: true,
+    sync: false,
+    cols: [
+      c("catalog_item_id", "strN"),
+      c("product_id", "strN"),
+      c("namespace", "strN"),
+      c("app_name", "strN"),
+      c("title", "strN"),
+      c("provider", "str", "epic"),
+      c("owned", "bool", true),
+      c("installed", "bool", false),
+      c("developer", "strN"),
+      c("image_url", "strN"),
+      c("acquired_at", "dateN"),
+      c("description", "strN"),
+      c("product_slug", "strN"),
+    ],
+  },
+  {
+    coll: "playsessions",
+    table: "play_sessions",
+    owned: true,
+    stamps: true,
+    sync: true,
+    cols: [c("game_id", "id"), c("started_at", "date"), c("ended_at", "dateN"), c("duration_minutes", "int", 0), c("manual", "bool", false), c("precision", "str", "day")],
+  },
+  {
+    coll: "notes",
+    table: "notes",
+    owned: true,
+    stamps: true,
+    sync: true,
+    cols: [c("game_id", "id"), c("content", "str")],
+  },
+  {
+    coll: "reviews",
+    table: "reviews",
+    owned: true,
+    stamps: true,
+    sync: true,
+    cols: [c("game_id", "id"), c("rating", "num"), c("review_text", "str", "")],
+  },
+  {
+    coll: "collections",
+    table: "collections",
+    owned: true,
+    stamps: true,
+    sync: true,
+    cols: [c("name", "str"), c("description", "str", ""), c("game_ids", "ids")],
+  },
+  {
+    coll: "activities",
+    table: "activities",
+    owned: true,
+    stamps: true,
+    sync: true,
+    cols: [c("type", "str"), c("message", "str"), c("game_id", "idN"), c("collection_id", "idN")],
+  },
+  {
+    coll: "recommendationfeedbacks",
+    table: "recommendation_feedbacks",
+    owned: true,
+    stamps: true,
+    sync: true,
+    cols: [c("rawg_id", "intN"), c("igdb_id", "intN"), c("title", "str", "")],
+  },
+  {
+    coll: "synctombstones",
+    table: "tombstones",
+    owned: true,
+    stamps: false,
+    sync: false,
+    cols: [c("coll", "str"), c("doc_id", "id"), c("deleted_at", "date"), c("pushed", "bool", false)],
+  },
+  {
+    coll: "synclinks",
+    table: "sync_links",
+    owned: true,
+    stamps: true,
+    sync: false,
+    cols: [
+      c("cloud_url", "str"),
+      c("cloud_username", "str"),
+      c("cloud_email", "strN"),
+      c("access_token", "str"),
+      c("refresh_token", "str"),
+      c("cursor", "dateN"),
+      c("last_sync_at", "dateN"),
+      c("last_error", "strN"),
+      c("needs_sign_in", "bool", false),
+      c("phone_linked_at", "dateN"),
+    ],
+  },
+  {
+    coll: "syncintents",
+    table: "sync_intents",
+    owned: true,
+    stamps: true,
+    sync: false,
+    cols: [c("attention", "strN"), c("message", "strN")],
+  },
+  {
+    coll: "linkcodes",
+    table: "link_codes",
+    owned: true,
+    stamps: false,
+    sync: false,
+    cols: [c("code_hash", "str"), c("expires_at", "date")],
+  },
+  {
+    coll: "dailyusages",
+    table: "daily_usages",
+    owned: true,
+    stamps: false,
+    sync: false,
+    cols: [c("day", "str"), c("kind", "str"), c("count", "int", 0)],
+  },
+];
+
+/** The Mongo collection names the importer reads (`MongoSource` lists, the report keys). */
+export const COLLECTIONS = TABLES.map((t) => t.coll);
+
+/** Mongo fields that are known and deliberately not imported (Mongoose's version counter). */
+const DROPPED_FIELDS = new Set(["__v"]);
+
+const SQL_CAST: Record<Kind, string> = {
+  str: "text",
+  strN: "text",
+  int: "int",
+  intN: "int",
+  num: "float8",
+  numN: "float8",
+  bool: "boolean",
+  date: "timestamptz",
+  dateN: "timestamptz",
+  json: "jsonb",
+  jsonN: "jsonb",
+  ids: "text[]",
+  strs: "text[]",
+  id: "varchar",
+  idN: "varchar",
+};
+
+/* ------------------------------------------------------------------------------------------------------------------ */
+/* Reading the source                                                                                                 */
+/* ------------------------------------------------------------------------------------------------------------------ */
+
+type Source = Record<string, Doc[]>;
+
+async function readDump(dir: string, warnings: string[]): Promise<Source> {
+  const out: Source = {};
+  for (const name of COLLECTIONS) {
+    let text: string;
+    try {
+      text = await readFile(path.join(dir, `${name}.ejson`), "utf8");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+        out[name] = [];
+        warnings.push(`${name}: no ${name}.ejson in the dump folder, read as empty`);
+        continue;
+      }
+      throw error;
+    }
+    text = text.replace(/^﻿/, "").trim();
+    // A JSON array (what the backup tool writes), or one document per line (mongoexport).
+    const parsed: unknown = text === "" ? [] : text.startsWith("[") ? EJSON.parse(text) : text.split(/\r?\n/).filter((line) => line.trim()).map((line) => EJSON.parse(line));
+    if (!Array.isArray(parsed)) throw new Error(`${name}.ejson is not a list of documents`);
+    out[name] = parsed as Doc[];
+  }
+  return out;
+}
+
+async function readMongo(uri: string, dbName: string): Promise<Source> {
+  // Loaded only for this source: a dump import (and the packaged app) never needs the driver.
+  const { MongoClient } = await import("mongodb");
+  const client = new MongoClient(uri, { serverSelectionTimeoutMS: 15_000 });
+  try {
+    await client.connect();
+    const database = client.db(dbName);
+    const existing = new Set((await database.listCollections({}, { nameOnly: true }).toArray()).map((entry) => entry.name));
+    const out: Source = {};
+    for (const name of COLLECTIONS) out[name] = existing.has(name) ? ((await database.collection(name).find({}).toArray()) as Doc[]) : [];
+    return out;
+  } finally {
+    await client.close().catch(() => undefined);
+  }
+}
+
+/* ------------------------------------------------------------------------------------------------------------------ */
+/* Converting documents to rows                                                                                       */
+/* ------------------------------------------------------------------------------------------------------------------ */
+
+class Notes {
+  private counts = new Map<string, number>();
+  add(message: string) {
+    this.counts.set(message, (this.counts.get(message) ?? 0) + 1);
+  }
+  list(): string[] {
+    return [...this.counts].map(([message, n]) => (n > 1 ? `${message} (x${n})` : message));
+  }
+}
+
+const present = (v: unknown) => v !== undefined && v !== null;
+
+function hexId(value: unknown, where: string): string {
+  const v = value && typeof value === "object" && typeof (value as { toHexString?: unknown }).toHexString === "function" ? (value as { toHexString(): string }).toHexString() : value;
+  if (typeof v === "string" && /^[0-9a-fA-F]{24}$/.test(v)) return v.toLowerCase();
+  throw new Error(`${where}: not a 24-character hex id`);
+}
+
+function isoDate(value: unknown, where: string): string {
+  const d = value instanceof Date ? value : new Date(value as string | number);
+  if (Number.isNaN(d.getTime())) throw new Error(`${where}: not a date`);
+  return d.toISOString();
+}
+
+function number(value: unknown, where: string): number {
+  const n = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(n)) throw new Error(`${where}: not a number`);
+  return n;
+}
+
+/** A Postgres array literal for `$n::text[]`: every element quoted, so commas, braces, quotes and backslashes in titles and tags survive. */
+export function arrayLiteral(items: unknown[]): string {
+  return `{${items.map((item) => (item === null || item === undefined ? "NULL" : `"${String(item).replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`)).join(",")}}`;
+}
+
+/** `JSON.stringify` of a value that may hold ObjectIds and Dates (nested ones become hex and ISO strings, as the API shows them). */
+const jsonText = (value: unknown) => JSON.stringify(value) ?? "null";
+
+interface Ctx {
+  nowIso: string;
+  notes: Notes;
+  workspaceOf: Map<string, string>;
+}
+
+function convert(def: ColDef, doc: Doc, coll: string, ctx: Ctx): unknown {
+  const key = def.src ?? camel(def.col);
+  const where = `${coll}.${key}`;
+  const raw = doc[key];
+  const missing = !present(raw);
+  if (missing) {
+    if (def.type === "strs" || def.type === "ids") return arrayLiteral([]);
+    if (def.type === "strN" || def.type === "intN" || def.type === "numN" || def.type === "dateN" || def.type === "jsonN" || def.type === "idN") return null;
+    if (def.def === undefined) throw new Error(`${coll}: a document has no ${key}`);
+    if (def.type === "json") return jsonText(def.def);
+    return def.def;
+  }
+  switch (def.type) {
+    case "str":
+    case "strN":
+      return String(raw);
+    case "int":
+    case "intN": {
+      const n = number(raw, where);
+      if (Number.isInteger(n)) return n;
+      ctx.notes.add(`${where}: a fractional number was rounded for an integer column`);
+      return Math.round(n);
+    }
+    case "num":
+    case "numN":
+      return number(raw, where);
+    case "bool":
+      return Boolean(raw);
+    case "date":
+    case "dateN":
+      return isoDate(raw, where);
+    case "json":
+    case "jsonN":
+      return jsonText(raw);
+    case "id":
+    case "idN":
+      return hexId(raw, where);
+    case "ids":
+      if (!Array.isArray(raw)) throw new Error(`${where}: not a list`);
+      return arrayLiteral(raw.map((item) => hexId(item, where)));
+    case "strs":
+      if (!Array.isArray(raw)) throw new Error(`${where}: not a list`);
+      return arrayLiteral(raw);
+  }
+}
+
+interface Prepared {
+  def: TableDef;
+  columns: { name: string; cast: string }[];
+  rows: unknown[][];
+}
+
+function prepare(def: TableDef, docs: Doc[], ctx: Ctx): Prepared {
+  const columns: { name: string; cast: string }[] = [{ name: "id", cast: "varchar" }];
+  if (def.owned) columns.push({ name: "user_id", cast: "varchar" }, { name: "workspace_id", cast: "varchar" });
+  if (def.coll === "users") columns.push({ name: "personal_workspace_id", cast: "varchar" });
+  for (const col of def.cols) columns.push({ name: col.col, cast: SQL_CAST[col.type] });
+  if (def.stamps) columns.push({ name: "created_at", cast: "timestamptz" }, { name: "updated_at", cast: "timestamptz" });
+  if (def.sync) columns.push({ name: "changed_at", cast: "timestamptz" }, { name: "applied_at", cast: "timestamptz" }, { name: "synced_updated_at", cast: "timestamptz" });
+
+  const known = new Set<string>(["_id", ...DROPPED_FIELDS, ...def.cols.map((col) => col.src ?? camel(col.col))]);
+  if (def.owned) known.add("userId");
+  if (def.stamps) known.add("createdAt").add("updatedAt");
+  if (def.sync) known.add("_changedAt").add("_appliedAt").add("_syncedUpdatedAt");
+
+  const unmapped = new Set<string>();
+  const rows = docs.map((doc) => {
+    for (const key of Object.keys(doc)) if (!known.has(key)) unmapped.add(key);
+    const id = hexId(doc._id, `${def.coll}._id`);
+    const row: unknown[] = [id];
+    if (def.owned) {
+      const userId = hexId(doc.userId, `${def.coll}.userId`);
+      row.push(userId, ctx.workspaceOf.get(userId));
+    }
+    if (def.coll === "users") row.push(ctx.workspaceOf.get(id));
+    for (const col of def.cols) row.push(convert(col, doc, def.coll, ctx));
+    if (def.stamps) {
+      const created = present(doc.createdAt) ? isoDate(doc.createdAt, `${def.coll}.createdAt`) : null;
+      const updated = present(doc.updatedAt) ? isoDate(doc.updatedAt, `${def.coll}.updatedAt`) : null;
+      if (!created || !updated) ctx.notes.add(`${def.coll}: a missing createdAt/updatedAt was filled from the other, or the import time`);
+      row.push(created ?? updated ?? ctx.nowIso, updated ?? created ?? ctx.nowIso);
+    }
+    if (def.sync) {
+      for (const key of ["_changedAt", "_appliedAt", "_syncedUpdatedAt"]) row.push(present(doc[key]) ? isoDate(doc[key], `${def.coll}.${key}`) : null);
+    }
+    return row;
+  });
+  if (unmapped.size) ctx.notes.add(`${def.coll}: fields with no column were not imported: ${[...unmapped].sort().join(", ")}`);
+  return { def, columns, rows };
+}
+
+/* ------------------------------------------------------------------------------------------------------------------ */
+/* References that point nowhere                                                                                      */
+/* ------------------------------------------------------------------------------------------------------------------ */
+
+function countDangling(source: Source): Record<string, number> {
+  const ids = (name: string) => new Set((source[name] ?? []).map((doc) => hexId(doc._id, `${name}._id`)));
+  const users = ids("users");
+  const games = ids("gamelibraries");
+  const collections = ids("collections");
+  const out: Record<string, number> = {};
+  const bump = (key: string, by = 1) => {
+    if (by > 0) out[key] = (out[key] ?? 0) + by;
+  };
+  for (const def of TABLES) {
+    if (!def.owned) continue;
+    bump(`${def.coll}.userId -> users`, (source[def.coll] ?? []).filter((doc) => !users.has(hexId(doc.userId, `${def.coll}.userId`))).length);
+  }
+  for (const name of ["playsessions", "notes", "reviews"]) bump(`${name}.gameId -> gamelibraries`, (source[name] ?? []).filter((doc) => !games.has(hexId(doc.gameId, `${name}.gameId`))).length);
+  bump("activities.gameId -> gamelibraries", (source.activities ?? []).filter((doc) => present(doc.gameId) && !games.has(hexId(doc.gameId, "activities.gameId"))).length);
+  bump("activities.collectionId -> collections", (source.activities ?? []).filter((doc) => present(doc.collectionId) && !collections.has(hexId(doc.collectionId, "activities.collectionId"))).length);
+  bump(
+    "collections.gameIds[] -> gamelibraries",
+    (source.collections ?? []).reduce((n, doc) => n + ((doc.gameIds as unknown[] | undefined) ?? []).filter((id) => !games.has(hexId(id, "collections.gameIds"))).length, 0),
+  );
+  return out;
+}
+
+/* ------------------------------------------------------------------------------------------------------------------ */
+/* Writing                                                                                                            */
+/* ------------------------------------------------------------------------------------------------------------------ */
+
+type Tx = Pick<Db, "$executeRawUnsafe" | "$queryRawUnsafe">;
+
+async function insertRows(tx: Tx, table: string, columns: { name: string; cast: string }[], rows: unknown[][], batch: number, afterBatch: (n: number) => void) {
+  for (let start = 0; start < rows.length; start += batch) {
+    const chunk = rows.slice(start, start + batch);
+    const params: unknown[] = [];
+    const tuples = chunk.map((row) => `(${row.map((value, i) => (params.push(value), `$${params.length}::${columns[i].cast}`)).join(", ")})`);
+    await tx.$executeRawUnsafe(`INSERT INTO roninarc.${table} (${columns.map((column) => column.name).join(", ")}) VALUES ${tuples.join(", ")}`, ...params);
+    afterBatch(chunk.length);
+  }
+}
+
+const tableCount = async (tx: Tx, table: string) => Number((await tx.$queryRawUnsafe<{ n: bigint | number | string }[]>(`SELECT count(*) AS n FROM roninarc.${table}`))[0].n);
+
+/** An error message with the given secrets (a Mongo URI) and anything that looks like a connection string blanked out. */
+export function redactSecrets(message: string, secrets: string[]): string {
+  let out = message;
+  for (const secret of secrets) if (secret) out = out.split(secret).join("<hidden>");
+  return out.replace(/(mongodb(?:\+srv)?|postgres(?:ql)?):\/\/[^\s'"]+/gi, "$1://<hidden>");
+}
+
+/** `"done"` once an import has finished in this database (the `roninarc.meta` row `mongo_import` exists), else `"none"`. */
+export async function importStatus(client: Db): Promise<"none" | "done"> {
+  const rows = await client.$queryRawUnsafe<unknown[]>(`SELECT 1 FROM roninarc.meta WHERE key = $1`, IMPORT_MARKER);
+  return rows.length > 0 ? "done" : "none";
+}
+
+/**
+ * Copies a whole MongoDB database into this Postgres database, once. Reads the source first (nothing is held open in the
+ * transaction), then writes everything in ONE transaction made only of SQL: personal workspaces, every row in batched
+ * INSERTs, a count check per collection, and the `mongo_import` marker last. Any failure (a bad row, a count that does
+ * not match, a clash with rows already there) rolls everything back and leaves no marker, so the next run starts clean.
+ * Refuses with "already imported" when the marker exists.
+ */
+export async function importFromMongo(source: MongoSource, client: Db, opts: ImportOptions = {}): Promise<ImportReport> {
+  const started = Date.now();
+  if ((await importStatus(client)) === "done") throw new Error(ALREADY_IMPORTED);
+
+  const notes = new Notes();
+  const startupWarnings: string[] = [];
+  const data = source.kind === "dump" ? await readDump(source.dir, startupWarnings) : await readMongo(source.uri, source.dbName);
+
+  const now = opts.now ?? new Date();
+  const batch = Math.max(1, opts.batchSize ?? BATCH);
+
+  // Every account gets a personal workspace, as sign-up gives one. Rows whose owner has no account (data that was never
+  // cleaned up) still need a workspace id: those owners get one too, without an account row, and the report says so.
+  const workspaceOf = new Map<string, string>();
+  const workspaces: unknown[][] = [];
+  const addWorkspace = (userId: string, name: string) => {
+    const id = newId();
+    workspaceOf.set(userId, id);
+    workspaces.push([id, name || "Personal", userId, now.toISOString()]);
+  };
+  for (const user of data.users) {
+    const id = hexId(user._id, "users._id");
+    addWorkspace(id, String(user.displayName || user.username || "Personal"));
+  }
+  const accounts = workspaceOf.size;
+  for (const def of TABLES) {
+    if (!def.owned) continue;
+    for (const doc of data[def.coll]) {
+      const owner = hexId(doc.userId, `${def.coll}.userId`);
+      if (!workspaceOf.has(owner)) addWorkspace(owner, "Personal");
+    }
+  }
+  if (workspaceOf.size > accounts) notes.add(`${workspaceOf.size - accounts} owner id(s) in the data have no account: each got a personal workspace and their rows were kept`);
+
+  const ctx: Ctx = { nowIso: now.toISOString(), notes, workspaceOf };
+  const prepared = TABLES.map((def) => prepare(def, data[def.coll], ctx));
+  const danglingRefs = countDangling(data);
+
+  const counts: ImportReport["counts"] = {};
+  await client.$transaction(async (tx) => {
+    // Checked again inside, so two importers started together cannot both pass.
+    if ((await tx.$queryRawUnsafe<unknown[]>(`SELECT 1 FROM roninarc.meta WHERE key = $1`, IMPORT_MARKER)).length > 0) throw new Error(ALREADY_IMPORTED);
+
+    const before = new Map<string, number>();
+    for (const { def } of prepared) before.set(def.table, await tableCount(tx, def.table));
+
+    await insertRows(
+      tx,
+      "workspaces",
+      [
+        { name: "id", cast: "varchar" },
+        { name: "name", cast: "text" },
+        { name: "owner_user_id", cast: "varchar" },
+        { name: "created_at", cast: "timestamptz" },
+      ],
+      workspaces,
+      batch,
+      () => undefined,
+    );
+
+    let inserted = 0;
+    for (const { def, columns, rows } of prepared) {
+      await insertRows(tx, def.table, columns, rows, batch, (n) => {
+        inserted += n;
+        if (opts.failAfter !== undefined && inserted >= opts.failAfter) throw new Error(`injected failure after ${inserted} rows`);
+      });
+    }
+
+    for (const { def, rows } of prepared) {
+      const imported = (await tableCount(tx, def.table)) - (before.get(def.table) ?? 0);
+      counts[def.coll] = { source: rows.length, imported };
+    }
+    const mismatched = Object.entries(counts).filter(([, n]) => n.source !== n.imported);
+    if (mismatched.length) throw new Error(`import counts do not match (${mismatched.map(([name, n]) => `${name}: ${n.source} read, ${n.imported} written`).join("; ")}); nothing was imported`);
+
+    await tx.$executeRawUnsafe(
+      `INSERT INTO roninarc.meta (key, value, updated_at) VALUES ($1, $2::jsonb, $3::timestamptz)`,
+      IMPORT_MARKER,
+      jsonText({ importedAt: now.toISOString(), source: source.kind, counts: Object.fromEntries(Object.entries(counts).map(([name, n]) => [name, n.imported])) }),
+      now.toISOString(),
+    );
+  }, TX_OPTIONS);
+
+  return { counts, durationMs: Date.now() - started, warnings: [...startupWarnings, ...notes.list()], danglingRefs };
+}

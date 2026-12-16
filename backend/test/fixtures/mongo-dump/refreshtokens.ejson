@@ -1,0 +1,29 @@
+[
+  {
+    "_id": {
+      "$oid": "0000000000000000000000e6"
+    },
+    "userId": {
+      "$oid": "0000000000000000000000a1"
+    },
+    "token": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "expiresAt": {
+      "$date": {
+        "$numberLong": "1803859200000"
+      }
+    },
+    "createdAt": {
+      "$date": {
+        "$numberLong": "1772618400123"
+      }
+    },
+    "updatedAt": {
+      "$date": {
+        "$numberLong": "1772618400123"
+      }
+    },
+    "__v": {
+      "$numberInt": "0"
+    }
+  }
+]

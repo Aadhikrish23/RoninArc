@@ -1,0 +1,62 @@
+[
+  {
+    "_id": {
+      "$oid": "0000000000000000000000c1"
+    },
+    "userId": {
+      "$oid": "0000000000000000000000a1"
+    },
+    "catalogItemId": "cat-1",
+    "productId": "prod-1",
+    "namespace": "ns",
+    "appName": "fixture-app",
+    "title": "Odd Title",
+    "provider": "epic",
+    "owned": true,
+    "installed": false,
+    "developer": "Dev A",
+    "imageUrl": null,
+    "acquiredAt": null,
+    "description": "",
+    "productSlug": null,
+    "createdAt": {
+      "$date": {
+        "$numberLong": "1772359200123"
+      }
+    },
+    "updatedAt": {
+      "$date": {
+        "$numberLong": "1772445600123"
+      }
+    },
+    "__v": {
+      "$numberInt": "0"
+    }
+  },
+  {
+    "_id": {
+      "$oid": "0000000000000000000000c2"
+    },
+    "userId": {
+      "$oid": "0000000000000000000000a1"
+    },
+    "appName": "no-catalog",
+    "title": "No Catalog Id",
+    "provider": "epic",
+    "owned": true,
+    "installed": true,
+    "createdAt": {
+      "$date": {
+        "$numberLong": "1772359200123"
+      }
+    },
+    "updatedAt": {
+      "$date": {
+        "$numberLong": "1772445600123"
+      }
+    },
+    "__v": {
+      "$numberInt": "0"
+    }
+  }
+]

@@ -1,0 +1,74 @@
+[
+  {
+    "_id": {
+      "$oid": "0000000000000000000000d1"
+    },
+    "userId": {
+      "$oid": "0000000000000000000000a1"
+    },
+    "gameId": {
+      "$oid": "0000000000000000000000b1"
+    },
+    "startedAt": {
+      "$date": {
+        "$numberLong": "1772618400123"
+      }
+    },
+    "endedAt": {
+      "$date": {
+        "$numberLong": "1772623800000"
+      }
+    },
+    "durationMinutes": {
+      "$numberInt": "90"
+    },
+    "manual": false,
+    "precision": "day",
+    "createdAt": {
+      "$date": {
+        "$numberLong": "1772618400123"
+      }
+    },
+    "updatedAt": {
+      "$date": {
+        "$numberLong": "1772618400123"
+      }
+    },
+    "__v": {
+      "$numberInt": "0"
+    }
+  },
+  {
+    "_id": {
+      "$oid": "0000000000000000000000d2"
+    },
+    "userId": {
+      "$oid": "0000000000000000000000a1"
+    },
+    "gameId": {
+      "$oid": "00000000000000000000dead"
+    },
+    "startedAt": {
+      "$date": {
+        "$numberLong": "1772532000123"
+      }
+    },
+    "endedAt": null,
+    "durationMinutes": {
+      "$numberInt": "15"
+    },
+    "createdAt": {
+      "$date": {
+        "$numberLong": "1772532000123"
+      }
+    },
+    "updatedAt": {
+      "$date": {
+        "$numberLong": "1772532000123"
+      }
+    },
+    "__v": {
+      "$numberInt": "0"
+    }
+  }
+]

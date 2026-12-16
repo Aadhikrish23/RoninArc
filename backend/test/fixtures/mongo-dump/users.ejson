@@ -1,0 +1,93 @@
+[
+  {
+    "_id": {
+      "$oid": "0000000000000000000000a1"
+    },
+    "username": "fixture.owner@example.test",
+    "email": "fixture.owner@example.test",
+    "displayName": "Fixture Owner",
+    "passwordHash": "$2b$04$MtcXuBFxlzrEX7ICHw07RuqIu.GIAiDQaCEArn4weIIO6vZfA9wh2",
+    "tokensValidAfter": {
+      "$date": {
+        "$numberLong": "1772445600123"
+      }
+    },
+    "createdAt": {
+      "$date": {
+        "$numberLong": "1772359200123"
+      }
+    },
+    "updatedAt": {
+      "$date": {
+        "$numberLong": "1772532000123"
+      }
+    },
+    "__v": {
+      "$numberInt": "0"
+    },
+    "providers": {
+      "epic": {
+        "epicAccountId": "fake-epic-account",
+        "displayName": "FixtureEpic",
+        "refreshToken": "fake-refresh",
+        "accessToken": "fake-access",
+        "accessTokenExpiresAt": {
+          "$date": {
+            "$numberLong": "1772618400123"
+          }
+        },
+        "connectedAt": {
+          "$date": {
+            "$numberLong": "1772445600123"
+          }
+        },
+        "lastSyncAt": {
+          "$date": {
+            "$numberLong": "1772532000123"
+          }
+        }
+      },
+      "steam": {
+        "steamId64": "76561190000000000",
+        "displayName": "FixtureSteam",
+        "connectedAt": {
+          "$date": {
+            "$numberLong": "1772445600123"
+          }
+        },
+        "extraAppIds": [
+          {
+            "$numberInt": "10"
+          },
+          {
+            "$numberInt": "20"
+          },
+          {
+            "$numberInt": "30"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "_id": {
+      "$oid": "0000000000000000000000a2"
+    },
+    "username": "legacyfixture",
+    "email": "",
+    "passwordHash": "$2b$04$MtcXuBFxlzrEX7ICHw07RuqIu.GIAiDQaCEArn4weIIO6vZfA9wh2",
+    "createdAt": {
+      "$date": {
+        "$numberLong": "1772359200123"
+      }
+    },
+    "updatedAt": {
+      "$date": {
+        "$numberLong": "1772359200123"
+      }
+    },
+    "__v": {
+      "$numberInt": "0"
+    }
+  }
+]

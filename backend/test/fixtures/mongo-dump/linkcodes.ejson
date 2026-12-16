@@ -1,0 +1,16 @@
+[
+  {
+    "_id": {
+      "$oid": "0000000000000000000000eb"
+    },
+    "userId": {
+      "$oid": "0000000000000000000000a1"
+    },
+    "codeHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "expiresAt": {
+      "$date": {
+        "$numberLong": "1803859200000"
+      }
+    }
+  }
+]

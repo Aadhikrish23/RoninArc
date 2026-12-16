@@ -1,0 +1,227 @@
+// The one-time Mongo -> Postgres importer, on a made-up dump (test/fixtures/mongo-dump: nothing in it is real data).
+// The fixture is canonical EJSON, one file per collection, the format of the 15 Dec backup.
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import jwt from "jsonwebtoken";
+import { initDb, db, closeDb } from "../src/db/client";
+import { isId } from "../src/db/ids";
+import { ALREADY_IMPORTED, COLLECTIONS, TABLES, arrayLiteral, importFromMongo, importStatus, redactSecrets, type ImportReport } from "../src/db/importMongo";
+import { loginUser } from "../src/modules/auth/authService";
+import { testEnv } from "./helpers";
+
+process.env.JWT_SECRET ||= "unit-test-secret";
+delete process.env.CLOUD_API_URL;
+
+const DUMP = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures", "mongo-dump");
+const PASSWORD = "Fixture-pass-77";
+const hex = (n: number) => n.toString(16).padStart(24, "0");
+const [OWNER, LEGACY] = [hex(0xa1), hex(0xa2)];
+
+/** `cloud`: the sign-in test must not reach for a RoninArc Cloud (the fixture's sync link points at a dead local port anyway). */
+async function withDb(run: () => Promise<void>, { cloud = false } = {}) {
+  const { env, cleanup } = await testEnv();
+  const before = process.env.CLOUD_MODE;
+  if (cloud) process.env.CLOUD_MODE = "true";
+  try {
+    await initDb(env);
+    await run();
+  } finally {
+    if (before === undefined) delete process.env.CLOUD_MODE;
+    else process.env.CLOUD_MODE = before;
+    await closeDb();
+    await cleanup();
+  }
+}
+
+const rows = (sql: string, ...params: unknown[]) => db().$queryRawUnsafe<any[]>(sql, ...params);
+const fixtureCounts = () => Object.fromEntries(COLLECTIONS.map((name) => [name, JSON.parse(fs.readFileSync(path.join(DUMP, `${name}.ejson`), "utf8")).length as number]));
+
+/** Every table the importer writes (and workspaces and the marker), with its row count: "nothing changed" is this staying the same. */
+async function snapshot() {
+  const out: Record<string, number> = {};
+  for (const table of [...TABLES.map((t) => t.table), "workspaces", "meta"]) out[table] = Number((await rows(`SELECT count(*)::int AS n FROM roninarc.${table}`))[0].n);
+  return out;
+}
+
+const importDump = (dir = DUMP, opts: Parameters<typeof importFromMongo>[2] = {}) => importFromMongo({ kind: "dump", dir }, db(), opts);
+
+test("imports every collection of the fixture with matching counts", () =>
+  withDb(async () => {
+    assert.equal(await importStatus(db()), "none");
+    const expected = fixtureCounts();
+    const report: ImportReport = await importDump();
+    assert.deepEqual(Object.keys(report.counts).sort(), [...COLLECTIONS].sort());
+    for (const name of COLLECTIONS) assert.deepEqual(report.counts[name], { source: expected[name], imported: expected[name] }, name);
+    assert.equal(expected.users, 2);
+    assert.equal(expected.gamelibraries, 5);
+    assert.ok(report.durationMs >= 0);
+    const snap = await snapshot();
+    for (const def of TABLES) assert.equal(snap[def.table], expected[def.coll], def.table);
+    assert.equal(snap.workspaces, 2, "one personal workspace per account");
+    assert.equal(snap.meta, 1);
+    assert.equal(await importStatus(db()), "done");
+    const marker = (await rows(`SELECT value FROM roninarc.meta WHERE key = 'mongo_import'`))[0].value;
+    assert.equal(marker.source, "dump");
+    assert.equal(marker.counts.gamelibraries, 5);
+  }));
+
+test("keeps ids, the empty email, both duplicate-igdbId games, the exePath and the synced mark", () =>
+  withDb(async () => {
+    await importDump();
+    // ids are the old 24-hex values, unchanged
+    const users = await rows(`SELECT id, username, email, personal_workspace_id FROM roninarc.users ORDER BY id`);
+    assert.deepEqual(users.map((u) => u.id), [OWNER, LEGACY]);
+    assert.equal(users[1].email, "", "the legacy account keeps its empty email");
+    assert.equal(users[0].email, "fixture.owner@example.test");
+    // each account has its own personal workspace, and its rows carry it
+    for (const user of users) {
+      assert.ok(isId(user.personal_workspace_id));
+      const ws = (await rows(`SELECT owner_user_id FROM roninarc.workspaces WHERE id = $1`, user.personal_workspace_id))[0];
+      assert.equal(ws.owner_user_id, user.id);
+    }
+    const games = await rows(`SELECT * FROM roninarc.games ORDER BY id`);
+    assert.equal(games.length, 5);
+    assert.deepEqual(games.map((g) => g.id), [1, 2, 3, 4, 5].map((n) => hex(0xb0 + n)));
+    const twins = games.filter((g) => g.user_id === OWNER && g.igdb_id === 2002);
+    assert.equal(twins.length, 2, "both games with the same igdbId survive");
+    const quest = games[0];
+    assert.equal(quest.exe_path, "C:\\Games\\Fixture Quest\\quest.exe");
+    assert.equal(quest.synced_updated_at.toISOString(), "2026-03-05T10:00:00.123Z");
+    assert.equal(quest.prior_minutes, 90);
+    assert.equal(quest.community_rating, 87.5);
+    assert.equal(quest.playtime, 12.5);
+    assert.equal(quest.critic_score, 80);
+    assert.equal(quest.workspace_id, users[0].personal_workspace_id);
+    assert.equal(games[4].workspace_id, users[1].personal_workspace_id);
+    assert.equal(quest.created_at.toISOString(), "2026-03-01T10:00:00.123Z");
+    assert.equal(quest.updated_at.toISOString(), "2026-03-05T10:00:00.123Z");
+    // nested objects are JSON, their dates ISO strings
+    assert.deepEqual(quest.artwork, { selectedSource: "igdb", sources: { igdb: "https://img.example.test/q.jpg" } });
+    assert.equal(quest.metadata_state.lastAttempt, "2026-03-03T10:00:00.123Z");
+    assert.equal(games[3].providers.epic.syncedAt, "2026-03-03T10:00:00.123Z");
+    // a game without the sync mark has none; missing arrays are empty, not NULL
+    assert.equal(games[1].synced_updated_at, null);
+    assert.deepEqual(games[1].tags, []);
+    // arrays with quotes, commas, braces and backslashes round-trip
+    assert.deepEqual(games[3].tags, ['Say "hi"', "back\\slash", "a, b", "{curly}", ""]);
+    assert.equal(games[3].title, 'Odd "Quoted" \\ Title, {braces}');
+    // the user's nested provider data and the sync link
+    const owner = (await rows(`SELECT * FROM roninarc.users WHERE id = $1`, OWNER))[0];
+    assert.equal(owner.providers.epic.accessTokenExpiresAt, "2026-03-04T10:00:00.123Z");
+    assert.deepEqual(owner.providers.steam.extraAppIds, [10, 20, 30]);
+    assert.equal(owner.tokens_valid_after.toISOString(), "2026-03-02T10:00:00.123Z");
+    assert.equal((await rows(`SELECT providers FROM roninarc.users WHERE id = $1`, LEGACY))[0].providers, null);
+    const link = (await rows(`SELECT * FROM roninarc.sync_links`))[0];
+    assert.equal(link.user_id, OWNER);
+    assert.equal(link.cloud_url, "http://127.0.0.1:1");
+    assert.equal(link.cursor, null);
+    // the other collections
+    assert.equal(Number((await rows(`SELECT rating FROM roninarc.reviews`))[0].rating), 7.5);
+    const note = (await rows(`SELECT * FROM roninarc.notes`))[0];
+    assert.equal(note.changed_at.toISOString(), "2026-03-05T10:00:00.123Z", "_changedAt -> changed_at");
+    assert.equal(note.applied_at.toISOString(), "2026-03-05T10:00:00.123Z", "_appliedAt -> applied_at");
+    assert.deepEqual((await rows(`SELECT game_ids FROM roninarc.collections`))[0].game_ids, [hex(0xb1), hex(0xb2), hex(0xdead)]);
+    assert.equal((await rows(`SELECT count(*)::int AS n FROM roninarc.epic_ownerships WHERE catalog_item_id IS NULL`))[0].n, 1);
+    const tomb = (await rows(`SELECT * FROM roninarc.tombstones`))[0];
+    assert.deepEqual([tomb.id, tomb.coll, tomb.doc_id, tomb.user_id, tomb.pushed], [hex(0xe8), "games", hex(0xbeef), OWNER, false]);
+    assert.equal(tomb.workspace_id, owner.personal_workspace_id);
+    const token = (await rows(`SELECT token, user_id FROM roninarc.refresh_tokens`))[0];
+    assert.equal(token.token, "f".repeat(64), "stored refresh-token hashes are copied as they are");
+  }));
+
+test("reports references that point nowhere and fields without a column, and imports those rows anyway", () =>
+  withDb(async () => {
+    const report = await importDump();
+    assert.equal(report.danglingRefs["playsessions.gameId -> gamelibraries"], 1);
+    assert.equal(report.danglingRefs["collections.gameIds[] -> gamelibraries"], 1);
+    assert.equal(report.danglingRefs["activities.collectionId -> collections"], undefined, "the activity's collection exists");
+    assert.equal((await rows(`SELECT count(*)::int AS n FROM roninarc.play_sessions WHERE game_id = $1`, hex(0xdead)))[0].n, 1);
+    const note = report.warnings.find((w) => w.startsWith("gamelibraries: fields with no column"));
+    assert.ok(note?.includes("metacritic") && note.includes("rawgRating"), note);
+    assert.ok(!report.warnings.some((w) => w.includes("__v")), "the Mongoose version counter is silently dropped");
+  }));
+
+test("a second run refuses and changes nothing @negative", () =>
+  withDb(async () => {
+    await importDump();
+    const before = await snapshot();
+    const marker = await rows(`SELECT value, updated_at FROM roninarc.meta`);
+    await assert.rejects(importDump(), new RegExp(ALREADY_IMPORTED));
+    assert.deepEqual(await snapshot(), before);
+    assert.deepEqual(await rows(`SELECT value, updated_at FROM roninarc.meta`), marker);
+  }));
+
+test("a failure halfway leaves no imported rows and no marker, and a rerun succeeds @negative", () =>
+  withDb(async () => {
+    const empty = await snapshot();
+    // 2 rows per INSERT and a failure after 9 rows: it dies inside the games table, after users and tokens were written
+    await assert.rejects(importDump(DUMP, { failAfter: 9, batchSize: 2 }), /injected failure/);
+    assert.deepEqual(await snapshot(), empty, "every table is back to how it was, workspaces and marker included");
+    assert.equal(await importStatus(db()), "none");
+    const report = await importDump();
+    for (const name of COLLECTIONS) assert.equal(report.counts[name].imported, report.counts[name].source, name);
+    assert.equal(await importStatus(db()), "done");
+  }));
+
+test("a clash with rows already in the database rolls everything back @negative", () =>
+  withDb(async () => {
+    // an existing account with the same user name (an index the import would break)
+    await db().user.create({ data: { id: hex(0x99), username: "legacyfixture", passwordHash: "x" } });
+    const before = await snapshot();
+    await assert.rejects(importDump());
+    assert.deepEqual(await snapshot(), before);
+    assert.equal(await importStatus(db()), "none");
+  }));
+
+test("rows whose owner has no account still import, with a workspace of their own", () =>
+  withDb(async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "roninarc-import-"));
+    try {
+      for (const file of fs.readdirSync(DUMP)) fs.copyFileSync(path.join(DUMP, file), path.join(dir, file));
+      const orphan = hex(0xf00d);
+      fs.writeFileSync(
+        path.join(dir, "notes.ejson"),
+        JSON.stringify([
+          ...JSON.parse(fs.readFileSync(path.join(DUMP, "notes.ejson"), "utf8")),
+          { _id: { $oid: hex(0xf1) }, userId: { $oid: orphan }, gameId: { $oid: hex(0xb1) }, content: "Orphan", createdAt: { $date: "2026-03-01T00:00:00Z" }, updatedAt: { $date: "2026-03-01T00:00:00Z" } },
+        ]),
+      );
+      const report = await importDump(dir);
+      assert.deepEqual(report.counts.notes, { source: 2, imported: 2 });
+      assert.equal(report.danglingRefs["notes.userId -> users"], 1);
+      assert.ok(report.warnings.some((w) => w.includes("no account")));
+      const note = (await rows(`SELECT user_id, workspace_id FROM roninarc.notes WHERE id = $1`, hex(0xf1)))[0];
+      assert.equal(note.user_id, orphan);
+      assert.equal((await rows(`SELECT owner_user_id FROM roninarc.workspaces WHERE id = $1`, note.workspace_id))[0].owner_user_id, orphan);
+      assert.equal(Number((await snapshot()).workspaces), 3);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }));
+
+test("the imported user can sign in with the same password", () =>
+  withDb(
+    async () => {
+      await importDump();
+      const result = await loginUser("Fixture.Owner@example.test", PASSWORD);
+      assert.equal(result.userdata.email, "fixture.owner@example.test");
+      assert.equal((jwt.verify(result.accessToken, process.env.JWT_SECRET!) as { id: string }).id, OWNER);
+      const issued = await rows(`SELECT workspace_id FROM roninarc.refresh_tokens WHERE user_id = $1`, OWNER);
+      assert.equal(issued.length, 2, "the imported token and the new one");
+      assert.equal(new Set(issued.map((t) => t.workspace_id)).size, 1, "both in the account's personal workspace");
+      await assert.rejects(loginUser("fixture.owner@example.test", "not the password"), (e) => (e as { statusCode?: number }).statusCode === 401);
+    },
+    { cloud: true },
+  ));
+
+test("array literals quote every element; secrets are hidden in error text", () => {
+  assert.equal(arrayLiteral([]), "{}");
+  assert.equal(arrayLiteral(["a", 'b"c', "d\\e", null]), '{"a","b\\"c","d\\\\e",NULL}');
+  const uri = "mongodb://someone:s3cret@db.example.test:27017/app";
+  assert.equal(redactSecrets(`failed to reach ${uri} (${uri})`, [uri]), "failed to reach <hidden> (<hidden>)");
+  assert.ok(!redactSecrets("connect mongodb+srv://u:p@cluster.example.test/x?retryWrites=true timed out", []).includes("p@"));
+});
