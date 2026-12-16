@@ -105,5 +105,6 @@ Use a `roninarc` Postgres schema from day one, `workspace_id` + `user_id` on eve
 4. Start: **after 2.3.0 ships** (released 15 Dec). Work happens on branch `postgres-migration`.
 5. Gate A has **no clean machine** (owner, 15 Dec): it runs on this PC with a fresh, separate app-data folder.
 6. Backup of the owner's PC data taken 15 Dec before any work: `E:\RoninArc-backups\2026-12-15\` (never commit; holds secrets).
+7. Cloud database host (owner, 16 Dec): **Neon, free plan**, region Singapore next to the Render service, reached over the direct address. The cutover steps are in `docs/cloud-cutover-runbook.md`; the cutover log goes below once it has happened.
 
 The step-by-step build plan is `docs/superpowers/plans/2026-12-15-postgres-migration.md`.

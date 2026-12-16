@@ -14,7 +14,13 @@ export const RESEND_PORT = Number(process.env.E2E_RESEND_PORT || 5097);
 export const API_URL = `http://localhost:${API_PORT}`;
 export const WEB_URL = `http://localhost:${WEB_PORT}`;
 export const MONGO_URL = `mongodb://127.0.0.1:${MONGO_PORT}`;
-export const CLOUD_URL = `http://localhost:${CLOUD_PORT}`;
+// E2E_CLOUD_URL points the sync specs at a cloud that is already running somewhere else (the Render rehearsal service of
+// docs/cloud-cutover-runbook.md) instead of the suite's own: the PC backend then links to it too. Only the specs that need
+// nothing but its public API fit (tests/api/sync.spec.ts "Sync with RoninArc Cloud", sync-deletes.spec.ts); the rest read its
+// database or its mock email server.
+/** The suite's own cloud (it is started either way). */
+export const LOCAL_CLOUD_URL = `http://localhost:${CLOUD_PORT}`;
+export const CLOUD_URL = (process.env.E2E_CLOUD_URL || "").replace(/\/+$/, "") || LOCAL_CLOUD_URL;
 export const RESEND_URL = `http://127.0.0.1:${RESEND_PORT}`;
 /** The cloud's per-user daily AI allowance in the suite (small, so the limit is testable). */
 export const CLOUD_AI_LIMIT = 3;

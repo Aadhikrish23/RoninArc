@@ -20,10 +20,13 @@ services:
         value: production
       - key: NODE_VERSION
         value: "22"
-      # MongoDB Atlas connection string (Database -> Connect -> Drivers), with the database name, e.g.
-      # mongodb+srv://user:pass@cluster0.xxxxx.mongodb.net/roninarc?retryWrites=true&w=majority
-      - key: MONGO_URI
+      # PostgreSQL (Neon). The DIRECT connection string from Neon's Connect dialog (host without "-pooler"), with
+      # ?sslmode=require. One Node server with its own small pool does not need Neon's pooler; docs/cloud-cutover-runbook.md
+      # explains the choice. The backend creates its tables on first start.
+      - key: DATABASE_URL
         sync: false
+      # Only if DATABASE_URL is ever switched to Neon's pooled address: add DATABASE_DIRECT_URL (the direct address) by hand
+      # in the dashboard. It is not listed here because a Blueprint asks for every key it lists.
       - key: JWT_SECRET
         generateValue: true
       # Forgot password: a Resend API key, and a sender on a domain verified in Resend.

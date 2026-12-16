@@ -533,24 +533,9 @@ export async function importStatus(client: Db): Promise<"none" | "done"> {
   return rows.length > 0 ? "done" : "none";
 }
 
-/**
- * Copies a whole MongoDB database into this Postgres database, once. Reads the source first (nothing is held open in the
- * transaction), then writes everything in ONE transaction made only of SQL: personal workspaces, every row in batched
- * INSERTs, a count check per collection, and the `mongo_import` marker last. Any failure (a bad row, a count that does
- * not match, a clash with rows already there) rolls everything back and leaves no marker, so the next run starts clean.
- * Refuses with "already imported" when the marker exists.
- */
-export async function importFromMongo(source: MongoSource, client: Db, opts: ImportOptions = {}): Promise<ImportReport> {
-  const started = Date.now();
-  if ((await importStatus(client)) === "done") throw new Error(ALREADY_IMPORTED);
-
+/** The rows an import would write, worked out from the source documents without touching any database. */
+function plan(data: Source, now: Date) {
   const notes = new Notes();
-  const startupWarnings: string[] = [];
-  const data = source.kind === "dump" ? await readDump(source.dir, startupWarnings) : await readMongo(source.uri, source.dbName);
-
-  const now = opts.now ?? new Date();
-  const batch = Math.max(1, opts.batchSize ?? BATCH);
-
   // Every account gets a personal workspace, as sign-up gives one. Rows whose owner has no account (data that was never
   // cleaned up) still need a workspace id: those owners get one too, without an account row, and the report says so.
   const workspaceOf = new Map<string, string>();
@@ -577,6 +562,26 @@ export async function importFromMongo(source: MongoSource, client: Db, opts: Imp
   const ctx: Ctx = { nowIso: now.toISOString(), notes, workspaceOf };
   const prepared = TABLES.map((def) => prepare(def, data[def.coll], ctx));
   const danglingRefs = countDangling(data);
+  return { notes, workspaces, prepared, danglingRefs };
+}
+
+/**
+ * Copies a whole MongoDB database into this Postgres database, once. Reads the source first (nothing is held open in the
+ * transaction), then writes everything in ONE transaction made only of SQL: personal workspaces, every row in batched
+ * INSERTs, a count check per collection, and the `mongo_import` marker last. Any failure (a bad row, a count that does
+ * not match, a clash with rows already there) rolls everything back and leaves no marker, so the next run starts clean.
+ * Refuses with "already imported" when the marker exists.
+ */
+export async function importFromMongo(source: MongoSource, client: Db, opts: ImportOptions = {}): Promise<ImportReport> {
+  const started = Date.now();
+  if ((await importStatus(client)) === "done") throw new Error(ALREADY_IMPORTED);
+
+  const startupWarnings: string[] = [];
+  const data = source.kind === "dump" ? await readDump(source.dir, startupWarnings) : await readMongo(source.uri, source.dbName);
+
+  const now = opts.now ?? new Date();
+  const batch = Math.max(1, opts.batchSize ?? BATCH);
+  const { notes, workspaces, prepared, danglingRefs } = plan(data, now);
 
   const counts: ImportReport["counts"] = {};
   await client.$transaction(async (tx) => {
@@ -624,4 +629,32 @@ export async function importFromMongo(source: MongoSource, client: Db, opts: Imp
   }, TX_OPTIONS);
 
   return { counts, durationMs: Date.now() - started, warnings: [...startupWarnings, ...notes.list()], danglingRefs };
+}
+
+export interface DryRunReport {
+  /** Per Mongo collection: documents read (all of them would be written). */
+  counts: Record<string, number>;
+  /** The source documents as JSON text, in bytes: a rough guide to the space they need in Postgres (indexes add some). */
+  sourceBytes: number;
+  durationMs: number;
+  warnings: string[];
+  danglingRefs: Record<string, number>;
+}
+
+/**
+ * Reads the source and converts every document exactly as `importFromMongo` would (so a bad value fails here with the same
+ * message), but opens no database and writes nothing. For checking an Atlas database's size before the real import.
+ */
+export async function dryRunFromMongo(source: MongoSource, opts: Pick<ImportOptions, "now"> = {}): Promise<DryRunReport> {
+  const started = Date.now();
+  const startupWarnings: string[] = [];
+  const data = source.kind === "dump" ? await readDump(source.dir, startupWarnings) : await readMongo(source.uri, source.dbName);
+  const { notes, prepared, danglingRefs } = plan(data, opts.now ?? new Date());
+  return {
+    counts: Object.fromEntries(prepared.map(({ def, rows }) => [def.coll, rows.length])),
+    sourceBytes: COLLECTIONS.reduce((sum, name) => sum + Buffer.byteLength(EJSON.stringify(data[name] ?? [], { relaxed: true })), 0),
+    durationMs: Date.now() - started,
+    warnings: [...startupWarnings, ...notes.list()],
+    danglingRefs,
+  };
 }

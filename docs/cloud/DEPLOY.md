@@ -6,19 +6,19 @@ RoninArc Cloud is the same backend as the desktop app's, run with `CLOUD_MODE=tr
 - phone link codes: a linked PC asks for a 6-digit code, and a phone trades it for a session
 
 It needs five things:
-- **MongoDB Atlas:** the database
+- **Neon:** the PostgreSQL database
 - **Render:** the server
 - **Resend:** "forgot password" emails
 - **keygate:** game data, AI and Steam keys
 - **the apps:** told where the cloud is
 
-## 1. MongoDB Atlas (free)
+## 1. Neon PostgreSQL (free)
 
-1. Create an account at https://cloud.mongodb.com and a free **M0** cluster. A region near you is fine; Mumbai suits India.
-2. **Database Access → Add user** with a password. Use read/write on any database.
-3. **Network Access → Add IP → Allow access from anywhere (`0.0.0.0/0`).** Render's addresses change, and the database user's password is what protects it.
-4. **Connect → Drivers:** copy the connection string, put your password in, and add the database name before `?`:
-   `mongodb+srv://USER:PASS@cluster0.xxxxx.mongodb.net/roninarc?retryWrites=true&w=majority`
+1. Create an account at https://neon.com and a project. Pick the region nearest the Render service (`render.yaml` uses Singapore, so Singapore `aws-ap-southeast-1`).
+2. **Connect:** turn **Connection pooling off** and copy the connection string (the host has no `-pooler`). It ends in `?sslmode=require`.
+3. Use it as `DATABASE_URL` in step 4. The backend creates its tables on first start. The free plan holds 1 GB per project and puts an idle database to sleep after 5 minutes; the backend waits for it to wake.
+
+Moving an existing MongoDB Atlas database over is a one-time job: see [cloud-cutover-runbook.md](../cloud-cutover-runbook.md).
 
 ## 2. Resend (forgot password)
 
@@ -44,7 +44,7 @@ keygate's project-wide daily caps still bound the total cost.
 
 | Key | Value |
 |---|---|
-| `MONGO_URI` | the Atlas string from step 1 |
+| `DATABASE_URL` | the Neon direct string from step 1 |
 | `RESEND_API_KEY` / `MAIL_FROM` | from step 2 |
 | `IGDB_BASE_URL` | `https://keygate.<you>.workers.dev/roninarc/igdb` |
 | `NVIDIA_BASE_URL` | `https://keygate.<you>.workers.dev/roninarc/nvidia` |
@@ -71,5 +71,5 @@ keygate's project-wide daily caps still bound the total cost.
 - **The phone:** reads and writes the cloud copy.
 - **Conflicts:** when the same thing changes on both, the later change wins. The same game added on two devices becomes one, with both devices' notes and reviews.
 - **Passwords:** the cloud is the source of truth. A reset on the phone works on the PC at its next sign-in.
-- **Link codes:** kept in the `linkcodes` collection only as an HMAC (keyed with `JWT_SECRET`), with a TTL index that deletes them once they expire (10 minutes). Each account has at most one; a phone's claim deletes it. Changing `JWT_SECRET` invalidates outstanding codes and all sessions.
+- **Link codes:** kept in the `link_codes` table only as an HMAC (keyed with `JWT_SECRET`); the backend deletes them once they expire (10 minutes). Each account has at most one; a phone's claim deletes it. Changing `JWT_SECRET` invalidates outstanding codes and all sessions.
 - **Phone sign-ins:** the phone sends `X-RoninArc-Client: phone`, and the cloud records `phoneLinkedAt` on the account so the PC stops offering "Get your library on your phone".

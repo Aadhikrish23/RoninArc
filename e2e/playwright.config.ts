@@ -1,5 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
-import { CLOUD_AI_LIMIT, CLOUD_PORT, CLOUD_URL, RESEND_PORT, RESEND_URL } from "./env";
+import { CLOUD_AI_LIMIT, CLOUD_PORT, CLOUD_URL, LOCAL_CLOUD_URL, RESEND_PORT, RESEND_URL } from "./env";
 import { CLOUD_DATABASE_URL, PC_DATABASE_URL, PC_ENGINE, PC_PGLITE_DIR, PG_PORT } from "./env";
 import { API_PORT, API_URL, BACKEND_SENTRY_DSN, BROWSER_SENTRY_DSN, LOG_DIR, MONGO_PORT, IGDB_PORT, SENTRY_PORT, WEB_PORT, WEB_URL } from "./env";
 
@@ -118,14 +118,14 @@ export default defineConfig({
       name: "cloud",
       command: `node ../e2e/servers/after.mjs ${API_URL}/health node dist/server.js`,
       cwd: "../backend",
-      url: `${CLOUD_URL}/health`,
+      url: `${LOCAL_CLOUD_URL}/health`,
       reuseExistingServer: false,
       timeout: 300_000,
       env: {
         CLOUD_MODE: "true",
         PORT: String(CLOUD_PORT),
         DATABASE_URL: CLOUD_DATABASE_URL,
-        PUBLIC_URL: CLOUD_URL,
+        PUBLIC_URL: LOCAL_CLOUD_URL,
         JWT_SECRET: "roninarc-cloud-e2e-secret",
         RESEND_API_KEY: "re_e2e",
         RESEND_BASE_URL: RESEND_URL,

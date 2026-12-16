@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import jwt from "jsonwebtoken";
 import { initDb, db, closeDb } from "../src/db/client";
 import { isId } from "../src/db/ids";
-import { ALREADY_IMPORTED, COLLECTIONS, TABLES, arrayLiteral, importFromMongo, importStatus, redactSecrets, type ImportReport } from "../src/db/importMongo";
+import { ALREADY_IMPORTED, COLLECTIONS, TABLES, arrayLiteral, dryRunFromMongo, importFromMongo, importStatus, redactSecrets, type ImportReport } from "../src/db/importMongo";
 import { loginUser } from "../src/modules/auth/authService";
 import { testEnv } from "./helpers";
 
@@ -248,3 +248,28 @@ test("array literals quote every element; secrets are hidden in error text", () 
   assert.equal(redactSecrets(`failed to reach ${uri} (${uri})`, [uri]), "failed to reach <hidden> (<hidden>)");
   assert.ok(!redactSecrets("connect mongodb+srv://u:p@cluster.example.test/x?retryWrites=true timed out", []).includes("p@"));
 });
+
+test("a dry run counts every collection like the real import would, with no database at all and nothing written", async () => {
+  const report = await dryRunFromMongo({ kind: "dump", dir: DUMP });
+  assert.deepEqual(report.counts, fixtureCounts());
+  assert.ok(report.sourceBytes > 1000);
+  // It converts every row, so a bad value fails the dry run too, with the real importer's message.
+  const bad = fs.mkdtempSync(path.join(os.tmpdir(), "roninarc-dry-"));
+  try {
+    for (const name of COLLECTIONS) fs.copyFileSync(path.join(DUMP, `${name}.ejson`), path.join(bad, `${name}.ejson`));
+    const users = JSON.parse(fs.readFileSync(path.join(bad, "users.ejson"), "utf8"));
+    users[0]._id = { $oid: "not-an-id" };
+    fs.writeFileSync(path.join(bad, "users.ejson"), JSON.stringify(users));
+    await assert.rejects(dryRunFromMongo({ kind: "dump", dir: bad }));
+  } finally {
+    fs.rmSync(bad, { recursive: true, force: true });
+  }
+});
+
+test("a dry run leaves the target database untouched", () =>
+  withDb(async () => {
+    const before = await snapshot();
+    await dryRunFromMongo({ kind: "dump", dir: DUMP });
+    assert.deepEqual(await snapshot(), before);
+    assert.equal(await importStatus(db()), "none");
+  }));

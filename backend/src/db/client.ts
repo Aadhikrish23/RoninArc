@@ -1,5 +1,6 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../generated/prisma/client";
+import { EMBEDDED_POOL_IDLE_MS, EMBEDDED_POOL_MAX, connectWaitMs, isUtcZone, normalizeConnectionString, poolOptions, retryTransient, timezoneStartupOption, type PoolSettings } from "./connection";
 import { runMigrations } from "./migrate";
 import { withTombstones } from "./tombstones";
 
@@ -37,30 +38,57 @@ export function initDb(env: NodeJS.ProcessEnv = process.env): Promise<Db> {
 /**
  * The adapter for a Postgres server. The session time zone is pinned to UTC: Prisma sends dates as zone-less text, so on a
  * server set to another zone (a developer machine, a differently configured host) every stored instant would be shifted
- * by the offset.
+ * by the offset. On a pooled address (Neon's `-pooler` host, PgBouncer) the pin cannot be sent; `connectOnce` then checks
+ * the server's own zone at boot. `sslmode=require` in the URL is read as `verify-full` (see normalizeConnectionString).
+ * `overrides` replace pool settings (the migration connection uses a pool of one).
  */
-export const pgAdapter = (connectionString: string, env: NodeJS.ProcessEnv = process.env) => {
-  const pool = poolOptions(env);
-  return new PrismaPg({ connectionString, options: "-c timezone=UTC", ...pool });
+export const pgAdapter = (connectionString: string, env: NodeJS.ProcessEnv = process.env, overrides: PoolSettings = {}) => {
+  const options = timezoneStartupOption(connectionString);
+  return new PrismaPg({ connectionString: normalizeConnectionString(connectionString), ...(options ? { options } : {}), ...poolOptions(env), ...overrides });
 };
 
-/**
- * The packaged PC app has one user and its bundled Postgres pays for every open connection with a whole server process
- * (about 18 MB of working set each, counted the way Task Manager adds them up): so a small pool, and idle connections are
- * closed after a moment. The app's own background work (the sync check, every minute) opens one and lets it go again.
- * The cloud keeps the driver defaults. `DB_POOL_MAX` and `DB_POOL_IDLE_MS` override either (tests, tuning).
- */
-export const EMBEDDED_POOL_MAX = 1;
-export const EMBEDDED_POOL_IDLE_MS = 500;
+export { EMBEDDED_POOL_MAX, EMBEDDED_POOL_IDLE_MS, poolOptions };
 
-export function poolOptions(env: NodeJS.ProcessEnv): { max?: number; idleTimeoutMillis?: number } {
-  const embedded = env.ELECTRON_EMBEDDED === "1";
-  const max = Number(env.DB_POOL_MAX) || (embedded ? EMBEDDED_POOL_MAX : undefined);
-  const idle = env.DB_POOL_IDLE_MS !== undefined && env.DB_POOL_IDLE_MS !== "" ? Number(env.DB_POOL_IDLE_MS) : embedded ? EMBEDDED_POOL_IDLE_MS : undefined;
-  return { ...(max ? { max } : {}), ...(idle !== undefined && Number.isFinite(idle) ? { idleTimeoutMillis: idle } : {}) };
+/** Waits for a database that is not reachable yet (the cloud: a hosted Postgres waking from sleep), then connects once. */
+function connect(env: NodeJS.ProcessEnv): Promise<Db> {
+  return retryTransient(() => connectOnce(env), {
+    waitMs: env.DATABASE_URL ? connectWaitMs(env) : 0,
+    onRetry: (error, attempt, delay) => {
+      const reason = (error instanceof Error ? error.message : String(error)).split("\n")[0].replace(/(postgres(?:ql)?):\/\/\S+/gi, "$1://<hidden>");
+      process.stderr.write(`[db] the database is not ready (${reason}); retrying in ${delay / 1000}s (attempt ${attempt})\n`);
+    },
+  });
 }
 
-async function connect(env: NodeJS.ProcessEnv): Promise<Db> {
+/**
+ * Applies the schema. With `DATABASE_DIRECT_URL` set (a hosted Postgres that is normally reached through a pooler), this
+ * runs over that direct address on one connection of its own, then lets it go: a pooler in transaction mode is not a safe
+ * place for DDL. Without it, over the client's own connection.
+ */
+async function migrate(base: PrismaClient, env: NodeJS.ProcessEnv): Promise<void> {
+  const direct = env.DATABASE_URL ? env.DATABASE_DIRECT_URL : undefined;
+  if (!direct) {
+    await runMigrations(base);
+    return;
+  }
+  const migrator = new PrismaClient({ adapter: pgAdapter(direct, env, { max: 1 }) });
+  try {
+    await runMigrations(migrator);
+  } finally {
+    await migrator.$disconnect().catch(() => undefined);
+  }
+}
+
+/** The session zone must be UTC (see pgAdapter). Hosted databases default to it; a pooled connection cannot be told to. */
+async function assertUtcSession(base: PrismaClient): Promise<void> {
+  const [row] = await base.$queryRawUnsafe<{ tz: string }[]>(`SELECT current_setting('TimeZone') AS tz`);
+  if (!isUtcZone(row.tz))
+    throw new Error(
+      `The database session time zone is "${row.tz}", not UTC, and it cannot be set from here (a pooled address refuses startup options). Use the direct address as DATABASE_URL, or run ALTER ROLE <your role> SET timezone = 'UTC' once.`,
+    );
+}
+
+async function connectOnce(env: NodeJS.ProcessEnv): Promise<Db> {
   let pglite: PgliteHandle | null = null;
   let adapter: Adapter;
   if (env.DATABASE_URL) {
@@ -77,7 +105,8 @@ async function connect(env: NodeJS.ProcessEnv): Promise<Db> {
 
   const base = new PrismaClient({ adapter });
   try {
-    await runMigrations(base);
+    await migrate(base, env);
+    if (env.DATABASE_URL) await assertUtcSession(base);
   } catch (error) {
     await shutdown(base, pglite);
     throw error;

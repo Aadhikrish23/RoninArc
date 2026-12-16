@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { initDb, db, closeDb, pgAdapter, EMBEDDED_POOL_MAX, EMBEDDED_POOL_IDLE_MS } from "../src/db/client";
+import net from "node:net";
 import pg from "pg";
 import { engine, testEnv } from "./helpers";
 
@@ -114,4 +115,105 @@ test("the packaged PC app keeps a small pool and lets idle connections go; the c
   assert.equal(configOf({ ELECTRON_EMBEDDED: "1", DB_POOL_MAX: "3", DB_POOL_IDLE_MS: "2000" }).idleTimeoutMillis, 2000);
   assert.equal(configOf({ DB_POOL_MAX: "2" }).max, 2);
   for (const env of [{ ELECTRON_EMBEDDED: "1" }, {}]) assert.equal(configOf(env).options, "-c timezone=UTC");
+});
+
+/** `ALTER DATABASE <the URL's database> SET timezone = <zone>`, as the server's administrator would. */
+async function setDatabaseTimezone(url: string, zone: string) {
+  const name = new URL(url).pathname.slice(1);
+  const adminUrl = new URL(url);
+  adminUrl.pathname = "/postgres";
+  const admin = new pg.Client({ connectionString: adminUrl.toString() });
+  await admin.connect();
+  try {
+    await admin.query(`ALTER DATABASE ${name} SET timezone = '${zone}'`);
+  } finally {
+    await admin.end();
+  }
+}
+
+const withQuery = (url: string, query: string) => `${url}${url.includes("?") ? "&" : "?"}${query}`;
+
+test("DATABASE_DIRECT_URL carries the migrations, and a pooled-looking DATABASE_URL still works on a server that is on UTC", { skip: engine === "pglite" && "needs a Postgres server" }, async () => {
+  const { env, cleanup } = await testEnv();
+  try {
+    const url = env.DATABASE_URL as string;
+    // The test server may sit in any zone (a developer PC); a pooled address sends no pin, so give the database the zone Neon has.
+    await setDatabaseTimezone(url, "UTC");
+    const d = await initDb({ ...env, DATABASE_URL: withQuery(url, "pgbouncer=true"), DATABASE_DIRECT_URL: url });
+    const rows = await d.$queryRawUnsafe<{ name: string }[]>(`select name from roninarc._migrations order by name`);
+    assert.equal(rows.length, 2);
+    // The pooled address sends no UTC pin, so the zone here is the server's own: UTC on the test server.
+    const [tz] = await d.$queryRawUnsafe<{ tz: string }[]>(`select current_setting('TimeZone') as tz`);
+    assert.match(tz.tz, /^(Etc\/)?UTC$/);
+  } finally {
+    await closeDb();
+    await cleanup();
+  }
+});
+
+test("on a pooled address (no UTC pin) a server that is not on UTC is refused at boot, with the way out in the message @negative", { skip: engine === "pglite" && "needs a Postgres server" }, async () => {
+  const { env, cleanup } = await testEnv();
+  const name = new URL(env.DATABASE_URL as string).pathname.slice(1);
+  const adminUrl = new URL(env.DATABASE_URL as string);
+  adminUrl.pathname = "/postgres";
+  const admin = new pg.Client({ connectionString: adminUrl.toString() });
+  await admin.connect();
+  try {
+    await admin.query(`ALTER DATABASE ${name} SET timezone = 'Asia/Kolkata'`);
+    const pooled = { ...env, DATABASE_URL: withQuery(env.DATABASE_URL as string, "pgbouncer=true") };
+    await assert.rejects(initDb(pooled), /time zone is "Asia\/Kolkata", not UTC.*direct address/s);
+    assert.throws(() => db(), /not initialised/, "a refused boot leaves no client behind");
+    // The direct address pins UTC itself and is fine on the same server.
+    const d = await initDb(env);
+    assert.equal((await d.$queryRawUnsafe<{ tz: string }[]>(`select current_setting('TimeZone') as tz`))[0].tz, "UTC");
+  } finally {
+    await closeDb();
+    await admin.end();
+    await cleanup();
+  }
+});
+
+test("boot retries a database that is not reachable yet, then connects @negative", { skip: engine === "pglite" && "needs a Postgres server" }, async () => {
+  const { env, cleanup } = await testEnv();
+  const target = new URL(env.DATABASE_URL as string);
+  const server = net.createServer();
+  try {
+    // Nothing listens on a fresh port at first (connection refused); a proxy to the real server appears after 1.5 s.
+    const port = await new Promise<number>((resolve) => server.listen(0, "127.0.0.1", () => resolve((server.address() as net.AddressInfo).port))).then(async (p) => {
+      await new Promise((resolve) => server.close(resolve));
+      return p;
+    });
+    const url = new URL(env.DATABASE_URL as string);
+    url.port = String(port);
+    const started = initDb({ ...env, DATABASE_URL: url.toString(), DB_CONNECT_WAIT_MS: "20000" });
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    const sockets = new Set<net.Socket>();
+    const proxy = net.createServer((socket) => {
+      sockets.add(socket);
+      socket.on("close", () => sockets.delete(socket));
+      const upstream = net.connect(Number(target.port), target.hostname);
+      socket.pipe(upstream).pipe(socket);
+      socket.on("error", () => upstream.destroy());
+      upstream.on("error", () => socket.destroy());
+    });
+    await new Promise<void>((resolve) => proxy.listen(port, "127.0.0.1", resolve));
+    try {
+      const d = await started;
+      assert.equal(await d.user.count(), 0);
+      await closeDb();
+    } finally {
+      for (const socket of sockets) socket.destroy();
+      await new Promise((resolve) => proxy.close(resolve));
+    }
+  } finally {
+    await closeDb();
+    await cleanup();
+  }
+});
+
+test("without a wait, an unreachable database fails at once @negative", { skip: engine === "pglite" && "needs a Postgres server" }, async () => {
+  const started = Date.now();
+  await assert.rejects(initDb({ DATABASE_URL: "postgres://u:p@127.0.0.1:1/db" }));
+  assert.ok(Date.now() - started < 5000);
+  await closeDb();
 });
