@@ -3,6 +3,7 @@ import { db, type Db } from "../../db/client";
 import { isId, newId } from "../../db/ids";
 import { gameToApi } from "../../db/shape";
 import { touch } from "../../db/touch";
+import { pcNow } from "../../shared/clock";
 import { workspaceIdFor } from "../../db/workspace";
 
 /** One row of the games table, as Prisma returns it. */
@@ -201,7 +202,7 @@ export async function insertGames(
   const client = options.client ?? db();
   // Inside a transaction (one connection on PGlite) nothing else may query: pass the workspace id in, or ask before it opens.
   const workspaceId = options.workspaceId ?? (await workspaceIdFor(userId));
-  const now = new Date().toISOString();
+  const now = pcNow().toISOString();
   const ids: string[] = [];
   for (let start = 0; start < rows.length; start += INSERT_CHUNK) {
     const chunk = rows.slice(start, start + INSERT_CHUNK);

@@ -6,11 +6,17 @@ import AppError from "../../shared/errors/AppError";
 import { isCloud } from "../../shared/runtimeMode";
 import { rateLimit } from "../../shared/rateLimit";
 import { applyPush, pull } from "./cloudSync";
+import { SERVER_TIME_HEADER } from "./syncClock";
 import * as localSync from "./localSync";
 
 const PC_PASSWORD_HASH = /^\$2[aby]\$1[0-2]\$[./A-Za-z0-9]{53}$/;
 
 const syncRouter = express.Router();
+// When a request reached the cloud (before its body is read): a PC's `clientNow` is compared with this.
+syncRouter.use((_req: Request, res: Response, next: NextFunction) => {
+  res.locals.receivedAt = new Date();
+  next();
+});
 // Pushes can carry a whole library on first link.
 syncRouter.use(express.json({ limit: "15mb" }));
 
@@ -43,7 +49,16 @@ if (isCloud()) {
       res.status(201).json({ Status: "Success", Data: data });
     }),
   );
-  syncRouter.post("/push", authMiddleware, wrap(async (req, res) => res.json(await applyPush(userId(req), req.body ?? {}))));
+  syncRouter.post(
+    "/push",
+    authMiddleware,
+    wrap(async (req, res) => {
+      const result = await applyPush(userId(req), req.body ?? {}, res.locals.receivedAt);
+      // The cloud's clock for the PC, beside the answer (the answer's own shape is the wire contract and stays as it was).
+      res.set(SERVER_TIME_HEADER, new Date().toISOString());
+      res.json(result);
+    }),
+  );
   syncRouter.get("/pull", authMiddleware, wrap(async (req, res) => res.json(await pull(userId(req), typeof req.query.since === "string" ? req.query.since : undefined))));
 } else {
   syncRouter.get("/status", authMiddleware, wrap(async (req, res) => res.json(await localSync.status(userId(req)))));

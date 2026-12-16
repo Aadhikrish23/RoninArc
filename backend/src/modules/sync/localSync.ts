@@ -11,6 +11,8 @@ import { SYNCED, changedAt, rowsOf, syncedByName, type SyncedCollection } from "
 import { naturalFilters } from "./syncKeys";
 import { fromWire, rowColumns, toWire } from "./syncWire";
 import * as store from "./syncStore";
+import { SERVER_TIME_HEADER, offsetFromServerTime } from "./syncClock";
+import { pcNow } from "../../shared/clock";
 
 const log = moduleLogger("sync");
 
@@ -123,17 +125,35 @@ async function findTwin(coll: SyncedCollection, next: Record<string, any>, hasLo
   return null;
 }
 
-/** One document from the cloud. A newer edit made here wins and goes up on the next push. */
-async function applyRemote(coll: SyncedCollection, wire: any) {
+/**
+ * How far the cloud's clock is ahead of this PC's (milliseconds, negative when behind), as last measured per account. This PC stamps its
+ * edits with its own clock, the cloud stamps its documents with its own: to tell which of two edits of one document is later, this PC's
+ * time is moved by this much first. Zero until the cloud has answered once (what this PC did before it measured).
+ */
+const clockOffsets = new Map<string, number>();
+const clockOffsetOf = (userId: string) => clockOffsets.get(String(userId)) ?? 0;
+/** Forgets what was measured for an account (it stopped syncing: a new link measures afresh). */
+export const forgetClockOffset = (userId: string) => void clockOffsets.delete(String(userId));
+
+/** Learns the offset from one cloud answer: `serverTime` is the cloud's clock when it answered, `sentAt`/`receivedAt` bracket the call here. */
+function learnClockOffset(userId: string, serverTime: unknown, sentAt: Date, receivedAt: Date) {
+  const offset = offsetFromServerTime(serverTime, sentAt, receivedAt);
+  if (offset !== undefined) clockOffsets.set(String(userId), offset);
+}
+
+/** One document from the cloud. A newer edit made here wins and goes up on the next push. `clockOffset`: cloud clock minus this PC's. */
+async function applyRemote(coll: SyncedCollection, wire: any, clockOffset = 0) {
+  // When an edit made here happened, in the cloud's clock.
+  const madeHere = (row: { updatedAt: Date | string }) => +new Date(row.updatedAt) + clockOffset;
   const remote = fromWire(coll, wire);
   if (!remote.id || !remote.userId) return;
   const effective = changedAt(remote);
   const rows = rowsOf(coll);
   const local: any = await rows.findUnique({ where: { id: remote.id } });
-  if (local && isDirty(local) && new Date(local.updatedAt) > effective) return;
+  if (local && isDirty(local) && madeHere(local) > +effective) return;
   // Deleted here and the cloud hasn't heard yet (it happened after this round's push): the copy
   // coming down is the old one. The delete goes up next round.
-  if (!local && (await db().tombstone.findFirst({ where: { coll: coll.name, docId: remote.id, pushed: false, deletedAt: { gte: effective } }, select: { id: true } }))) return;
+  if (!local && (await db().tombstone.findFirst({ where: { coll: coll.name, docId: remote.id, pushed: false, deletedAt: { gte: new Date(+effective - clockOffset) } }, select: { id: true } }))) return;
 
   const next: any = { ...remote, createdAt: remote.createdAt ?? effective, updatedAt: effective, syncedUpdatedAt: effective, changedAt: null, appliedAt: null };
   // Fields that belong to this PC (the game's location) are never taken from the cloud.
@@ -154,7 +174,7 @@ async function applyRemote(coll: SyncedCollection, wire: any) {
     await save(db(), next);
     return;
   }
-  if (isDirty(twin) && new Date(twin.updatedAt) > effective) return; // the push will merge it
+  if (isDirty(twin) && madeHere(twin) > +effective) return; // the push will merge it
   const merged: any = coll.merge ? coll.merge(next, twin) : { ...next };
   for (const f of coll.localOnly ?? []) if (merged[f] === undefined && twin[f] !== undefined) merged[f] = twin[f];
   // One transaction (nothing in it waits on the network): the twin is never gone without the merged copy being there.
@@ -166,12 +186,12 @@ async function applyRemote(coll: SyncedCollection, wire: any) {
   }, TX_OPTIONS);
 }
 
-async function applyRemoteDelete(del: { coll: string; id: string; deletedAt: string }) {
+async function applyRemoteDelete(del: { coll: string; id: string; deletedAt: string }, clockOffset = 0) {
   const coll = syncedByName.get(del.coll);
   if (!coll || !isId(del.id)) return;
   const local: any = await rowsOf(coll).findUnique({ where: { id: del.id } });
   if (!local) return;
-  if (isDirty(local) && new Date(local.updatedAt) > new Date(del.deletedAt)) return; // edited here after: keep it
+  if (isDirty(local) && +new Date(local.updatedAt) + clockOffset > +new Date(del.deletedAt)) return; // edited here after: keep it
   // Plain SQL: no tombstone, so this delete isn't pushed back.
   await db().$executeRawUnsafe(`DELETE FROM roninarc.${coll.table} WHERE id = $1`, del.id);
 }
@@ -199,9 +219,10 @@ async function applyProfile(user: any, askedAt?: Date) {
   }
 }
 
-export async function applyPull(data: any, askedAt?: Date) {
-  for (const coll of SYNCED) for (const doc of data.changes?.[coll.name] ?? []) await applyRemote(coll, doc);
-  for (const del of data.deletes ?? []) await applyRemoteDelete(del);
+/** `clockOffset`: the cloud's clock minus this PC's, in ms (see clockOffsets): this PC's own edit times are moved by it before they are compared with the cloud's. */
+export async function applyPull(data: any, askedAt?: Date, clockOffset = 0) {
+  for (const coll of SYNCED) for (const doc of data.changes?.[coll.name] ?? []) await applyRemote(coll, doc, clockOffset);
+  for (const del of data.deletes ?? []) await applyRemoteDelete(del, clockOffset);
   if (data.user) await applyProfile(data.user, askedAt);
 }
 
@@ -306,13 +327,29 @@ async function pushOnce(link: store.LinkRow, userId: string, timeoutFor: () => n
   if (count === 0 && tombstones.length === 0) return false;
 
   const deletes = tombstones.map((t) => ({ coll: t.coll, id: t.docId, deletedAt: t.deletedAt.toISOString() }));
-  const result: any = await withCloud(link, async (api) => (await api.post("/sync/push", { changes, deletes })).data, timeoutFor());
+  let sentAt = pcNow();
+  let receivedAt = sentAt;
+  const answer = await withCloud(
+    link,
+    async (api) => {
+      // This PC's clock, just before sending: the cloud shifts the times in this push by how far it is from its own. A cloud from before
+      // 3.0.0 ignores the field. (A refreshed session sends again, so the time is taken again.)
+      sentAt = pcNow();
+      const response = await api.post("/sync/push", { changes, deletes, clientNow: sentAt.toISOString() });
+      receivedAt = pcNow();
+      return response;
+    },
+    timeoutFor(),
+  );
+  const result: any = answer.data;
+  learnClockOffset(userId, answer.headers?.[SERVER_TIME_HEADER], sentAt, receivedAt);
+  const clockOffset = clockOffsetOf(userId);
 
   for (const r of result.remapped ?? []) await applyRemap(r);
   for (const [name, list] of Object.entries(sent)) await markSynced(syncedByName.get(name)!, list);
   for (const [name, docs] of Object.entries(result.rejected ?? {})) {
     const coll = syncedByName.get(name);
-    if (coll) for (const doc of docs as any[]) await applyRemote(coll, doc);
+    if (coll) for (const doc of docs as any[]) await applyRemote(coll, doc, clockOffset);
   }
   if (tombstones.length) await db().tombstone.updateMany({ where: { id: { in: tombstones.map((t) => t.id) } }, data: { pushed: true } });
   return count + tombstones.length >= PUSH_BATCH;
@@ -376,8 +413,20 @@ function syncRound(key: string): Promise<void> {
       let cursor = link.cursor ? new Date(link.cursor).toISOString() : undefined;
       for (let i = 0; i < 50; i++) {
         const askedAt = new Date();
-        const data: any = await withCloud(link, async (api) => (await api.get("/sync/pull", { params: cursor ? { since: cursor } : {} })).data, timeoutFor());
-        await applyPull(data, askedAt);
+        let sentAt = pcNow();
+        let receivedAt = sentAt;
+        const data: any = await withCloud(
+          link,
+          async (api) => {
+            sentAt = pcNow();
+            const response = await api.get("/sync/pull", { params: cursor ? { since: cursor } : {} });
+            receivedAt = pcNow();
+            return response.data;
+          },
+          timeoutFor(),
+        );
+        learnClockOffset(key, data?.serverTime, sentAt, receivedAt);
+        await applyPull(data, askedAt, clockOffsetOf(key));
         cursor = data.cursor;
         if (!data.hasMore) break;
       }
@@ -623,6 +672,7 @@ export async function unlink(userIdRaw: string) {
     await axios.post(`${cloudApiUrl()}/auth/logout`, { refreshToken: existing.refreshToken }, { timeout: 8000 }).catch(() => {});
     await store.deleteLinks(userId);
   }
+  forgetClockOffset(userId);
   // Everything counts as not yet synced again, and the deletions the cloud never heard of are forgotten.
   for (const coll of SYNCED) await rowsOf(coll).updateMany({ where: { userId }, data: { syncedUpdatedAt: null } });
   await db().tombstone.deleteMany({ where: { userId } });

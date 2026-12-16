@@ -13,12 +13,19 @@ export interface FakeCloud {
   /** How many documents (changes + deletes) each /sync/push request carried, in order. */
   pushes: number[];
   pulls: number;
+  /** The JSON body of every /sync/push request, in order. */
+  bodies: any[];
+  /** What /sync/pull answers (default: nothing changed). */
+  pullAnswer?: () => unknown;
+  /** What /sync/push answers (default: it took nothing and has nothing to say), and the headers it answers with. */
+  pushAnswer?: () => unknown;
+  pushHeaders?: () => Record<string, string>;
   /** Return a status to refuse the n-th push (1-based) with, and optionally do something first. */
   onPush?: (n: number) => Promise<number | undefined> | number | undefined;
 }
 
 export async function withCloud(run: (cloud: FakeCloud) => Promise<void>) {
-  const cloud: FakeCloud = { url: "", pushes: [], pulls: 0 };
+  const cloud: FakeCloud = { url: "", pushes: [], pulls: 0, bodies: [] };
   const server = http.createServer((req, res) => {
     let body = "";
     req.on("data", (chunk) => (body += chunk));
@@ -31,11 +38,15 @@ export async function withCloud(run: (cloud: FakeCloud) => Promise<void>) {
         const parsed = JSON.parse(body);
         const docs = Object.values(parsed.changes ?? {}).reduce((n: number, list: any) => n + list.length, 0) + (parsed.deletes?.length ?? 0);
         cloud.pushes.push(docs);
+        cloud.bodies.push(parsed);
         const refused = await cloud.onPush?.(cloud.pushes.length);
-        return refused ? send(refused, { error: "the cloud refused this push" }) : send(200, EMPTY_PUSH_ANSWER);
+        if (refused) return send(refused, { error: "the cloud refused this push" });
+        for (const [name, value] of Object.entries(cloud.pushHeaders?.() ?? {})) res.setHeader(name, value);
+        return send(200, cloud.pushAnswer ? cloud.pushAnswer() : EMPTY_PUSH_ANSWER);
       }
       if (req.method === "GET" && req.url?.startsWith("/sync/pull")) {
         cloud.pulls++;
+        if (cloud.pullAnswer) return send(200, cloud.pullAnswer());
         return send(200, { serverTime: new Date().toISOString(), cursor: new Date().toISOString(), hasMore: false, changes: {}, deletes: [] });
       }
       send(404, { error: "not found" });

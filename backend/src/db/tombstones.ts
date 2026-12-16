@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { PrismaClient } from "../generated/prisma/client";
 import { newId } from "./ids";
+import { pcNow } from "../shared/clock";
 
 /** Prisma model (camelCase) -> the collection name the sync protocol uses for its tombstones. */
 export const TOMBSTONED = {
@@ -49,7 +50,7 @@ const pick = (row: any, select: Record<string, unknown>) =>
 const lowerFirst = (name: string) => name[0].toLowerCase() + name.slice(1);
 
 async function writeTombstones(tx: any, coll: string, rows: RowRef[]): Promise<void> {
-  const deletedAt = new Date().toISOString();
+  const deletedAt = pcNow().toISOString();
   for (let start = 0; start < rows.length; start += CHUNK) {
     const params: unknown[] = [coll, deletedAt];
     const tuples = rows.slice(start, start + CHUNK).map((row) => {

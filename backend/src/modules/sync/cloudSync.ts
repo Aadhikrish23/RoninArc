@@ -7,6 +7,7 @@ import { findUserById, isUniqueViolation } from "../auth/userStore";
 import { SYNCED, changedAt, rowsOf, syncedByName, type SyncedCollection } from "./syncCollections";
 import { naturalFilters } from "./syncKeys";
 import { fromWire, rowColumns, toWire, unwrap } from "./syncWire";
+import { offsetFromClientNow } from "./syncClock";
 import { moduleLogger } from "../../shared/logging/logger";
 
 const log = moduleLogger("sync");
@@ -21,6 +22,11 @@ const MAX_CLOCK_AHEAD_MS = 5 * 60_000;
 export interface PushBody {
   changes?: Record<string, any[]>;
   deletes?: { coll: string; id: any; deletedAt: any }[];
+  /**
+   * The sending PC's clock when it sent this push (ISO time). Optional: a PC before 3.0.0 doesn't send it. The cloud shifts the push's
+   * times by the difference to its own clock, so a PC whose clock is off still compares fairly with the phone.
+   */
+  clientNow?: unknown;
 }
 
 export interface PushResult {
@@ -51,9 +57,13 @@ async function foreignIds(target: SyncedCollection, ids: unknown[], userId: stri
  * device); the same thing made twice offline is merged; ids that merged away are rewritten in
  * everything that points at them, in this push and in what the cloud already has.
  *
+ * Times from the device are shifted by how far its clock is from the cloud's (`clientNow` against `receivedAt`, when the push reached
+ * the cloud); without a usable `clientNow` they are taken as sent, as before.
+ *
  * No transaction spans the push: each document is its own few statements, as before.
  */
-export async function applyPush(userId: string, body: PushBody): Promise<PushResult> {
+export async function applyPush(userId: string, body: PushBody, receivedAt: Date = new Date()): Promise<PushResult> {
+  const offset = offsetFromClientNow(body.clientNow, receivedAt);
   const result: PushResult = { accepted: {}, rejected: {}, remapped: [], deletesAccepted: [] };
   const remap = new Map<string, string>(); // `${coll}:${from}` -> to
   const total = Object.values(body.changes ?? {}).reduce((n, docs) => n + (Array.isArray(docs) ? docs.length : 0), 0) + (body.deletes?.length ?? 0);
@@ -95,7 +105,8 @@ export async function applyPush(userId: string, body: PushBody): Promise<PushRes
       if (!refsOk) continue;
 
       // A device can't claim a time far in the future to make its version win over every later edit.
-      const sentAt = doc.updatedAt ?? new Date();
+      // The device's time, in the cloud's clock (a document without one is as new as now).
+      const sentAt = doc.updatedAt ? new Date(+doc.updatedAt + offset) : new Date();
       const latest = new Date(Date.now() + MAX_CLOCK_AHEAD_MS);
       const authored = sentAt > latest ? latest : sentAt;
       const sentId: string = doc.id;
@@ -204,9 +215,12 @@ export async function applyPush(userId: string, body: PushBody): Promise<PushRes
     const coll = syncedByName.get(del?.coll);
     const id = unwrap(del?.id);
     if (!coll || !isId(id)) continue;
-    const sentDeletedAt = new Date(unwrap(del.deletedAt) ?? Date.now());
+    const given = unwrap(del.deletedAt);
+    const sentDeletedAt = new Date(given ?? Date.now());
     const latestDelete = new Date(Date.now() + MAX_CLOCK_AHEAD_MS);
-    const deletedAt = Number.isNaN(+sentDeletedAt) ? new Date() : sentDeletedAt > latestDelete ? latestDelete : sentDeletedAt;
+    // The device's time, in the cloud's clock (a delete without one is as new as now).
+    const shifted = given === undefined || given === null ? sentDeletedAt : new Date(+sentDeletedAt + offset);
+    const deletedAt = Number.isNaN(+shifted) ? new Date() : shifted > latestDelete ? latestDelete : shifted;
     const existing = await rowsOf(coll).findUnique({ where: { id } });
     if (!existing) {
       result.deletesAccepted.push(id);

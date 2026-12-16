@@ -10,8 +10,15 @@ export const WEB_PORT = Number(process.env.E2E_WEB_PORT || 5181);
 // RoninArc Cloud for the sync tests: the same backend in cloud mode, its own database.
 export const CLOUD_PORT = Number(process.env.E2E_CLOUD_PORT || 5056);
 export const RESEND_PORT = Number(process.env.E2E_RESEND_PORT || 5097);
+// Two more PC backends for tests/api/sync-clock-skew.spec.ts: one whose clock runs 10 s behind the cloud's, one 10 s ahead
+// (RONINARC_TEST_CLOCK_OFFSET_MS, honoured only outside the packaged app and the cloud).
+export const PC_BEHIND_PORT = Number(process.env.E2E_PC_BEHIND_PORT || 5057);
+export const PC_AHEAD_PORT = Number(process.env.E2E_PC_AHEAD_PORT || 5058);
+export const SKEW_MS = 10_000;
 
 export const API_URL = `http://localhost:${API_PORT}`;
+export const PC_BEHIND_URL = `http://localhost:${PC_BEHIND_PORT}`;
+export const PC_AHEAD_URL = `http://localhost:${PC_AHEAD_PORT}`;
 export const WEB_URL = `http://localhost:${WEB_PORT}`;
 export const MONGO_URL = `mongodb://127.0.0.1:${MONGO_PORT}`;
 // E2E_CLOUD_URL points the sync specs at a cloud that is already running somewhere else (the Render rehearsal service of
@@ -67,6 +74,8 @@ export const LOG_DIR = path.join(os.tmpdir(), "roninarc-e2e-logs");
 export const PG_PORT = Number(process.env.E2E_PG_PORT || 54329);
 export const CLOUD_DATABASE_URL = `postgres://postgres:postgres@127.0.0.1:${PG_PORT}/roninarc_cloud_e2e`;
 export const PC_PGLITE_DIR = path.join(__dirname, ".tmp", "pc-pg");
+export const PC_BEHIND_PGLITE_DIR = path.join(__dirname, ".tmp", "pc-behind-pg");
+export const PC_AHEAD_PGLITE_DIR = path.join(__dirname, ".tmp", "pc-ahead-pg");
 
 // Which engine the PC backend runs on in the suite. Default: PGlite in a folder (fast). E2E_PC_ENGINE=postgres runs it on a
 // real PostgreSQL server like the packaged app does: a second database on the suite's Postgres server (fresh every run).

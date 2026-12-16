@@ -30,6 +30,11 @@ export const syncSchemas: Record<string, Schema> = {
   SyncPushRequest: {
     type: "object",
     properties: {
+      clientNow: {
+        ...dateTime,
+        description:
+          "The sender's clock when it sent this push (optional; PCs before 3.0.0 don't send it). The cloud shifts the times in this push by the difference to its own clock (ignored beyond 24 hours), so a device whose clock is off still compares fairly with the phone.",
+      },
       changes: docsByCollection,
       deletes: {
         type: "array",
@@ -166,7 +171,8 @@ const cloudPaths = {
     post: {
       tags,
       summary: "Send a device's changes",
-      description: "Newer change wins (by when it was made); the same thing created on two devices is merged and reported in `remapped`.",
+      description:
+        "Newer change wins (by when it was made, in the cloud's clock: see `clientNow`); the same thing created on two devices is merged and reported in `remapped`. The answer carries the cloud's clock in the `X-RoninArc-Server-Time` header.",
       security: bearerAuth,
       requestBody: jsonBody(ref("SyncPushRequest"), { changes: {}, deletes: [] }),
       responses: {

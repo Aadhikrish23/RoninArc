@@ -1,6 +1,7 @@
 import type { Collection } from "../../generated/prisma/client";
 import { db, type Db } from "../../db/client";
 import { isId } from "../../db/ids";
+import { pcNow } from "../../shared/clock";
 
 /** One row of the collections table, as Prisma returns it. */
 export type CollectionRow = Collection;
@@ -53,7 +54,7 @@ export function userCollectionRows(userId: string, newestFirst = false): Promise
 export async function addGameId(userId: string, collectionId: string, gameId: string): Promise<boolean> {
   const { count } = await db().collection.updateMany({
     where: { id: collectionId, userId, NOT: { gameIds: { has: gameId } } },
-    data: { gameIds: { push: gameId }, updatedAt: new Date() },
+    data: { gameIds: { push: gameId }, updatedAt: pcNow() },
   });
   return count > 0;
 }
@@ -65,7 +66,7 @@ export async function removeGameId(userId: string, collectionId: string, gameId:
     collectionId,
     userId,
     gameId,
-    new Date().toISOString(),
+    pcNow().toISOString(),
   );
   return count > 0;
 }
@@ -76,7 +77,7 @@ export async function removeGameFromAllCollections(userId: string, gameId: strin
     `UPDATE roninarc.collections SET game_ids = array_remove(game_ids, $2::text), updated_at = $3::timestamptz WHERE user_id = $1 AND $2::text = ANY(game_ids)`,
     userId,
     gameId,
-    new Date().toISOString(),
+    pcNow().toISOString(),
   );
 }
 
@@ -86,6 +87,6 @@ export async function addGameToCollections(userId: string, collectionIds: string
   if (ids.length === 0 || !isId(userId)) return;
   await db().collection.updateMany({
     where: { id: { in: ids }, userId, NOT: { gameIds: { has: gameId } } },
-    data: { gameIds: { push: gameId }, updatedAt: new Date() },
+    data: { gameIds: { push: gameId }, updatedAt: pcNow() },
   });
 }

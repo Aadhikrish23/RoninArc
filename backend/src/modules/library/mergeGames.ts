@@ -1,5 +1,6 @@
 import { db } from "../../db/client";
 import { touch } from "../../db/touch";
+import { pcNow } from "../../shared/clock";
 import { gameJson, type GameRow } from "./gameStore";
 import AppError from "../../shared/errors/AppError";
 
@@ -61,7 +62,7 @@ export async function mergeGames(userId: string, keepId: string, otherId: string
         userId,
         otherId,
         keepId,
-        new Date().toISOString(),
+        pcNow().toISOString(),
       );
       await tx.game.update({ where: { id: keep.id }, data: touch(mergedFields(keep, other)) as never });
       await hooks.beforeDelete?.();

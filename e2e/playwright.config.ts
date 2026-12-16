@@ -1,6 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 import { CLOUD_AI_LIMIT, CLOUD_PORT, CLOUD_URL, LOCAL_CLOUD_URL, RESEND_PORT, RESEND_URL } from "./env";
 import { CLOUD_DATABASE_URL, PC_DATABASE_URL, PC_ENGINE, PC_PGLITE_DIR, PG_PORT } from "./env";
+import { PC_AHEAD_PGLITE_DIR, PC_AHEAD_PORT, PC_AHEAD_URL, PC_BEHIND_PGLITE_DIR, PC_BEHIND_PORT, PC_BEHIND_URL, SKEW_MS } from "./env";
 import { API_PORT, API_URL, BACKEND_SENTRY_DSN, BROWSER_SENTRY_DSN, LOG_DIR, MONGO_PORT, IGDB_PORT, SENTRY_PORT, WEB_PORT, WEB_URL } from "./env";
 
 export default defineConfig({
@@ -113,6 +114,42 @@ export default defineConfig({
         NODE_ENV: "test",
       },
     },
+    // Two more PCs (same build, local mode, their own PGlite folder) whose clocks are wrong, for tests/api/sync-clock-skew.spec.ts. They
+    // reuse the build the first backend makes, so they start after it. Not the packaged app and not the cloud, so the test clock applies.
+    ...(
+      [
+        { name: "pc-clock-behind", port: PC_BEHIND_PORT, url: PC_BEHIND_URL, dir: PC_BEHIND_PGLITE_DIR, offset: -SKEW_MS },
+        { name: "pc-clock-ahead", port: PC_AHEAD_PORT, url: PC_AHEAD_URL, dir: PC_AHEAD_PGLITE_DIR, offset: SKEW_MS },
+      ] as const
+    ).map((pc) => ({
+      name: pc.name,
+      command: `node ../e2e/servers/reset-dir.mjs "${pc.dir}" && node ../e2e/servers/after.mjs ${API_URL}/health node dist/server.js`,
+      cwd: "../backend",
+      url: `${pc.url}/health`,
+      reuseExistingServer: false,
+      timeout: 300_000,
+      env: {
+        PORT: String(pc.port),
+        RATE_LIMIT_MULTIPLIER: "1000",
+        PGLITE_DIR: pc.dir,
+        RONINARC_TEST_CLOCK_OFFSET_MS: String(pc.offset),
+        ALLOWED_ORIGIN: WEB_URL,
+        JWT_SECRET: "roninarc-e2e-secret",
+        IGDB_BASE_URL: `http://127.0.0.1:${IGDB_PORT}`,
+        IGDB_API_KEY: "e2e-key",
+        IGDB_CALL_GAP_MS: "0",
+        AI_PROVIDER: "ollama",
+        MOCK_LLM: "true",
+        OLLAMA_BASE_URL: "http://127.0.0.1:9",
+        OLLAMA_MODEL: "e2e-mock",
+        OLLAMA_TIMEOUT: "3000",
+        STEAM_API_KEY: "",
+        CLOUD_API_URL: CLOUD_URL,
+        LOG_DIR: `${LOG_DIR}-${pc.name}`,
+        LOG_LEVEL: "info",
+        NODE_ENV: "test",
+      },
+    })),
     {
       // RoninArc Cloud: the same build in cloud mode, with its own database and a mock email API.
       name: "cloud",
