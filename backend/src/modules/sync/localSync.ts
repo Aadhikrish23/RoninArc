@@ -14,11 +14,16 @@ import * as store from "./syncStore";
 
 const log = moduleLogger("sync");
 
-const PUSH_BATCH = 1000;
+// The cloud does several queries per pushed document, so a request of a thousand took longer than the PC waited (every round timed out
+// while the cloud had applied the push, nothing was marked synced, and the pull never ran). A hundred finish in a few seconds even on a
+// free-plan cloud; a round sends up to MAX_PUSH_BATCHES of them, so a first sync of a few thousand documents is still one round.
+const PUSH_BATCH = 100;
+const MAX_PUSH_BATCHES = 100; // 10,000 documents a round
 const SYNC_EVERY_MS = 60_000;
 const AFTER_CHANGE_MS = 4_000;
 const HTTP_TIMEOUT_MS = 20_000;
 const CLOUD_WAKE_TIMEOUT_MS = 90_000;
+const ROUND_CALL_TIMEOUT_MS = 30_000;
 
 /* ------------------------------------------------------------------ */
 /* Talking to the cloud                                                 */
@@ -41,8 +46,8 @@ function cloudError(error: any, fallback: string): AppError {
 }
 
 /** A cloud call with this PC's session, refreshing it once when it has expired. */
-async function withCloud<T>(link: { id: string; accessToken: string; refreshToken: string }, call: (api: AxiosInstance) => Promise<T>): Promise<T> {
-  const api = http();
+async function withCloud<T>(link: { id: string; accessToken: string; refreshToken: string }, call: (api: AxiosInstance) => Promise<T>, timeout = HTTP_TIMEOUT_MS): Promise<T> {
+  const api = http(timeout);
   api.defaults.headers.common.Authorization = `Bearer ${link.accessToken}`;
   try {
     return await call(api);
@@ -272,7 +277,20 @@ async function markSynced(coll: SyncedCollection, sent: { id: string; updatedAt:
   );
 }
 
-async function pushOnce(link: store.LinkRow, userId: string): Promise<boolean> {
+/**
+ * How long each cloud call of one round waits. The first call may be the one that wakes a sleeping free-plan cloud (it takes up to
+ * about a minute), so it gets the long wait; once the cloud has answered it is awake and a call that takes more than 30 s is a real stall.
+ */
+export function roundTimeouts(): () => number {
+  let first = true;
+  return () => {
+    const timeout = first ? CLOUD_WAKE_TIMEOUT_MS : ROUND_CALL_TIMEOUT_MS;
+    first = false;
+    return timeout;
+  };
+}
+
+async function pushOnce(link: store.LinkRow, userId: string, timeoutFor: () => number): Promise<boolean> {
   const changes: Record<string, any[]> = {};
   const sent: Record<string, { id: string; updatedAt: Date }[]> = {};
   let count = 0;
@@ -288,7 +306,7 @@ async function pushOnce(link: store.LinkRow, userId: string): Promise<boolean> {
   if (count === 0 && tombstones.length === 0) return false;
 
   const deletes = tombstones.map((t) => ({ coll: t.coll, id: t.docId, deletedAt: t.deletedAt.toISOString() }));
-  const result: any = await withCloud(link, async (api) => (await api.post("/sync/push", { changes, deletes })).data);
+  const result: any = await withCloud(link, async (api) => (await api.post("/sync/push", { changes, deletes })).data, timeoutFor());
 
   for (const r of result.remapped ?? []) await applyRemap(r);
   for (const [name, list] of Object.entries(sent)) await markSynced(syncedByName.get(name)!, list);
@@ -322,11 +340,13 @@ function syncRound(key: string): Promise<void> {
     const link = await store.findLink(key);
     if (!link || link.needsSignIn) return;
     try {
-      for (let i = 0; i < 50 && (await pushOnce(link, key)); i++);
+      const timeoutFor = roundTimeouts();
+      // Each batch is marked synced as soon as the cloud has taken it: a later batch that fails leaves the earlier ones done.
+      for (let i = 0; i < MAX_PUSH_BATCHES && (await pushOnce(link, key, timeoutFor)); i++);
       let cursor = link.cursor ? new Date(link.cursor).toISOString() : undefined;
       for (let i = 0; i < 50; i++) {
         const askedAt = new Date();
-        const data: any = await withCloud(link, async (api) => (await api.get("/sync/pull", { params: cursor ? { since: cursor } : {} })).data);
+        const data: any = await withCloud(link, async (api) => (await api.get("/sync/pull", { params: cursor ? { since: cursor } : {} })).data, timeoutFor());
         await applyPull(data, askedAt);
         cursor = data.cursor;
         if (!data.hasMore) break;
