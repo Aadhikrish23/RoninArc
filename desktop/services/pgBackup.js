@@ -23,6 +23,7 @@ function folderSize(dir) {
   return total;
 }
 
+// Keep the filter: on Node 22 (the app's Electron) cpSync without one garbles or crashes on non-ASCII paths.
 function copyCluster(from, to) {
   fs.cpSync(from, to, { recursive: true, filter: (source) => !SKIP.has(path.basename(source)) });
 }

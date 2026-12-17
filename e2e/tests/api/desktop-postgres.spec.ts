@@ -363,7 +363,7 @@ test.describe("server lifecycle (postgres.js)", () => {
     const dataDir = path.join(odd, "pgdata");
     const oddBin = path.join(odd, "postgres-bin");
     fs.mkdirSync(odd, { recursive: true });
-    fs.cpSync(binDir, oddBin, { recursive: true });
+    await fs.promises.cp(binDir, oddBin, { recursive: true }); // not cpSync: on Node 22 it garbles a non-ASCII destination
     const roots = [junctionRoot()];
 
     const handle = await postgres.startPostgres({ dataDir, binDir: oddBin, roots, logFile: path.join(root, "postgres.log") });
@@ -570,7 +570,7 @@ test.describe("start through pg_ctl (administrator rights)", () => {
     const odd = path.join(root, "データ Данные 数据");
     const oddBin = path.join(odd, "postgres-bin");
     fs.mkdirSync(odd, { recursive: true });
-    fs.cpSync(binDir, oddBin, { recursive: true });
+    await fs.promises.cp(binDir, oddBin, { recursive: true }); // not cpSync: on Node 22 it garbles a non-ASCII destination
     const blocker = net.createServer();
     await new Promise<void>((resolve) => blocker.listen(0, "127.0.0.1", () => resolve()));
     const busy = (blocker.address() as net.AddressInfo).port;
@@ -624,9 +624,9 @@ test.describe("start through pg_ctl (administrator rights)", () => {
 
 test.describe("cold-copy backup (pgBackup.js)", () => {
   test("backup, change, restore: the restored folder starts with the backed-up data @positive", async () => {
-    const root = fresh("userdata");
+    const root = path.join(fresh("userdata"), "Jürgen データ"); // a Windows user name with other characters
     const dataDir = path.join(root, "pgdata");
-    const options = { dataDir, binDir };
+    const options = { dataDir, binDir, roots: [junctionRoot()] };
     let handle = await postgres.startPostgres(options);
     started.push(handle);
     await query(handle, "create table saved (n int); insert into saved select generate_series(1, 1000)");
