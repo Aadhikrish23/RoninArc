@@ -11,6 +11,8 @@
 //     the default `postgres` database (no CREATE DATABASE)
 //   - a fresh free port at every start (a fixed one can be taken; a listener on 0.0.0.0 does not block 127.0.0.1)
 //   - stop with `pg_ctl stop -m fast` (0.15 s). Node's child.kill() is TerminateProcess on Windows: a crash, not a stop
+//   - postgres.exe refuses to run with administrator rights ("run as administrator", or UAC switched off), unlike initdb.exe
+//     which drops them itself. Then, and only then, it is started through `pg_ctl start`, which gives it a restricted token
 //   - postgres.exe and initdb.exe read their command line in the ANSI code page: a data folder with other characters
 //     in its name is reached through an ASCII directory junction (no admin rights needed)
 const { spawn, spawnSync } = require("node:child_process");
@@ -370,6 +372,132 @@ function probeSelectOne({ port, password, timeoutMs = 5000 }) {
   });
 }
 
+// ── Starting with administrator rights ──────────────────────────────────────────
+
+/** What postgres.exe prints (over two lines) before it exits when its token has administrator rights. */
+const ADMIN_REFUSAL = /administrative permissions is not/i;
+
+/** Set once postgres.exe has refused this process's rights: every later start goes straight through pg_ctl. */
+let needsRestrictedStart = false;
+
+/** High or System integrity level (the group SIDs are the same in every Windows language). Asked only after a failed start. */
+function isElevated() {
+  try {
+    const whoami = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "whoami.exe");
+    return /S-1-16-(12288|16384)\b/.test(spawnSync(whoami, ["/groups"], { windowsHide: true, encoding: "utf8" }).stdout || "");
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * `pg_ctl start -w`: pg_ctl runs postgres (through cmd.exe, with the output appended to `logFile`) under a token without
+ * administrator rights, and exits once the server accepts connections or has died. All paths must be ASCII.
+ * Returns { child, result }: `child` is pg_ctl (killing its tree ends a start that is still going on), `result` resolves to
+ * { code, output }. Its streams are dropped when it exits, because the server inherits the pipe handles and keeps them open.
+ */
+function pgCtlStart({ pgCtl, dataDir, logFile, args, timeoutSeconds = 60 }) {
+  const options = args.map((arg) => (/\s/.test(arg) ? `"${arg}"` : arg)).join(" ");
+  const child = spawn(pgCtl, ["start", "-D", dataDir, "-l", logFile, "-o", options, "-w", "-t", String(timeoutSeconds)], { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+  let output = "";
+  child.stdout.on("data", (chunk) => (output += chunk));
+  child.stderr.on("data", (chunk) => (output += chunk));
+  const result = new Promise((resolve) => {
+    child.once("error", (error) => resolve({ code: null, output: error.message, error }));
+    child.once("exit", (code) =>
+      setTimeout(() => {
+        child.stdout.destroy();
+        child.stderr.destroy();
+        resolve({ code, output: output.trim() });
+      }, 50),
+    );
+  });
+  return { child, result };
+}
+
+/** The first and fourth lines of <data>/postmaster.pid: the server's PID and port. Null when there is no readable file. */
+function postmasterInfo(dataDir) {
+  const lines = readFrom(path.join(dataDir, "postmaster.pid")).split(/\r?\n/);
+  return Number(lines[0]) > 0 ? { pid: Number(lines[0]), port: Number(lines[3]) } : null;
+}
+
+const WATCHER = `
+const fs = require("node:fs");
+const { spawnSync } = require("node:child_process");
+const { parent, pid, pgCtl, dataDir, pidFile } = JSON.parse(process.env.ROINARC_PG_WATCH);
+const alive = (p) => { try { process.kill(p, 0); return true; } catch (e) { return e.code === "EPERM"; } };
+setInterval(() => {
+  if (!alive(pid)) process.exit(0);
+  if (alive(parent)) return;
+  try {
+    if (Number(fs.readFileSync(pidFile, "utf8").split("\\n")[0]) === pid) spawnSync(pgCtl, ["stop", "-D", dataDir, "-m", "fast", "-w", "-t", "15"], { windowsHide: true, stdio: "ignore" });
+  } catch {}
+  process.exit(0);
+}, 300);
+`;
+
+/**
+ * A server started by pg_ctl is not this process's child, so Windows does not end it when this process crashes or is killed.
+ * A small watcher process does: it stops that one server (same PID in postmaster.pid) with `pg_ctl stop -m fast` once this
+ * process is gone, and exits by itself when the server stops. It is started through a launcher that exits at once, so that
+ * "kill the process tree" on this process does not take the watcher with it.
+ */
+function watchServer({ pid, pgCtl, dataDir, realDataDir = dataDir }) {
+  const launcher = `require("node:child_process").spawn(process.execPath, ["-e", process.env.ROINARC_PG_WATCHER], { detached: true, stdio: "ignore", windowsHide: true }).unref();`;
+  const env = {
+    ...process.env,
+    ELECTRON_RUN_AS_NODE: "1", // in the app, execPath is RoninArc.exe: run it as plain Node
+    ROINARC_PG_WATCHER: WATCHER,
+    ROINARC_PG_WATCH: JSON.stringify({ parent: process.pid, pid, pgCtl, dataDir, pidFile: path.join(realDataDir, "postmaster.pid") }),
+  };
+  const child = spawn(process.execPath, ["-e", launcher], { detached: true, stdio: "ignore", windowsHide: true, cwd: os.tmpdir(), env });
+  child.on("error", () => undefined); // without a watcher, the next start still finds and stops a server left behind
+  child.unref();
+}
+
+/**
+ * Opens the server log for appending, or returns null when another program holds it. A server started through pg_ctl writes
+ * through cmd.exe, which lets nobody else write the file: cmd.exe is a moment late to let go after a stop (so: wait a little),
+ * and a server left running keeps it for good.
+ */
+async function openLog(file, waitMs = 2000) {
+  for (const t0 = Date.now(); ; await sleep(50)) {
+    try {
+      return fs.openSync(file, "a");
+    } catch (err) {
+      if (err.code !== "EBUSY" && err.code !== "EPERM") throw err;
+      if (Date.now() - t0 >= waitMs) return null;
+    }
+  }
+}
+
+/**
+ * Ends a start that did not finish: that attempt's processes only (by PID, or by its own port in postmaster.pid).
+ * A server started through pg_ctl is asked to stop instead of being killed: a tree kill while the server is creating a
+ * worker process can miss that worker, which would then stay behind and keep the log file. So wait (it takes moments) for
+ * the server to name itself in postmaster.pid; only a start that never gets there, or does not stop, is killed.
+ */
+function killAttempt(instance) {
+  const kill = (pid) => {
+    if (pid && pidAlive(pid)) spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], { windowsHide: true });
+  };
+  if (!instance.restricted) return kill(instance.child.pid);
+  const ours = () => {
+    const server = postmasterInfo(instance.realDataDir);
+    return server && server.port === instance.port && pidAlive(server.pid) ? server : null;
+  };
+  let server = ours();
+  for (let i = 0; !server && i < 100 && pidAlive(instance.child.pid); i++) {
+    sleepSync(50);
+    server = ours();
+  }
+  if (server) {
+    spawnSync(path.join(instance.binDir, "bin", "pg_ctl.exe"), ["stop", "-D", instance.dataDir, "-m", "fast", "-w", "-t", "10"], { windowsHide: true, timeout: 15_000 });
+    kill(server.pid); // only if the stop did not work
+  }
+  kill(instance.child.pid); // pg_ctl, if it is still waiting: cmd.exe and postgres are in its tree
+}
+
 // ── Running servers ─────────────────────────────────────────────────────────────
 
 /** Servers this process started and has not stopped. */
@@ -387,12 +515,12 @@ function stopInstance(instance, timeoutSeconds = 15) {
   instance.stopping = true;
   let graceful = true;
   let detail = "";
-  if (!instance.ready && pidAlive(instance.pid)) {
+  if (!instance.ready && (instance.restricted || pidAlive(instance.pid))) {
     // Still starting (maybe in crash recovery): there is no clean stop to ask for yet, and ending it is safe.
     graceful = false;
-    spawnSync("taskkill", ["/PID", String(instance.pid), "/T", "/F"], { windowsHide: true });
+    killAttempt(instance);
     for (let i = 0; i < 60 && pidAlive(instance.pid); i++) sleepSync(50);
-  } else if (pidAlive(instance.pid)) {
+  } else if (instance.ready && pidAlive(instance.pid)) {
     const result = spawnSync(
       path.join(instance.binDir, "bin", "pg_ctl.exe"),
       ["stop", "-D", instance.dataDir, "-m", "fast", "-w", "-t", String(timeoutSeconds)],
@@ -424,10 +552,13 @@ function stopServerOn(cluster, timeoutSeconds = 15) {
   return { ok: result.status === 0 && !fs.existsSync(path.join(cluster.realDataDir, "postmaster.pid")), detail };
 }
 
+const leftoverNote = (outcome) => `${new Date().toISOString()} [roninarc] a server from an earlier run was still using this folder; pg_ctl stop -m fast: ${outcome}\n`;
+
 /**
  * Starts the server. Makes the cluster first if there is none. Picks a free port on 127.0.0.1 (or tries `port` first), and
  * if postgres cannot bind it or exits early, tries again with a new one, up to 3 times. Resolves when the server logs that
- * it accepts connections AND a real `select 1` with the install's password succeeds.
+ * it accepts connections AND a real `select 1` with the install's password succeeds. With administrator rights the server is
+ * started through pg_ctl (see above); `restrictedStart: true` does that without them too (tests).
  *
  *   dataDir     <userData>/pgdata
  *   binDir      the postgres-bin folder (resources/postgres-bin when packaged)
@@ -458,22 +589,57 @@ async function startPostgres(options = {}) {
 
   let lastProblem = "";
   let orphanStopTried = false;
+  let noteLeftover = false;
+  let restricted = Boolean(options.restrictedStart) || needsRestrictedStart;
+  const pgCtl = path.join(cluster.binDir, "bin", "pg_ctl.exe");
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     if (generation !== stopGeneration) throw closing();
     const port = attempt === 1 && preferredPort ? preferredPort : await freePort();
-    const fd = fs.openSync(log, "a");
+    // With pg_ctl a server left running on this folder must be stopped BEFORE starting: `pg_ctl start -w` can take that
+    // server's "ready" for the new one's and report success before the new one has even found the lock file.
+    const left = restricted ? postmasterInfo(cluster.realDataDir) : null;
+    if (left && pidAlive(left.pid) && stopServerOn(cluster).ok) noteLeftover = true;
+    const fd = await openLog(log);
+    if (fd === null) {
+      // Held by a server left running on this folder (see openLog). The same answer as for its lock file below, once.
+      if (!orphanStopTried && postmasterInfo(cluster.realDataDir)) {
+        orphanStopTried = true;
+        const stopped = stopServerOn(cluster);
+        const free = stopped.ok ? await openLog(log) : null;
+        if (free !== null) {
+          fs.writeSync(free, leftoverNote("stopped it"));
+          fs.closeSync(free);
+          attempt--;
+          continue;
+        }
+      }
+      throw new Error(`The database log ${log} is in use by another program, possibly a database server that is still running.`);
+    }
+    if (noteLeftover) {
+      noteLeftover = false;
+      fs.writeSync(fd, leftoverNote("stopped it"));
+    }
     const offset = fs.fstatSync(fd).size;
-    const args = ["-D", cluster.dataDir, "-p", String(port), ...SETTINGS.flatMap((setting) => ["-c", setting])];
+    const flags = ["-p", String(port), ...SETTINGS.flatMap((setting) => ["-c", setting])];
     if (generation !== stopGeneration) {
       fs.closeSync(fd);
       throw closing();
     }
-    const child = spawn(path.join(cluster.binDir, "bin", "postgres.exe"), args, { stdio: ["ignore", fd, fd], windowsHide: true });
-    fs.closeSync(fd);
+    let child;
+    let launch = null;
+    if (restricted) {
+      fs.closeSync(fd); // cmd.exe opens the log itself
+      launch = pgCtlStart({ pgCtl, dataDir: cluster.dataDir, logFile: asciiPath(log, "log", roots), args: flags, timeoutSeconds: Math.ceil(readyTimeoutMs / 1000) });
+      child = launch.child;
+    } else {
+      child = spawn(path.join(cluster.binDir, "bin", "postgres.exe"), ["-D", cluster.dataDir, ...flags], { stdio: ["ignore", fd, fd], windowsHide: true });
+      fs.closeSync(fd);
+    }
 
     const instance = {
       child,
-      pid: child.pid,
+      pid: child.pid, // with pg_ctl: pg_ctl's own until the server is ready, then the server's
+      restricted,
       port,
       password: cluster.password,
       dataDir: cluster.dataDir,
@@ -485,24 +651,49 @@ async function startPostgres(options = {}) {
       ready: false,
       handedOut: false,
       exited: null,
-      options: { dataDir, binDir, passwordFile, logFile, onExit, roots, readyTimeoutMs },
+      options: { dataDir, binDir, passwordFile, logFile, onExit, roots, readyTimeoutMs, restrictedStart: options.restrictedStart },
     };
     running.add(instance);
-    child.on("exit", (code) => {
+    const ended = (code) => {
       instance.exited = { code };
       running.delete(instance);
       // Only a server the caller already holds can "stop unexpectedly". An attempt this loop is still judging (a port that
       // could not be bound, a failed test query) is the loop's business: it retries or throws, and the caller hears of it then.
       if (instance.handedOut && typeof onExit === "function") onExit({ code, unexpected: !instance.stopping });
-    });
+    };
     let spawnError = null;
-    child.on("error", (err) => (spawnError = err));
+    let launched = null; // what pg_ctl answered
+    if (launch) launch.result.then((result) => ((launched = result), (spawnError = result.error || null)));
+    else {
+      child.on("exit", ended);
+      child.on("error", (err) => (spawnError = err));
+    }
 
     // Wait for "ready to accept connections" (or an early death), then for a real query.
     let ready = false;
     const waitStart = Date.now();
-    while (Date.now() - waitStart < readyTimeoutMs) {
+    while (Date.now() - waitStart < readyTimeoutMs + (launch ? 5000 : 0)) {
       if (spawnError || generation !== stopGeneration) break;
+      if (launch) {
+        if (!launched) {
+          await sleep(10);
+          continue;
+        }
+        const server = postmasterInfo(cluster.realDataDir);
+        if (launched.code === 0 && server && server.port === port && pidAlive(server.pid)) {
+          ready = true;
+          instance.pid = server.pid;
+          // Not our child, so its end is noticed by looking (the exit code is not known).
+          const monitor = setInterval(() => {
+            if (pidAlive(server.pid)) return;
+            clearInterval(monitor);
+            ended(null);
+          }, 250);
+          monitor.unref();
+          watchServer({ pid: server.pid, pgCtl, dataDir: cluster.dataDir, realDataDir: cluster.realDataDir });
+        } else instance.exited = { code: launched.code };
+        break;
+      }
       const text = readFrom(log, offset);
       if (text.includes("database system is ready to accept connections")) {
         ready = true;
@@ -514,7 +705,8 @@ async function startPostgres(options = {}) {
     if (generation !== stopGeneration) {
       // The app is quitting: end this attempt (stopPostgres may have been called before the process was registered as ready).
       instance.stopping = true;
-      if (child.pid && pidAlive(child.pid)) spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { windowsHide: true });
+      if (ready) stopInstance(instance);
+      else killAttempt(instance);
       running.delete(instance);
       throw closing();
     }
@@ -541,22 +733,30 @@ async function startPostgres(options = {}) {
         return handle;
       } catch (err) {
         if (generation !== stopGeneration) {
-          instance.stopping = true;
-          if (child.pid && pidAlive(child.pid)) spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { windowsHide: true });
-          running.delete(instance);
+          stopInstance(instance);
           throw closing();
         }
         lastProblem = `The server started but a test query failed: ${err.message}`;
       }
     } else {
-      lastProblem = spawnError ? `Could not run postgres.exe: ${spawnError.message}` : lastLines(readFrom(log, offset)) || "postgres.exe stopped without saying why.";
+      const said = [launched?.output, lastLines(readFrom(log, offset))].filter(Boolean).join("\n");
+      lastProblem = spawnError ? `Could not run ${launch ? "pg_ctl.exe" : "postgres.exe"}: ${spawnError.message}` : said || "postgres.exe stopped without saying why.";
     }
 
     // This attempt failed: make sure the process is gone (only this PID), then decide whether another port could help.
-    instance.stopping = true;
-    if (child.pid && pidAlive(child.pid)) spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { windowsHide: true });
+    if (ready) stopInstance(instance);
+    else {
+      instance.stopping = true;
+      killAttempt(instance);
+    }
     running.delete(instance);
     const text = readFrom(log, offset);
+    if (!restricted && !ready && instance.exited && (ADMIN_REFUSAL.test(text) || isElevated())) {
+      restricted = needsRestrictedStart = true;
+      fs.appendFileSync(log, `${new Date().toISOString()} [roninarc] running with administrator rights: starting the server through pg_ctl\n`);
+      attempt--; // this was not a failed try
+      continue;
+    }
     if (/lock file "postmaster\.pid" already exists/i.test(text) && /Is another postmaster/i.test(text)) {
       // The usual cause: this app's main process died (a crash) and left its own postgres.exe running on this very folder. Ask
       // THAT server to stop (pg_ctl on this data folder, never by name or port) and start again, once. A server that does not
@@ -564,7 +764,7 @@ async function startPostgres(options = {}) {
       if (!orphanStopTried) {
         orphanStopTried = true;
         const stopped = stopServerOn(cluster);
-        fs.appendFileSync(log, `${new Date().toISOString()} [roninarc] a server from an earlier run was still using this folder; pg_ctl stop -m fast: ${stopped.ok ? "stopped it" : `did not stop it (${stopped.detail})`}\n`);
+        fs.appendFileSync(log, leftoverNote(stopped.ok ? "stopped it" : `did not stop it (${stopped.detail})`));
         if (stopped.ok) {
           attempt--; // this was not a failed try of the new server
           continue;
@@ -585,4 +785,4 @@ function stopPostgres() {
   return [...running].map((instance) => stopInstance(instance));
 }
 
-module.exports = { startPostgres, stopPostgres, ensureCluster, probeSelectOne, asciiPath, freePort, SETTINGS, USER, DATABASE, INIT_DONE };
+module.exports = { pgCtlStart, watchServer, postmasterInfo, ADMIN_REFUSAL, startPostgres, stopPostgres, ensureCluster, probeSelectOne, asciiPath, freePort, SETTINGS, USER, DATABASE, INIT_DONE };

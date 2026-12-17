@@ -29,9 +29,17 @@ async function startEmbedded() {
     onError: () => undefined,
   });
   await server.initialise();
-  await server.start();
+  // On Windows not server.start(): postgres.exe refuses administrator rights (see pg-ctl-server.mjs).
+  let stopServer;
+  if (process.platform === "win32") {
+    const { startWithPgCtl } = await import("./pg-ctl-server.mjs");
+    stopServer = await startWithPgCtl({ dataDir, port });
+  } else {
+    await server.start();
+    stopServer = () => server.stop().catch(() => undefined);
+  }
   return async () => {
-    await server.stop().catch(() => undefined);
+    await stopServer();
     rmSync(dataDir, { recursive: true, force: true });
   };
 }

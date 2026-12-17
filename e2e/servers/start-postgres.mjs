@@ -29,10 +29,18 @@ try {
     onError: (message) => console.error("[e2e] postgres:", message),
   });
   await server.initialise();
-  await server.start();
-  await server.createDatabase(database);
-  await server.createDatabase(pcDatabase);
-  stopServer = () => server.stop();
+  if (process.platform === "win32") {
+    // Not server.start(): postgres.exe refuses administrator rights (see backend/scripts/pg-ctl-server.mjs).
+    const { startWithPgCtl, createDatabase } = await import("../../backend/scripts/pg-ctl-server.mjs");
+    stopServer = await startWithPgCtl({ dataDir, port });
+    await createDatabase(port, "postgres", database);
+    await createDatabase(port, "postgres", pcDatabase);
+  } else {
+    await server.start();
+    await server.createDatabase(database);
+    await server.createDatabase(pcDatabase);
+    stopServer = () => server.stop();
+  }
 } catch (error) {
   console.error(`[e2e] embedded-postgres did not start (${error?.message ?? error}); trying Docker's postgres:17`);
   const name = `roninarc-e2e-pg-${process.pid}`;

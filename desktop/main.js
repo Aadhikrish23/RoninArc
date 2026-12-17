@@ -198,7 +198,7 @@ async function startEmbeddedPostgres() {
       debugLog("[postgres] exited with code", code);
       if (!unexpected || quitting) return;
       postgresServer = null;
-      reportCrash({ message: `The database stopped unexpectedly (exit code ${code}).`, where: "postgres.exit", level: "fatal" });
+      reportCrash({ message: `The database stopped unexpectedly (exit code ${code ?? "unknown"}).`, where: "postgres.exit", level: "fatal" });
     },
   });
   debugLog(`startEmbeddedPostgres: ready on port ${postgresServer.port}, pid ${postgresServer.pid}, ${postgresServer.created ? "new database folder, " : ""}${Date.now() - started} ms`);

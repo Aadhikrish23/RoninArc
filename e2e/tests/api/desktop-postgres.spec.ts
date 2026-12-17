@@ -284,13 +284,15 @@ test.describe("server lifecycle (postgres.js)", () => {
     // Started detached, because Node's own children are killed with their parent on Windows, which is not the case being tested.
     const cluster = await postgres.ensureCluster(options.dataDir, { binDir });
     const port = await postgres.freePort();
-    const orphan = spawn(path.join(cluster.binDir, "bin", "postgres.exe"), ["-D", cluster.dataDir, "-p", String(port), ...postgres.SETTINGS.flatMap((setting: string) => ["-c", setting])], {
-      detached: true,
-      stdio: "ignore",
-      windowsHide: true,
+    // Started through pg_ctl, which also works with administrator rights (CI) and leaves the server without a parent.
+    const orphan = postgres.pgCtlStart({
+      pgCtl: path.join(cluster.binDir, "bin", "pg_ctl.exe"),
+      dataDir: cluster.dataDir,
+      logFile: path.join(root, "orphan.log"), // its own: the lock file is what the next start must notice
+      args: ["-p", String(port), ...postgres.SETTINGS.flatMap((setting: string) => ["-c", setting])],
     });
-    orphan.unref();
-    const info = { pid: orphan.pid as number, port };
+    expect((await orphan.result).code).toBe(0);
+    const info = { pid: postgres.postmasterInfo(cluster.realDataDir).pid as number, port };
     try {
       const handle = { port: info.port, password: cluster.password };
       await expect.poll(() => postgres.probeSelectOne(handle).then(() => true, () => false), { timeout: 30_000 }).toBe(true);
@@ -530,6 +532,93 @@ test.describe("server lifecycle (postgres.js)", () => {
     expect(results[0].graceful).toBe(true);
     expect(alive(a.pid)).toBe(false);
     expect(postgres.stopPostgres()).toEqual([]);
+  });
+});
+
+// What an app with administrator rights does (postgres.exe refuses them). `restrictedStart` takes that path without them.
+test.describe("start through pg_ctl (administrator rights)", () => {
+  test("the refusal that switches to pg_ctl is the one this postgres.exe prints @positive", () => {
+    const refusal = /Execution of PostgreSQL by a user with administrative[^\0]{0,80}/.exec(fs.readFileSync(path.join(binDir, "bin", "postgres.exe"), "latin1"))?.[0];
+    expect(refusal).toMatch(postgres.ADMIN_REFUSAL);
+  });
+
+  test("starts, keeps data, reports a server that dies, and stops cleanly @positive", async () => {
+    const root = fresh("userdata");
+    const calls: Array<{ code: number | null; unexpected: boolean }> = [];
+    const options = { dataDir: path.join(root, "pgdata"), binDir, restrictedStart: true, onExit: (e: { code: number | null; unexpected: boolean }) => calls.push(e) };
+
+    const first = await postgres.startPostgres(options);
+    started.push(first);
+    await query(first, "create table kept (n int); insert into kept values (3)");
+    expect((await query(first, "select current_setting('shared_buffers') sb, current_setting('log_line_prefix') p"))[0]).toEqual({ sb: "16MB", p: "%t [%p] " });
+    expect(postgres.postmasterInfo(options.dataDir)).toEqual({ pid: first.pid, port: first.port });
+    expect(logText(root)).toContain("database system is ready to accept connections");
+    expect(first.stop().graceful).toBe(true);
+    expect(alive(first.pid)).toBe(false);
+    await expect.poll(() => calls).toEqual([{ code: null, unexpected: false }]);
+
+    const second = await postgres.startPostgres(options);
+    started.push(second);
+    expect((await query(second, "select n from kept"))[0].n).toBe(3);
+    spawnSync("taskkill", ["/PID", String(second.pid), "/T", "/F"], { windowsHide: true });
+    await expect.poll(() => calls.length, { timeout: 10_000 }).toBe(2);
+    expect(calls[1].unexpected).toBe(true);
+  });
+
+  test("non-ANSI folders, a busy port and a server left running are all handled @negative", async () => {
+    const root = fresh("userdata");
+    const odd = path.join(root, "データ Данные 数据");
+    const oddBin = path.join(odd, "postgres-bin");
+    fs.mkdirSync(odd, { recursive: true });
+    fs.cpSync(binDir, oddBin, { recursive: true });
+    const blocker = net.createServer();
+    await new Promise<void>((resolve) => blocker.listen(0, "127.0.0.1", () => resolve()));
+    const busy = (blocker.address() as net.AddressInfo).port;
+    const options = { dataDir: path.join(odd, "pgdata"), binDir: oddBin, roots: [junctionRoot()], restrictedStart: true };
+    try {
+      const first = await postgres.startPostgres({ ...options, port: busy });
+      started.push(first);
+      expect(first.port).not.toBe(busy);
+
+      // Still running: what a crashed app leaves behind.
+      const second = await postgres.startPostgres(options);
+      started.push(second);
+      expect(alive(first.pid)).toBe(false);
+      expect(fs.readFileSync(path.join(odd, "postgres.log"), "utf8")).toMatch(/still using this folder; pg_ctl stop -m fast: stopped it/);
+      expect(second.stop().graceful).toBe(true);
+    } finally {
+      blocker.close();
+    }
+  });
+
+  test("closing the app during the start leaves no server behind @negative", async () => {
+    const root = fresh("userdata");
+    const options = { dataDir: path.join(root, "pgdata"), binDir, restrictedStart: true };
+    (await postgres.startPostgres(options)).stop();
+    for (const wait of [0, 40, 80, 120, 200, 400]) {
+      const pending = postgres.startPostgres(options);
+      const outcome = pending.then((handle: { stop(): unknown }) => handle.stop(), (error: Error) => expect(error.message).toMatch(/closing/));
+      await new Promise((r) => setTimeout(r, wait));
+      postgres.stopPostgres();
+      await outcome;
+      await new Promise((r) => setTimeout(r, 1500));
+      expect(programsUsing(options.dataDir), `after ${wait} ms`).toEqual([]);
+    }
+  });
+
+  test("the server is stopped cleanly when the process that started it is killed @negative", async () => {
+    const root = fresh("userdata");
+    const dataDir = path.join(root, "pgdata");
+    const script = `require(${JSON.stringify(path.join(desktop, "services", "postgres.js"))}).startPostgres({ dataDir: ${JSON.stringify(dataDir)}, binDir: ${JSON.stringify(binDir)}, restrictedStart: true }).then((h) => { console.log("pid=" + h.pid); setInterval(() => {}, 1000); });`;
+    const owner = spawn(process.execPath, ["-e", script], { stdio: ["ignore", "pipe", "inherit"], windowsHide: true });
+    let printed = "";
+    owner.stdout.on("data", (chunk) => (printed += chunk));
+    await expect.poll(() => printed, { timeout: 60_000 }).toMatch(/pid=\d+/);
+    const pid = Number(/pid=(\d+)/.exec(printed)![1]);
+    expect(alive(pid)).toBe(true);
+    spawnSync("taskkill", ["/PID", String(owner.pid), "/T", "/F"], { windowsHide: true }); // only the process this test started
+    await expect.poll(() => alive(pid), { timeout: 20_000 }).toBe(false);
+    expect(logText(root)).toContain("database system is shut down");
   });
 });
 
