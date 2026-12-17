@@ -127,11 +127,8 @@ jobs:
     name: API tests (Windows)
     # The backend itself needs no MongoDB (PostgreSQL only; the suite starts its own embedded Postgres). The suite still starts a
     # throwaway mongod, but only as the source for the first-start-import spec (the old library moving into Postgres); the repo's
-    # helper fetches the Windows binary. This job
-    # was written without being able to run GitHub Actions, so it doesn't block merges until it has
-    # passed once; then remove continue-on-error.
+    # helper fetches the Windows binary.
     runs-on: windows-latest
-    continue-on-error: true
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
