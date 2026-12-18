@@ -7,6 +7,8 @@ import AddEmailPrompt from "../../features/auth/components/AddEmailPrompt";
 import { AIAssistantLauncherProvider } from "../../features/ai/components/AIAssistantLauncher";
 import { LaunchProvider } from "../../features/library/context/LaunchContext";
 import ScrollToTop from "./ScrollToTop";
+import { useKeyboardShortcuts } from "../../shared/hooks/useKeyboardShortcuts";
+import ShortcutsHelp from "../../shared/components/ShortcutsHelp";
 import { useRemoteChangeWatch } from "../../shared/sync/useRemoteChange";
 
 export default function ProtectedLayout() {
@@ -14,6 +16,7 @@ export default function ProtectedLayout() {
   const onHome = useLocation().pathname === "/";
   // What the phone changed reaches the open window: the lists load again by themselves.
   useRemoteChangeWatch();
+  const { helpOpen, closeHelp } = useKeyboardShortcuts();
   return (
     <LaunchProvider>
       <AIAssistantLauncherProvider>
@@ -21,6 +24,7 @@ export default function ProtectedLayout() {
         <Navbar />
         <FirstLaunchModal />
         <AddEmailPrompt />
+        <ShortcutsHelp isOpen={helpOpen} onClose={closeHelp} />
         <Box pb={onHome ? 0 : "88px"}>
           <Outlet />
         </Box>
