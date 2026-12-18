@@ -8,7 +8,6 @@ import libraryApi from "../library/api/libraryApi";
 import { useLibrary } from "../library/hooks/useLibrary";
 import { useLaunchGame } from "../library/hooks/useLaunchGame";
 import { isInstalled, resolveLaunch } from "../library/utils/launch";
-import { useProvider } from "../providers/context/ProviderContext";
 import noteApi from "../notes/api/noteApi";
 import type { Game } from "../library/types/library";
 import { canLaunchGames } from "../../shared/utils/runtime";
@@ -94,8 +93,6 @@ type Phase = "idle" | "loading" | "playing" | "ejecting";
 export default function HallHome() {
   const { games, loading, error, fetchLibrary } = useLibrary();
   const { launchGame, runningGames } = useLaunchGame();
-  const { refreshInstallations } = useProvider("steam");
-  const [scanning, setScanning] = useState(false);
   const [findOpen, setFindOpen] = useState(false);
   const navigate = useNavigate();
 
@@ -431,8 +428,8 @@ export default function HallHome() {
                 <span className="hh-face hh-rear" aria-hidden={!flipped}>
                   <span className="hh-inner">
                     <span className="hh-name">{hero.title}</span>
-                    <span><small>Last played</small>{lastPlayed[hero._id] ? new Date(lastPlayed[hero._id]).toLocaleDateString() : "-"}</span>
-                    <span><small>Your note</small><span className="hh-note">{(note?.id === hero._id && note.text) || "No notes yet."}</span></span>
+                    <span className="hh-opt2"><small>Last played</small>{lastPlayed[hero._id] ? new Date(lastPlayed[hero._id]).toLocaleDateString() : "-"}</span>
+                    <span className="hh-opt1"><small>Your note</small><span className="hh-note">{(note?.id === hero._id && note.text) || "No notes yet."}</span></span>
                     <span className="hh-two">
                       <span><small>Status</small>{STATUS_LABEL[hero.progressStatus] || "Not set"}</span>
                       <span><small>Your rating</small>{rating}</span>
@@ -524,17 +521,7 @@ export default function HallHome() {
                 color="white"
                 borderColor="var(--line)"
                 _hover={{ bg: "whiteAlpha.200" }}
-                isLoading={scanning}
-                onClick={async () => {
-                  setScanning(true);
-                  try {
-                    await refreshInstallations();
-                    await fetchLibrary();
-                  } finally {
-                    setScanning(false);
-                  }
-                  if (window.electronAPI?.pcScanRun) setFindOpen(true);
-                }}
+                onClick={() => setFindOpen(true)}
               >
                 Scan PC games
               </Button>

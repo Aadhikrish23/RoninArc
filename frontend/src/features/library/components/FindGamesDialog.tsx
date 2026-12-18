@@ -23,6 +23,9 @@ import { useLibrary } from "../hooks/useLibrary";
 import libraryApi from "../api/libraryApi";
 import type { PcScanCandidate } from "../../../shared/types/electron";
 import { getErrorMessage } from "../../../shared/utils/error";
+import { useProvider } from "../../providers/context/ProviderContext";
+
+type StoreLine = { name: string; text: string; tone: "work" | "ok" | "warn" };
 
 type Found = PcScanCandidate & { match: { igdbId: number; name: string; imageURL?: string } | null };
 
@@ -37,15 +40,66 @@ export default function FindGamesDialog({ isOpen, onClose }: { isOpen: boolean; 
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [scanning, setScanning] = useState(false);
   const [adding, setAdding] = useState(false);
+  const steam = useProvider("steam");
+  const epic = useProvider("epic");
+  // Always the latest, read when the dialog opens.
+  const stores = useRef({ steam, epic });
+  stores.current = { steam, epic };
+  const [storeLines, setStoreLines] = useState<StoreLine[]>([]);
+  const [storesDone, setStoresDone] = useState(false);
+  const [foldersRead, setFoldersRead] = useState(false);
+
+  // First step each time the dialog opens: what is installed on this PC, then the connected Steam and Epic accounts are synced,
+  // so new games from them arrive here, not only through Settings. The folder scan follows once they are in the library.
+  useEffect(() => {
+    if (!isOpen) return;
+    let live = true;
+    setStoresDone(false);
+    setStoreLines([]);
+    void (async () => {
+      const { steam: st, epic: ep } = stores.current;
+      const lines: StoreLine[] = [];
+      const show = () => live && setStoreLines([...lines]);
+      try {
+        await st.refreshInstallations();
+      } catch {
+        /* the accounts are still synced below */
+      }
+      for (const [name, p] of [["Steam", st], ["Epic", ep]] as const) {
+        const line: StoreLine = { name, text: "Not connected. Connect it in Settings to bring its games in.", tone: "warn" };
+        lines.push(line);
+        if (!p.provider.connected) {
+          show();
+          continue;
+        }
+        Object.assign(line, { text: "Syncing your games...", tone: "work" });
+        show();
+        try {
+          await p.resync();
+          Object.assign(line, { text: "Synced.", tone: "ok" });
+        } catch (error) {
+          Object.assign(line, { text: `Couldn't sync: ${getErrorMessage(error)}`, tone: "warn" });
+        }
+        show();
+      }
+      await fetchLibrary(true);
+      if (live) setStoresDone(true);
+    })();
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen]);
 
   // The folders chosen before, read each time the dialog opens. With folders already chosen, the scan starts at once.
   useEffect(() => {
     if (!isOpen) return;
     let live = true;
+    setFoldersRead(false);
     void api?.pcScanFolders?.().then((list) => {
       if (!live) return;
       setFolders(list);
-      if (list.length > 0) void scanRef.current();
+      setFoldersRead(true);
     });
     return () => {
       live = false;
@@ -53,6 +107,7 @@ export default function FindGamesDialog({ isOpen, onClose }: { isOpen: boolean; 
   }, [isOpen, api]);
 
   const close = () => {
+    setFoldersRead(false);
     setFound(null);
     setPicked(new Set());
     onClose();
@@ -64,7 +119,12 @@ export default function FindGamesDialog({ isOpen, onClose }: { isOpen: boolean; 
   };
   const removeFolder = async (folder: string) => setFolders((await api?.pcScanRemoveFolder?.(folder)) ?? folders);
 
-  const scanRef = useRef<() => Promise<void>>(async () => undefined);
+  // With folders already chosen, the scan starts by itself once the accounts are synced.
+  useEffect(() => {
+    if (isOpen && storesDone && foldersRead && folders.length > 0) void scan();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, storesDone, foldersRead]);
+
   const scan = async () => {
     if (!api?.pcScanRun || scanning) return;
     setScanning(true);
@@ -86,8 +146,6 @@ export default function FindGamesDialog({ isOpen, onClose }: { isOpen: boolean; 
       setScanning(false);
     }
   };
-
-  scanRef.current = scan;
 
   const addPicked = async () => {
     if (!found || adding) return;
@@ -132,6 +190,21 @@ export default function FindGamesDialog({ isOpen, onClose }: { isOpen: boolean; 
           <Text fontSize="sm" color="ink.mute" mb={3}>
             For games that aren't from Steam or Epic. RoninArc looks only at the names of the folders inside the ones you add below, and at the game programs in them. Nothing is opened or changed. Folder names are checked against the game database to find the cover.
           </Text>
+
+          <Text fontSize="sm" fontWeight="semibold" mb={1}>
+            Your game stores
+          </Text>
+          <VStack as="ul" aria-label="Game stores" align="stretch" spacing={1} mb={4} listStyleType="none">
+            {storeLines.length === 0 && (
+              <Text as="li" fontSize="sm" color="ink.mute">Checking what is installed...</Text>
+            )}
+            {storeLines.map((l) => (
+              <Flex as="li" key={l.name} fontSize="sm" gap={2} align="center">
+                <Text fontWeight="semibold">{l.name}</Text>
+                <Text color={l.tone === "warn" ? "orange.300" : "ink.mute"}>{l.text}</Text>
+              </Flex>
+            ))}
+          </VStack>
 
           <Text fontSize="sm" fontWeight="semibold" mb={1}>
             Folders where you keep games
@@ -190,7 +263,7 @@ export default function FindGamesDialog({ isOpen, onClose }: { isOpen: boolean; 
               Add {picked.size} to library
             </Button>
           ) : (
-            <Button colorScheme="purple" isLoading={scanning} loadingText="Looking..." onClick={() => void scan()}>
+            <Button colorScheme="purple" isLoading={scanning} loadingText="Looking..." isDisabled={!storesDone} onClick={() => void scan()}>
               {found ? "Scan again" : "Scan this PC"}
             </Button>
           )}

@@ -12,7 +12,6 @@ import {
 
 import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { useToast } from "@chakra-ui/react";
 
 import type { GameSearchResult } from "../types/library";
 import { useLibrary } from "../hooks/useLibrary";
@@ -26,7 +25,6 @@ import CreateCollectionModal from "../../collections/components/CreateCollection
 
 import LibraryHeader from "../sections/LibraryHeader";
 import GameResultsSection from "../sections/GameResultsSection";
-import { useProvider } from "../../providers/context/ProviderContext";
 
 import HorizontalSection from "../components/HorizontalSection";
 import GameCarousel from "../components/GameCarousel";
@@ -63,48 +61,10 @@ function LibraryPage() {
 
   const bg = useColorModeValue("gray.50", "gray.900");
 
-  const toast = useToast();
 
 
-  const { refreshInstallations } = useProvider("steam");
-  const [isRescanning, setIsRescanning] = useState(false);
   const [findOpen, setFindOpen] = useState(false);
   const { launchGame, runningGames } = useLaunchGame();
-
-  const handleRescanInstallations = async () => {
-    setIsRescanning(true);
-    try {
-      const report = await refreshInstallations();
-      await fetchLibrary();
-
-      const installed = (report?.steam?.installed ?? 0) + (report?.epic?.installed ?? 0);
-      const removed = (report?.steam?.removed ?? 0) + (report?.epic?.removed ?? 0);
-      const games = (n: number) => `${n} ${n === 1 ? "game" : "games"}`;
-
-      toast({
-        title: "Scan complete",
-        description:
-          `${installed ? `${games(installed)} installed on this PC` : "No Steam or Epic games installed on this PC"}` +
-          `${removed ? `, ${removed} removed` : ""}.`,
-        status: "success",
-        duration: 4000,
-        isClosable: true,
-      });
-    } catch (err: any) {
-      console.error(err);
-      toast({
-        title: "Scan failed",
-        description: err.message || "Failed to scan PC for installations.",
-        status: "error",
-        duration: 3000,
-        isClosable: true,
-      });
-    } finally {
-      setIsRescanning(false);
-    }
-    // Games in your own folders (not Steam or Epic) are looked for next, and offered to add.
-    if (window.electronAPI?.pcScanRun) setFindOpen(true);
-  };
 
   const updateGameRating = (gameId: string) => {
     refreshGame(gameId);
@@ -244,9 +204,7 @@ function LibraryPage() {
                   <Button
                     colorScheme="purple"
                     variant="outline"
-                    onClick={handleRescanInstallations}
-                    isLoading={isRescanning}
-                    loadingText="Scanning..."
+                    onClick={() => setFindOpen(true)}
                   >
                     Scan PC games
                   </Button>
