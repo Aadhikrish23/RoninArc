@@ -82,7 +82,7 @@ function LibraryPage() {
       const games = (n: number) => `${n} ${n === 1 ? "game" : "games"}`;
 
       toast({
-        title: "Rescan complete",
+        title: "Scan complete",
         description:
           `${installed ? `${games(installed)} installed on this PC` : "No Steam or Epic games installed on this PC"}` +
           `${removed ? `, ${removed} removed` : ""}.`,
@@ -93,7 +93,7 @@ function LibraryPage() {
     } catch (err: any) {
       console.error(err);
       toast({
-        title: "Rescan failed",
+        title: "Scan failed",
         description: err.message || "Failed to scan PC for installations.",
         status: "error",
         duration: 3000,
@@ -102,6 +102,8 @@ function LibraryPage() {
     } finally {
       setIsRescanning(false);
     }
+    // Games in your own folders (not Steam or Epic) are looked for next, and offered to add.
+    if (window.electronAPI?.pcScanRun) setFindOpen(true);
   };
 
   const updateGameRating = (gameId: string) => {
@@ -246,12 +248,7 @@ function LibraryPage() {
                     isLoading={isRescanning}
                     loadingText="Scanning..."
                   >
-                    Rescan PC Games
-                  </Button>
-                )}
-                {canLaunchGames() && window.electronAPI?.pcScanRun && (
-                  <Button colorScheme="purple" variant="outline" onClick={() => setFindOpen(true)}>
-                    Find games on this PC
+                    Scan PC games
                   </Button>
                 )}
                 <Button

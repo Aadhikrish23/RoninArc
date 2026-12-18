@@ -104,7 +104,7 @@ test.describe("Library home page", () => {
     await open(page, "/library");
     await expect(section(page, "Continue playing").getByText("Celeste")).toBeVisible();
     await expect(page.getByRole("button", { name: /^(Launch|Running|Not installed|Set location|Locate game)$/ })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Rescan PC Games" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Scan PC games" })).toHaveCount(0);
     await open(page, `/library/game/${byName("Celeste").id}`);
     await expect(page.getByRole("heading", { name: "Celeste", level: 1 })).toBeVisible();
     await expect(page.getByRole("button", { name: /^(Launch|Running|Not installed|Set location|Locate game)$/ })).toHaveCount(0);
@@ -140,7 +140,7 @@ test.describe("Library home page", () => {
       await seedUninstalledSteamGame(api);
       await emulateDesktop(page);
       expect(await gamePagesFromCard(page, "Open in Steam")).toEqual([{ provider: "steam", gameId: "1145360" }]);
-      await expectToast(page, "Opening Steam", "Once it's installed, use Rescan PC Games to launch it from here.");
+      await expectToast(page, "Opening Steam", "Once it's installed, use Scan PC games to launch it from here.");
       await expect(page).toHaveURL(/#\/library\/browse$/);
       expect(await page.evaluate(() => (window as any).__launched)).toEqual([]);
     });
@@ -216,7 +216,7 @@ test.describe("Library home page", () => {
         route.fulfill({ json: { Data: { connected: true, displayName: "Tarnished", importedGames: 3, lastSync: null } } }),
       );
       await open(page, "/library");
-      await page.getByRole("button", { name: "Rescan PC Games" }).click();
+      await page.getByRole("button", { name: "Scan PC games" }).click();
       // While the rescan is still running, on the page with the cards.
       await page.evaluate(() => (location.hash = "#/settings"));
       await expect(page.getByRole("heading", { name: "Game sources" })).toBeVisible();
@@ -250,12 +250,12 @@ test.describe("Library home page", () => {
     expect(await page.evaluate(() => (window as any).__launched)).toEqual([{ gameId: g._id, path: "C:\\Games\\Celeste\\Celeste.exe" }]);
   });
 
-  test("desktop: 'Rescan PC Games' reports an empty scan when nothing is installed @negative", async ({ authedPage: page, api }) => {
+  test("desktop: 'Scan PC games' reports an empty scan when nothing is installed @negative", async ({ authedPage: page, api }) => {
     await api.addGame(byName("Celeste"));
     await emulateDesktop(page);
     await open(page, "/library");
-    await page.getByRole("button", { name: "Rescan PC Games" }).click();
-    await expectToast(page, "Rescan complete", "No Steam or Epic games installed on this PC.");
+    await page.getByRole("button", { name: "Scan PC games" }).click();
+    await expectToast(page, "Scan complete", "No Steam or Epic games installed on this PC.");
   });
 
   test("'View all games' opens the browse page @positive", async ({ authedPage: page, api }) => {

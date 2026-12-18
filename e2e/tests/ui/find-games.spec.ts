@@ -28,7 +28,7 @@ test.describe("Find games on this PC", () => {
     await api.addGame(byName("Celeste")); // already owned: not offered again
     await emulateScan(page);
     await open(page, "/library");
-    await page.getByRole("button", { name: "Find games on this PC" }).click();
+    await page.getByRole("button", { name: "Scan PC games" }).click();
     const dialog = page.getByRole("dialog", { name: "Find games on this PC" });
 
     await dialog.getByRole("button", { name: "Add a games folder" }).click();
@@ -57,6 +57,6 @@ test.describe("Find games on this PC", () => {
 
   test("the button is not offered outside the desktop app @negative", async ({ authedPage: page }) => {
     await open(page, "/library");
-    await expect(page.getByRole("button", { name: "Find games on this PC" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Scan PC games" })).toHaveCount(0);
   });
 });

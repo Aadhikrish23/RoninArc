@@ -23,7 +23,7 @@ export default function GamePageButton({ page, ...buttonProps }: Props) {
     if (opened) {
       toast({
         title: `Opening ${name}`,
-        description: "Once it's installed, use Rescan PC Games to launch it from here.",
+        description: "Once it's installed, use Scan PC games to launch it from here.",
         status: "info",
         duration: 6000,
         isClosable: true,
