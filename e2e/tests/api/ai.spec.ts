@@ -154,7 +154,7 @@ test.describe("AI chat API (/ai/chat)", () => {
       expect(status).toBe(200);
       expect(body.success, body.message).toBe(true);
       expect(body.message).toContain("From your library, I'd play next:\n- **Celeste**");
-      expect(body.message).toContain("same series as Hollow Knight");
+      expect(body.message).toContain("Same series as Hollow Knight");
     });
 
     test("'recommend something like <game>' focuses on that game's genres @positive", async ({ api }) => {

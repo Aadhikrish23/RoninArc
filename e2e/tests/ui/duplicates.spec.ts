@@ -7,13 +7,21 @@ const hades = byName("Hades");
 test.describe("Same game twice", () => {
   test("the game page offers to merge two entries of one title @positive", async ({ authedPage: page, api }) => {
     await api.addGame(hades);
-    await api.addGame(hades, { igdbId: 900003, allowDuplicate: true });
+    await api.addGame(hades, { igdbId: undefined, custom: true, allowDuplicate: true });
     await open(page, `/library/game/${hades.id}`);
     await expect(page.getByText("You have this game twice.")).toBeVisible();
     await page.getByRole("button", { name: "Merge the two" }).click();
     await page.getByRole("button", { name: "Merge", exact: true }).click();
     await expect(page.getByText(`Merged into one ${hades.name}`).first()).toBeVisible();
     expect(((await (await api.get("/game")).json()).Data as unknown[]).length).toBe(1);
+  });
+
+  test("two different games with one title (different database entries) are not offered as a merge @negative", async ({ authedPage: page, api }) => {
+    await api.addGame(hades);
+    await api.addGame(hades, { igdbId: 900003, allowDuplicate: true });
+    await open(page, `/library/game/${hades.id}`);
+    await expect(page.getByRole("heading", { name: hades.name, level: 1 })).toBeVisible();
+    await expect(page.getByText("You have this game twice.")).toHaveCount(0);
   });
 });
 
