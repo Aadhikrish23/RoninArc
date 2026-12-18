@@ -33,7 +33,7 @@ test.describe("Recommendations API (/recommendations)", () => {
 
       expect(titles(backlog)).toEqual(["Celeste", "Elden Ring"]);
       expect(backlog[0]).toMatchObject({ source: "library", status: "plan", gameId: expect.any(String) });
-      expect(backlog[0].reasons).toEqual(["You marked it Plan to Play", "Same series as Hollow Knight"]);
+      expect(backlog[0].reasons).toEqual(["Same series as Hollow Knight"]);
       expect(backlog[0].score).toBeGreaterThan(backlog[1].score);
     });
 

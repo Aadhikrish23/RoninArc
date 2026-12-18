@@ -22,6 +22,8 @@ export interface LibrarySignalGame {
   developers?: string[];
   /** "Playing", but left alone for a month. */
   stale?: boolean;
+  /** When it was last played (ms since epoch), from real sessions. */
+  lastPlayedAt?: number | null;
 }
 
 export interface DiscoverCandidate {
@@ -98,6 +100,136 @@ function isSignal(game: LibrarySignalGame): boolean {
     ["completed", "playing", "dropped"].includes(game.progressStatus) ||
     game.playMinutes > 0
   );
+}
+
+
+/** Pretty names for play styles the user can recognise ("souls-like" -> "Souls-like"). */
+const STYLE_LABELS: Record<string, string> = {
+  "souls-like": "Souls-like",
+  roguelite: "Roguelite",
+  roguelike: "Roguelike",
+  metroidvania: "Metroidvania",
+  deckbuilding: "Deckbuilder",
+  jrpg: "JRPG",
+  farming: "Farming",
+  cozy: "Cozy",
+  "co-op": "Co-op",
+  horror: "Horror",
+  stealth: "Stealth",
+  survival: "Survival",
+  "open-world": "Open world",
+  "story-rich": "Story-rich",
+  "turn-based": "Turn-based",
+};
+
+/** Labels for games that are hard or tense: a "cozy" request is a change of pace from these. */
+const INTENSE_LABELS = new Set(["souls-like", "roguelike", "roguelite", "horror", "shooter", "fighting", "hack and slash", "survival"]);
+
+const BROAD = new Set(["action", "adventure", "rpg", "indie", "casual"]);
+
+/** The labels a game counts under in the user's history: styles first, then genres. */
+function labelsOf(game: LibrarySignalGame): string[] {
+  const out = new Map<string, string>();
+  for (const s of game.styles || []) if (STYLE_LABELS[norm(s)]) out.set(norm(s), STYLE_LABELS[norm(s)]);
+  for (const t of game.tags || []) if (!BROAD.has(norm(t)) && !out.has(norm(t))) out.set(norm(t), t);
+  if (out.size === 0) for (const t of game.tags || []) out.set(norm(t), t);
+  return Array.from(out.values());
+}
+
+export interface HistoryLabel {
+  label: string;
+  hours: number;
+  /** Games of this kind the user finished. */
+  finished: number;
+}
+
+export interface PlayHistory {
+  totalHours: number;
+  labels: HistoryLabel[];
+  finished: number;
+  dropped: string[];
+  /** The demanding kind of game the user plays most, when it is a big part of their time. */
+  heavy: HistoryLabel | null;
+}
+
+/** What the user actually played: hours per kind of game, finished and dropped counts. Real data only. */
+export function buildPlayHistory(library: LibrarySignalGame[]): PlayHistory {
+  const byLabel = new Map<string, HistoryLabel>();
+  let totalMinutes = 0;
+  let finished = 0;
+  const dropped: string[] = [];
+  for (const game of library) {
+    totalMinutes += game.playMinutes || 0;
+    if (game.progressStatus === "completed") finished += 1;
+    if (game.progressStatus === "dropped") dropped.push(game.title);
+    for (const label of labelsOf(game)) {
+      const entry = byLabel.get(norm(label)) ?? { label, hours: 0, finished: 0 };
+      entry.hours += (game.playMinutes || 0) / 60;
+      if (game.progressStatus === "completed") entry.finished += 1;
+      byLabel.set(norm(label), entry);
+    }
+  }
+  const labels = Array.from(byLabel.values())
+    .filter((l) => l.hours > 0 || l.finished > 0)
+    .sort((a, b) => b.hours - a.hours || b.finished - a.finished || a.label.localeCompare(b.label));
+  const totalHours = totalMinutes / 60;
+  const top = labels.find((l) => INTENSE_LABELS.has(norm(l.label)));
+  const heavy = top && top.hours >= 10 && top.hours >= totalHours * 0.25 ? top : null;
+  return { totalHours, labels, finished, dropped, heavy };
+}
+
+/** "200h", "7.5h": hours the way a person says them. */
+export const fmtHours = (h: number) => (h >= 10 ? `${Math.round(h)}h` : `${Math.round(h * 10) / 10}h`);
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function daysAgo(at: number | null | undefined, now: number): string | null {
+  if (!at) return null;
+  const days = Math.floor((now - at) / DAY_MS);
+  if (days <= 0) return "today";
+  if (days === 1) return "yesterday";
+  return days < 60 ? `${days} days ago` : `${Math.round(days / 30)} months ago`;
+}
+
+/**
+ * A reason written from this user's own numbers (hours, finished games, last played) -- or null
+ * when there is nothing true to say. Never invents a fact.
+ */
+function personalReason(
+  game: LibrarySignalGame,
+  history: PlayHistory,
+  now: number,
+  contrast?: boolean,
+): string | null {
+  const hours = (game.playMinutes || 0) / 60;
+  const when = daysAgo(game.lastPlayedAt, now);
+  if (game.progressStatus === "completed") {
+    return hours >= 1 ? `You finished it after ${fmtHours(hours)}, so this is a replay` : "You finished it, so this is a replay";
+  }
+  if (game.progressStatus === "playing") {
+    if (hours >= 1) return `You're ${fmtHours(hours)} in${when ? `, last played ${when}` : ""}`;
+    return null;
+  }
+  if (game.progressStatus === "paused") {
+    if (hours >= 1) return `You paused it after ${fmtHours(hours)}${when ? `, last played ${when}` : ""}`;
+    return null;
+  }
+  const own = new Set(labelsOf(game).map(norm));
+  if (contrast && history.heavy && !own.has(norm(history.heavy.label)) && !labelsOf(game).some((l) => INTENSE_LABELS.has(norm(l)))) {
+    return `A change of pace after ${fmtHours(history.heavy.hours)} of ${history.heavy.label}`;
+  }
+  const match = history.labels.find((l) => own.has(norm(l.label)) && l.hours >= 5);
+  if (match) {
+    const finishedText = match.finished > 0 ? ` and finished ${match.finished}` : "";
+    return `You've put ${fmtHours(match.hours)} into ${match.label} games${finishedText}`;
+  }
+  if (history.heavy && !labelsOf(game).some((l) => INTENSE_LABELS.has(norm(l)))) {
+    return `Something different from the ${history.heavy.label} games that fill most of your time`;
+  }
+  if (history.totalHours >= 5 && !history.labels.some((l) => own.has(norm(l.label)) && l.hours > 0)) {
+    return "New ground for you: nothing like it in your play history yet";
+  }
+  return null;
 }
 
 export function buildTasteProfile(library: LibrarySignalGame[]): TasteProfile {
@@ -307,26 +439,50 @@ export function rankBacklog(
     hinted?: boolean;
     /** From the whole library, even when `library` is a filtered part of it. */
     played?: LibrarySignalGame[];
+    /** Hours and finished games per kind of game, from the whole library. */
+    history?: PlayHistory;
+    /** A mood the user asked for ("cozy"): games with that style say so. */
+    mood?: { slug: string; label: string }[];
+    /** The mood is a change from what the history shows, so say so. */
+    contrast?: boolean;
+    /** The user wants to go back to a finished game. */
+    replay?: boolean;
+    /** Epoch ms; passed in so the same state always gives the same answer. */
+    now?: number;
   },
 ): Recommendation[] {
   const personalized = profile.signalCount > 0;
   const focus = options.focus ?? [];
   const played = options.played ?? playedGames(library);
+  const history = options.history ?? buildPlayHistory(library);
+  const now = options.now ?? Date.now();
+  const statuses: ProgressStatus[] = options.replay ? [...OPEN_STATUSES, "completed"] : OPEN_STATUSES;
 
-  return library
+  const ranked = library
     .filter((g) => !options.like || norm(g.title) !== norm(options.like.title))
     .filter(
       (g) =>
-        OPEN_STATUSES.includes(g.progressStatus) &&
-        // A rated game is a verdict -- unless you're still playing it.
-        (g.progressStatus === "playing" || g.rating === null || g.rating === undefined) &&
+        statuses.includes(g.progressStatus) &&
+        // A rated game is a verdict -- unless you're still playing it, or want a replay of one you loved.
+        (g.progressStatus === "playing" ||
+          g.rating === null ||
+          g.rating === undefined ||
+          (!!options.replay && g.progressStatus === "completed" && g.rating >= 7)) &&
         overlapsFocus(g.tags || [], focus) &&
         fitsLength(g.avgHours, options.length, g.tags || []),
     )
     .map((game) => {
       const match = tasteMatch(game.tags || [], profile);
       const link = linkFor(game, played);
-      const status =
+      const anchor = link ? played.find((p) => p.title === link.anchor) : undefined;
+      const anchorHours = anchor ? anchor.playMinutes / 60 : 0;
+      // "Same series as Dark Souls, which you've put 80h into": the link, with the user's own numbers.
+      const linkText = link
+        ? anchorHours >= 1
+          ? `${link.reason}, which you've put ${fmtHours(anchorHours)} into${anchor?.progressStatus === "completed" ? " and finished" : ""}`
+          : link.reason
+        : null;
+      const fallbackStatus =
         game.progressStatus === "playing"
           ? game.stale
             ? "You started it and haven't been back for a month"
@@ -336,38 +492,69 @@ export function rankBacklog(
             : game.progressStatus === "plan"
               ? "You marked it Plan to Play"
               : null;
-      // Paused games get no push: "taking a break" means not right now.
+      const justPlayed = !!game.lastPlayedAt && now - game.lastPlayedAt < 12 * 60 * 60 * 1000;
+      // Paused games get no push: "taking a break" means not right now. A game played in the last
+      // hours is not "what next": it drops down so the answer changes as you play.
+      const moodHits = (options.mood ?? []).filter((m) => game.styles?.includes(m.slug));
       const boost =
         (game.progressStatus === "playing" ? (options.session ? 0.8 : game.stale ? 0.15 : 0.5) : game.progressStatus === "plan" ? 0.05 : 0) +
         (link ? link.strength * 0.1 : 0) +
-        likeOverlap(game.tags || [], options.like) * 0.4;
+        likeOverlap(game.tags || [], options.like) * 0.4 +
+        moodHits.length * 0.3 +
+        (game.progressStatus === "completed" ? 0.2 : 0) -
+        (justPlayed ? 0.7 : 0);
+      const personal = personalReason(game, history, now, options.contrast);
       const reasons = [
-        status,
+        moodHits.length > 0 ? `${moodHits.map((m) => m.label).join(" and ")}, like you asked` : null,
+        personal,
+        linkText,
         likeReason(game.tags || [], options.like),
-        link?.reason,
         lengthReason(game.avgHours, game.tags || [], options.length, options.like),
         askedReason(game.tags || [], focus),
       ].filter((r): r is string => !!r);
       // A game with no status (a free claim, a fresh import) needs a real connection to show up.
+      if (reasons.length === 0 && fallbackStatus) reasons.push(fallbackStatus);
       if (reasons.length === 0 && options.hinted) reasons.push("Fits what you asked for");
 
       return {
-        source: "library" as const,
-        gameId: game._id,
-        igdbId: game.igdbId,
-        title: game.title,
-        imageURL: game.imageURL,
-        genres: game.tags || [],
-        status: game.progressStatus,
-        score: finalScore(match.score, quality(game.communityRating, game.criticScore), boost, personalized),
-        reasons,
+        anchor: link?.anchor ?? "",
+        series: seriesOf(game.title),
+        rec: {
+          source: "library" as const,
+          gameId: game._id,
+          igdbId: game.igdbId,
+          title: game.title,
+          imageURL: game.imageURL,
+          genres: game.tags || [],
+          status: game.progressStatus,
+          score: finalScore(match.score, quality(game.communityRating, game.criticScore), boost, personalized),
+          reasons,
+        },
       };
     })
-    .filter((rec) => rec.reasons.length > 0)
-    .sort((a, b) => b.score - a.score || a.title.localeCompare(b.title))
+    .filter((p) => p.rec.reasons.length > 0)
+    .sort((a, b) => b.rec.score - a.rec.score || a.rec.title.localeCompare(b.rec.title))
     // The same game imported twice (two store entries) is still one suggestion.
-    .filter((rec, index, all) => all.findIndex((other) => norm(other.title) === norm(rec.title)) === index)
-    .slice(0, options.limit);
+    .filter((p, index, all) => all.findIndex((other) => norm(other.rec.title) === norm(p.rec.title)) === index);
+
+  // Variety: three picks that all hang off the same favourite (Bloodborne, Dark Souls 2 and 3 for
+  // Dark Souls) are one idea, so each pick after the first pays for sharing an anchor or series.
+  const picked: typeof ranked = [];
+  const rest = [...ranked];
+  while (picked.length < options.limit && rest.length > 0) {
+    let bestIndex = 0;
+    let bestValue = -Infinity;
+    rest.forEach((p, index) => {
+      const crowd = picked.filter((q) => (p.anchor && q.anchor === p.anchor) || (p.series && q.series === p.series)).length;
+      const value = p.rec.score - crowd * 45;
+      if (value > bestValue) {
+        bestValue = value;
+        bestIndex = index;
+      }
+    });
+    picked.push(rest.splice(bestIndex, 1)[0]);
+  }
+  return picked.map((p) => p.rec);
 }
 
 /** "Grand Theft Auto V" and "Grand Theft Auto: San Andreas" are both the series "grand theft auto". */
