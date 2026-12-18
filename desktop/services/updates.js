@@ -12,7 +12,7 @@
 // version's own release (download/v<old>/RoninArc-Setup-<old>.exe.blockmap) and compares it with
 // the installer copy NSIS keeps in %LOCALAPPDATA%\desktop-updater. A generic "latest/download"
 // URL can't do that, because only the newest release's files are reachable there.
-// The app checks right after launch and every few hours. A newer version downloads in the
+// The app checks right after launch, every half hour, and when its window comes to the front. A newer version downloads in the
 // background and is REQUIRED: the window shows an update pop-up that can't be dismissed (see
 // UpdateGate in the frontend) and the person restarts into it. Offline or a failed check never
 // blocks anyone; only a version that exists and hasn't been installed does.
@@ -21,7 +21,10 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const FIRST_CHECK_MS = 2_000;
-const CHECK_EVERY_MS = 4 * 60 * 60 * 1000;
+// A required update must reach an app that stays open for days, so it looks every half hour, and again when the window
+// comes back to the front (at most every 5 minutes: GitHub limits anonymous requests).
+const CHECK_EVERY_MS = 30 * 60 * 1000;
+const FOCUS_CHECK_MIN_GAP_MS = 5 * 60 * 1000;
 
 function readRelease(dir) {
   try {
@@ -108,8 +111,16 @@ function setupUpdates({ app, dir, log = () => {}, updaterImpl }) {
     return state;
   };
 
-  setTimeout(check, FIRST_CHECK_MS);
-  setInterval(check, CHECK_EVERY_MS);
+  let lastCheckAt = 0;
+  const timed = async () => {
+    lastCheckAt = Date.now();
+    return check();
+  };
+  setTimeout(timed, FIRST_CHECK_MS);
+  setInterval(timed, CHECK_EVERY_MS);
+  app.on?.("browser-window-focus", () => {
+    if (Date.now() - lastCheckAt >= FOCUS_CHECK_MIN_GAP_MS) void timed();
+  });
   /** Restart into the downloaded update (the pop-up's button). */
   const install = () => {
     if (state.state !== "ready") return false;

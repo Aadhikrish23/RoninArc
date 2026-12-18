@@ -72,4 +72,29 @@ test.describe("desktop updater state", () => {
     expect(await offline.status()).toMatchObject({ state: "error", required: false });
     expect(offline.install()).toBe(false);
   });
+
+  test("bringing the window to the front looks for an update, at most every 5 minutes @positive", async () => {
+    const u = fake();
+    const app: any = new EventEmitter();
+    app.isPackaged = true;
+    app.getVersion = () => "1.0.0";
+    const before = Date.now;
+    let now = before();
+    Date.now = () => now;
+    try {
+      setupUpdates({ app, dir: releaseDir, updaterImpl: u });
+      app.emit("browser-window-focus");
+      await new Promise((r) => setTimeout(r, 20));
+      expect(u.checks).toBe(1);
+      app.emit("browser-window-focus"); // right after: not again
+      await new Promise((r) => setTimeout(r, 20));
+      expect(u.checks).toBe(1);
+      now += 6 * 60 * 1000;
+      app.emit("browser-window-focus");
+      await new Promise((r) => setTimeout(r, 20));
+      expect(u.checks).toBe(2);
+    } finally {
+      Date.now = before;
+    }
+  });
 });
