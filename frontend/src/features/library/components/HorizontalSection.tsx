@@ -47,6 +47,30 @@ export default function HorizontalSection({ title, children }: HorizontalSection
     }
   }, [children]);
 
+  // Mouse wheel / trackpad: a horizontal swipe scrolls natively; a vertical wheel turns the row sideways
+  // only while the row can still move that way, otherwise the page scrolls as usual.
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.shiftKey || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      const max = el.scrollWidth - el.clientWidth;
+      if (max <= 1) return;
+      const goingRight = e.deltaY > 0;
+      if ((goingRight && el.scrollLeft >= max - 1) || (!goingRight && el.scrollLeft <= 0)) return;
+      e.preventDefault();
+      el.scrollLeft += e.deltaY;
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.target !== e.currentTarget) return;
+    if (e.key === "ArrowRight") { e.preventDefault(); scroll("right"); }
+    if (e.key === "ArrowLeft") { e.preventDefault(); scroll("left"); }
+  };
+
   const handleMouseDown = (e: React.MouseEvent) => {
     const container = scrollRef.current;
     if (container) {
@@ -135,6 +159,11 @@ export default function HorizontalSection({ title, children }: HorizontalSection
         <Box
           ref={scrollRef}
           overflowX="auto"
+          overflowY="hidden"
+          role="region"
+          aria-label={title}
+          tabIndex={0}
+          onKeyDown={handleKeyDown}
           py={2}
           px={1}
           onMouseDown={handleMouseDown}
@@ -146,6 +175,8 @@ export default function HorizontalSection({ title, children }: HorizontalSection
           cursor={isDragging ? "grabbing" : "grab"}
           userSelect="none"
           sx={{
+            overscrollBehaviorX: "contain",
+            "&:focus-visible": { outline: "2px solid", outlineColor: "purple.400", outlineOffset: "2px" },
             "&::-webkit-scrollbar": {
               display: "none",
             },
