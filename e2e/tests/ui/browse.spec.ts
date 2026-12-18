@@ -86,4 +86,31 @@ test.describe("Browse all games page", () => {
     await page.getByRole("button", { name: "Grid View" }).click();
     await expect.poll(() => titles(page)).toEqual(["Celeste", "Elden Ring", "Hades"]);
   });
+
+  test("more games load by themselves on scrolling, and Back returns to the same place @positive", async ({ authedPage: page, api }) => {
+    for (let i = 0; i < 50; i++) {
+      await api.post("/game/add", { title: `Filler ${String(i).padStart(2, "0")}`, custom: true, description: "", imageURL: "", exePath: "", tags: [], progressStatus: "plan", allowDuplicate: true });
+    }
+    await open(page, "/library/browse");
+    await expect(page.getByRole("button", { name: /load more/i })).toHaveCount(0);
+    const rows = () => page.getByText(/^Filler \d\d$/).count();
+    await expect.poll(rows).toBe(22); // 24 shown: 2 of them are the other games
+    await expect
+      .poll(async () => {
+        await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+        return page.getByText(/^Filler \d\d$/).count();
+      }, { timeout: 20000 })
+      .toBe(50);
+    // Open one far down the list, then go Back.
+    const last = page.getByText(/^Filler \d\d$/).last();
+    await last.scrollIntoViewIfNeeded();
+    const before = await page.evaluate(() => window.scrollY);
+    expect(before).toBeGreaterThan(500);
+    await last.click();
+    await expect(page).toHaveURL(/#\/library\/game\//);
+    await page.goBack();
+    await expect(page).toHaveURL(/#\/library\/browse/);
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(before - 300);
+    expect(await page.getByText(/^Filler \d\d$/).count()).toBe(50);
+  });
 });

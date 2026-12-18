@@ -203,26 +203,25 @@ test.describe("Library home page", () => {
       expect(await gamePagesFromCard(page, "Open in Epic Games")).toEqual([{ provider: "epic", gameId: "cat123", namespace: "ns1" }]);
     });
 
-    test("rescanning leaves the account cards alone @negative", async ({ authedPage: page, api }) => {
+    test("Scan PC games syncs the connected Steam and Epic accounts inside its popup @positive", async ({ authedPage: page, api }) => {
       await api.addGame(byName("Celeste"));
       await emulateDesktop(page);
-      let release = () => {};
-      const held = new Promise<void>((resolve) => (release = resolve));
-      await page.route(/\/provider\/installations\/refresh$/, async (route: any) => {
-        await held;
-        await route.continue();
-      });
+      const resynced: string[] = [];
       await page.route(/\/provider\/(epic|steam)\/status$/, (route: any) =>
         route.fulfill({ json: { Data: { connected: true, displayName: "Tarnished", importedGames: 3, lastSync: null } } }),
       );
+      await page.route(/\/provider\/(epic|steam)\/resync$/, (route: any) => {
+        resynced.push(route.request().url().split("/").slice(-2, -1)[0]);
+        return route.fulfill({ json: { Status: "Success", Data: {} } });
+      });
       await open(page, "/library");
+      // One button: no separate "resync" button is added next to it.
+      await expect(page.getByRole("button", { name: /resync/i })).toHaveCount(0);
       await page.getByRole("button", { name: "Scan PC games" }).click();
-      // While the rescan is still running, on the page with the cards.
-      await page.evaluate(() => (location.hash = "#/settings"));
-      await expect(page.getByRole("heading", { name: "Game sources" })).toBeVisible();
-      await expect(page.getByRole("button", { name: "Resync library" })).toHaveCount(2);
-      await expect(page.getByText("Syncing", { exact: true })).toHaveCount(0);
-      release();
+      const stores = page.getByRole("dialog").getByRole("list", { name: "Game stores" });
+      await expect(stores.getByRole("listitem").filter({ hasText: "Steam" })).toContainText("Synced.");
+      await expect(stores.getByRole("listitem").filter({ hasText: "Epic" })).toContainText("Synced.");
+      expect([...resynced].sort()).toEqual(["epic", "steam"]);
     });
   });
 
@@ -250,12 +249,14 @@ test.describe("Library home page", () => {
     expect(await page.evaluate(() => (window as any).__launched)).toEqual([{ gameId: g._id, path: "C:\\Games\\Celeste\\Celeste.exe" }]);
   });
 
-  test("desktop: 'Scan PC games' reports an empty scan when nothing is installed @negative", async ({ authedPage: page, api }) => {
+  test("desktop: 'Scan PC games' says which stores are not connected @negative", async ({ authedPage: page, api }) => {
     await api.addGame(byName("Celeste"));
     await emulateDesktop(page);
     await open(page, "/library");
     await page.getByRole("button", { name: "Scan PC games" }).click();
-    await expectToast(page, "Scan complete", "No Steam or Epic games installed on this PC.");
+    const stores = page.getByRole("dialog").getByRole("list", { name: "Game stores" });
+    await expect(stores.getByRole("listitem").filter({ hasText: "Steam" })).toContainText("Not connected");
+    await expect(stores.getByRole("listitem").filter({ hasText: "Epic" })).toContainText("Not connected");
   });
 
   test("'View all games' opens the browse page @positive", async ({ authedPage: page, api }) => {

@@ -5,6 +5,7 @@ import { ContextRequest } from "../../../context/ContextRequest";
 import { ContextResult } from "../../../context/ContextResult";
 import { ContextFact } from "../../../context/ContextFact";
 import { IntentTargetType } from "../../../intent/IntentTargetType";
+import { matchLibraryTitle } from "./matchLibraryTitle";
 
 export class LibraryContextProvider implements ContextProvider {
   readonly category = ContextCategory.Library;
@@ -19,12 +20,12 @@ export class LibraryContextProvider implements ContextProvider {
       (t) => t.type === IntentTargetType.Game,
     );
 
+    // The whole library is read once: a game, or a series, is found whatever case it is written in and whatever its status is
+    // (a game with no status is as much in the library as any other).
+    const library = gameTargets.length > 0 ? ((await libraryServices.getUserLibrary(request.userId)) as { title: string }[]) : [];
+
     for (const target of gameTargets) {
-      const libraryGames = await libraryServices.getGameFilter(
-        request.userId,
-        "title",
-        target.name,
-      );
+      const libraryGames = matchLibraryTitle(library, target.name);
 
       if (libraryGames && libraryGames.length > 0) {
         for (const game of libraryGames) {

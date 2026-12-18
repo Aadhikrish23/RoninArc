@@ -22,8 +22,8 @@ import {
   FormControl,
   FormLabel,
 } from "@chakra-ui/react";
-import { useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useNavigationType, useSearchParams } from "react-router-dom";
 import { FiGrid, FiList } from "react-icons/fi";
 
 import GameCard from "../components/GameCard";
@@ -82,7 +82,43 @@ export default function BrowsePage() {
   const [sortBy, setSortBy] = useState(() => readPref("browse.sort") || "title-asc");
   useEffect(() => writePref("browse.view", viewMode), [viewMode]);
   useEffect(() => writePref("browse.sort", sortBy), [sortBy]);
-  const [visibleCount, setVisibleCount] = useState(24);
+  // Coming back (the mouse's Back button, Alt+Left) to this list puts you where you were: the same number of games loaded
+  // and the same place on the page. Opening the list afresh starts at the top.
+  const navType = useNavigationType();
+  const saved = useRef<{ count: number; y: number } | null>(
+    (() => {
+      try {
+        const raw = navType === "POP" ? sessionStorage.getItem("browse.place") : null;
+        return raw ? (JSON.parse(raw) as { count: number; y: number }) : null;
+      } catch {
+        return null;
+      }
+    })(),
+  );
+  const [visibleCount, setVisibleCount] = useState(saved.current?.count ?? 24);
+  const place = useRef({ count: visibleCount, y: 0 });
+  place.current.count = visibleCount;
+  useEffect(() => {
+    const keep = () => {
+      place.current.y = window.scrollY;
+      try {
+        sessionStorage.setItem("browse.place", JSON.stringify(place.current));
+      } catch {
+        /* private mode: the place is just not kept */
+      }
+    };
+    window.addEventListener("scroll", keep, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", keep);
+      // The page can already be back at the top when this runs; the last scroll event has the real place.
+      try {
+        sessionStorage.setItem("browse.place", JSON.stringify({ count: place.current.count, y: place.current.y }));
+      } catch {
+        /* ignore */
+      }
+    };
+  }, []);
+  const moreRef = useRef<HTMLDivElement | null>(null);
 
   // Modals State
   const { launchGame, runningGames } = useLaunchGame();
@@ -176,6 +212,27 @@ export default function BrowsePage() {
     () => sortedGames.slice(0, visibleCount),
     [sortedGames, visibleCount],
   );
+
+  useEffect(() => {
+    const el = moreRef.current;
+    if (!el) return;
+    const watch = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) setVisibleCount((v) => v + 24);
+      },
+      { rootMargin: "600px 0px" },
+    );
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [visibleCount, sortedGames.length]);
+
+  // Back to the list: scroll to where it was once the games are drawn.
+  useLayoutEffect(() => {
+    const at = saved.current;
+    if (!at || loading || games.length === 0) return;
+    saved.current = null;
+    window.scrollTo(0, at.y);
+  }, [loading, games.length]);
 
   return (
     <Box minH="100vh" bg={bg}>
@@ -336,11 +393,8 @@ export default function BrowsePage() {
             )}
           </Box>
         )}
-        {sortedGames.length > visibleCount && (
-          <Button mt={6} onClick={() => setVisibleCount((v) => v + 24)}>
-            Load More ({sortedGames.length - visibleCount} more)
-          </Button>
-        )}
+        {/* More games load by themselves as the end of the list comes into view. */}
+        {sortedGames.length > visibleCount && <Box ref={moreRef} h="1px" aria-hidden="true" />}
 
         {/* Interactive Overlay Modals */}
         <ReviewModal

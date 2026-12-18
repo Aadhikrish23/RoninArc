@@ -29,4 +29,19 @@ test.describe("Home shows what's installed", () => {
     await page.getByRole("button", { name: "Open library" }).click();
     await expect(page).toHaveURL(/#\/library$/);
   });
+
+  test("the back of the card holds everything with no scrollbar, at any window size @positive", async ({ authedPage: page, api }) => {
+    const g = await api.addGame(byName("Hades"), { exePath: "C:\\Games\\hades.exe", progressStatus: "playing" });
+    await api.post(`/notes/${g._id}`, { content: "A long note about this run. ".repeat(12) }).catch(() => undefined);
+    for (const [width, height] of [[1920, 1080], [1366, 768], [1100, 700]]) {
+      await page.setViewportSize({ width, height });
+      await open(page, "/");
+      await expect(page.getByRole("heading", { name: "Hades", level: 1 })).toBeVisible();
+      await page.getByRole("button", { name: /^Flip .* card$/ }).evaluate((el) => (el as HTMLElement).click());
+      const back = page.locator(".hh-rear .hh-inner");
+      await expect(back).toContainText("Next rank");
+      const { scroll, client } = await back.evaluate((el) => ({ scroll: el.scrollHeight, client: el.clientHeight }));
+      expect(scroll, `${width}x${height}`).toBeLessThanOrEqual(client + 1);
+    }
+  });
 });
