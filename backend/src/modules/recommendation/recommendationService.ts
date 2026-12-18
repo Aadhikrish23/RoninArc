@@ -7,7 +7,9 @@ import {
   DiscoverCandidate,
   LibrarySignalGame,
   Recommendation,
+  buildPlayHistory,
   buildTasteProfile,
+  fmtHours,
   favouriteGenres,
   focusGenres,
   playedGames,
@@ -36,6 +38,15 @@ export interface RecommendationResult {
   backlog: Recommendation[];
   discover: Recommendation[];
   discoverError?: string;
+  /** The user's real numbers the picks are explained from. */
+  history: {
+    totalHours: number;
+    topLabels: { label: string; hours: number; finished: number }[];
+    finished: number;
+    dropped: number;
+  };
+  /** A mood was asked for ("Cozy"); `contrast` says how it differs from what the user plays most. */
+  mood?: { label: string; contrast?: string; replay?: boolean };
 }
 
 /** Play styles players ask for (see igdb/igdbStyles.ts for how each is found). */
@@ -45,7 +56,7 @@ const STYLE_TAGS: [RegExp, string, string][] = [
   [/\bsouls-?(like|likes|borne)\b/, "souls-like", "Souls-like"],
   [/\bmetroidvanias?\b/, "metroidvania", "Metroidvania"],
   [/\bopen[- ]world\b/, "open-world", "Open world"],
-  [/\b(cozy|cosy|chill|relaxing|comfy)\b/, "cozy", "Cozy"],
+  [/\b(cozy|cosy|chill|relaxing|comfy|light-?hearted|feel-?good|wholesome)\b/, "cozy", "Cozy"],
   [/\bfarm(ing)?\b/, "farming", "Farming"],
   [/\bstory[- ]rich|\bstory driven|\bnarrative\b/, "story-rich", "Story rich"],
   [/\bco-?op\b/, "co-op", "Co-op"],
@@ -115,6 +126,7 @@ async function loadSignals(userId: string): Promise<LibrarySignalGame[]> {
     series: g.series || [],
     developers: g.developers?.length ? g.developers : g.developer ? [g.developer] : [],
     stale: isStale(g, touched),
+    lastPlayedAt: touched.get(String(g._id))?.getTime() ?? null,
     progressStatus: g.progressStatus || "none",
     rating: g.rating ?? null,
     playMinutes: minutesByGame.get(String(g._id)) || 0,
@@ -124,6 +136,9 @@ async function loadSignals(userId: string): Promise<LibrarySignalGame[]> {
     avgHours: playtimeFor(g.title, typeof g.playtime === "number" ? g.playtime : undefined),
   }));
 }
+
+/** "I want to replay something": finished games are allowed. */
+const REPLAY = /\b(replay|play (it|something|one) again|revisit|go back to a (finished|old) game|comfort game)\b/i;
 
 /** "something like hades but shorter" -> "hades": the game a hint compares to. */
 const LIKE_NAME = /\b(?:like|similar to|games? like)\s+([a-z0-9][a-z0-9 :'&.-]{1,40}?)(?=\s+(?:but|and|that|which|with|for|except|only|though|tho)\b|[,.?!]|$)/i;
@@ -209,6 +224,15 @@ async function getRecommendations(
   // Nothing in particular asked for: suggest only what connects to the games the user plays.
   const hinted = focus.length > 0 || !!like || styles.slugs.length > 0 || length !== undefined;
   const played = playedGames(library);
+  const history = buildPlayHistory(library);
+  const replay = !!options.query && REPLAY.test(options.query);
+  // A mood ("cozy tonight") is read against what the user plays: lots of hard action -> a change of pace.
+  const moodSlugs: string[] = styles.slugs.filter((s) => s === "cozy");
+  const contrast =
+    moodSlugs.length > 0 && history.heavy
+      ? `You've put ${fmtHours(history.heavy.hours)} into ${history.heavy.label} games, so something lighter could be a nice change.`
+      : undefined;
+  const moodLabel = styles.label && (moodSlugs.length > 0 || replay) ? { label: styles.label, contrast, replay: replay || undefined } : replay ? { label: "Replay", replay: true } : undefined;
 
   const result: RecommendationResult = {
     profile: {
@@ -219,6 +243,19 @@ async function getRecommendations(
     focus,
     backlog: [],
     discover: [],
+    history: {
+      totalHours: history.totalHours,
+      topLabels: history.labels.slice(0, 5),
+      finished: history.finished,
+      dropped: history.dropped.length,
+    },
+    mood: moodLabel,
+  };
+  const moodOpts = {
+    history,
+    replay,
+    contrast: !!contrast,
+    mood: STYLE_TAGS.filter(([, slug]) => moodSlugs.includes(slug)).map(([, slug, label]) => ({ slug, label })),
   };
 
   if (options.type !== "discover") {
@@ -254,7 +291,7 @@ async function getRecommendations(
       backlogPool = tight && pool.length > 0 ? pool : backlogPool.filter((g) => g.progressStatus === "playing" || (g.avgHours ?? 0) <= 25);
     }
     if (styles.slugs.length === 0) {
-      result.backlog = rankBacklog(backlogPool, profile, { limit: options.limit, focus, length: backlogLength, like, session, hinted, played });
+      result.backlog = rankBacklog(backlogPool, profile, { limit: options.limit, focus, length: backlogLength, like, session, hinted, played, ...moodOpts });
     } else {
       // "cozy co-op": the user's own games' styles say how they play; genres stand in when styles are missing.
       const tagged = backlogPool.map((g) => ({ game: g, tags: g.styles }));
@@ -265,9 +302,9 @@ async function getRecommendations(
       const styleGenres = styles.slugs.flatMap((s) => STYLE_GENRES[s] ?? []);
       result.backlog =
         styled.length > 0
-          ? rankBacklog(styled, profile, { limit: options.limit, focus, length: backlogLength, like, session, hinted, played })
+          ? rankBacklog(styled, profile, { limit: options.limit, focus, length: backlogLength, like, session, hinted, played, ...moodOpts })
           : styleGenres.length > 0
-            ? rankBacklog(backlogPool, profile, { limit: options.limit, focus: [...focus, ...styleGenres], length: backlogLength, like, session, hinted, played })
+            ? rankBacklog(backlogPool, profile, { limit: options.limit, focus: [...focus, ...styleGenres], length: backlogLength, like, session, hinted, played, ...moodOpts })
             : [];
     }
   }

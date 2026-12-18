@@ -35,6 +35,8 @@ export class RecommendGamesTool extends BaseTool<RecommendGamesInput, any> {
     const result = await recommendationToolService.recommend(context.userId, query);
 
     const parts: string[] = [];
+    const mood = result.mood;
+    const moodWord = mood && !mood.replay ? mood.label.toLowerCase() : undefined;
     // Only claim "something you already have going" when a game really is in progress.
     const session = !!query && SESSION.test(query) && result.backlog.some((r) => r.status === "playing");
     if (result.backlog.length > 0) {
@@ -48,12 +50,19 @@ export class RecommendGamesTool extends BaseTool<RecommendGamesInput, any> {
         : allInProgress
           ? "For a session tonight, I'd jump back into something you already have going:"
           : "For a session tonight, I'd pick from your library:";
-      parts.push(`${heading}\n${backlog.slice(0, PICKS).map(describe).join("\n")}`);
+      // The user's own history first: a mood is read against what they actually play.
+      const lead = mood?.contrast ? `${mood.contrast}\n` : "";
+      const moodHeading = moodWord && !session ? `From your library, for something ${moodWord}:` : heading;
+      parts.push(`${lead}${moodHeading}\n${backlog.slice(0, PICKS).map(describe).join("\n")}`);
+    } else if (moodWord) {
+      // Nothing owned fits: say so instead of stretching a pick.
+      parts.push(`${mood?.contrast ? `${mood.contrast} ` : ""}Nothing in your library looks ${moodWord} right now.`);
     }
     // "what should I play tonight?" with a backlog to pick from: games they don't own are noise.
     const ownOnly = !!query && (OWN_ONLY.test(query) || (SESSION.test(query) && result.backlog.length >= 2));
     if (result.discover.length > 0 && !(ownOnly && result.backlog.length > 0)) {
-      parts.push(`New to discover:\n${result.discover.slice(0, PICKS).map(describe).join("\n")}`);
+      const label = result.backlog.length === 0 && moodWord ? `Not in your library, but ${moodWord} games worth a look:` : "New to discover (not in your library):";
+      parts.push(`${label}\n${result.discover.slice(0, PICKS).map(describe).join("\n")}`);
     }
 
     if (parts.length === 0) {
