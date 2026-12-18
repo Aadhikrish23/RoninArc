@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Badge,
   Box,
@@ -38,11 +38,15 @@ export default function FindGamesDialog({ isOpen, onClose }: { isOpen: boolean; 
   const [scanning, setScanning] = useState(false);
   const [adding, setAdding] = useState(false);
 
-  // The folders chosen before, read each time the dialog opens.
+  // The folders chosen before, read each time the dialog opens. With folders already chosen, the scan starts at once.
   useEffect(() => {
     if (!isOpen) return;
     let live = true;
-    void api?.pcScanFolders?.().then((list) => live && setFolders(list));
+    void api?.pcScanFolders?.().then((list) => {
+      if (!live) return;
+      setFolders(list);
+      if (list.length > 0) void scanRef.current();
+    });
     return () => {
       live = false;
     };
@@ -60,6 +64,7 @@ export default function FindGamesDialog({ isOpen, onClose }: { isOpen: boolean; 
   };
   const removeFolder = async (folder: string) => setFolders((await api?.pcScanRemoveFolder?.(folder)) ?? folders);
 
+  const scanRef = useRef<() => Promise<void>>(async () => undefined);
   const scan = async () => {
     if (!api?.pcScanRun || scanning) return;
     setScanning(true);
@@ -81,6 +86,8 @@ export default function FindGamesDialog({ isOpen, onClose }: { isOpen: boolean; 
       setScanning(false);
     }
   };
+
+  scanRef.current = scan;
 
   const addPicked = async () => {
     if (!found || adding) return;

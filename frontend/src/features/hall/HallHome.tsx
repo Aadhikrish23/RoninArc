@@ -14,6 +14,7 @@ import type { Game } from "../library/types/library";
 import { canLaunchGames } from "../../shared/utils/runtime";
 import { bannerImage, coverImage, PLACEHOLDER_IMAGE } from "../../shared/utils/placeholderImage";
 import LoadError from "../../shared/components/LoadError";
+import FindGamesDialog from "../library/components/FindGamesDialog";
 import { watchPixelRatio } from "../../shared/utils/watchPixelRatio";
 import { useRemoteChange } from "../../shared/sync/useRemoteChange";
 import { createPlayerScene, type CardRect, type DiscGame, type PlayerScene } from "./playerScene";
@@ -95,6 +96,7 @@ export default function HallHome() {
   const { launchGame, runningGames } = useLaunchGame();
   const { refreshInstallations } = useProvider("steam");
   const [scanning, setScanning] = useState(false);
+  const [findOpen, setFindOpen] = useState(false);
   const navigate = useNavigate();
 
   const stage = useRef<HTMLDivElement>(null);
@@ -130,11 +132,11 @@ export default function HallHome() {
       .catch(() => undefined);
   }, [remoteTick]);
 
-  // Only what's installed on this PC, up to 7: playing games first, then by time played.
+  // Only games being played right now and installed on this PC, up to 7, by time played.
   const deck = useMemo(
     () =>
       games
-        .filter(isInstalled)
+        .filter((g) => isInstalled(g) && g.progressStatus === "playing")
         .sort(
           (a, b) =>
             STATUS_ORDER.indexOf(a.progressStatus || "none") - STATUS_ORDER.indexOf(b.progressStatus || "none") ||
@@ -380,6 +382,7 @@ export default function HallHome() {
 
   return (
     <div ref={stage} className={`hh ${phase !== "idle" ? "busy" : ""} ${spot.compact ? "compact" : ""} ${opening ? "opening" : ""}`} onPointerMove={onPointerMove}>
+      {canLaunchGames() && <FindGamesDialog isOpen={findOpen} onClose={() => setFindOpen(false)} />}
       {layers.urls.map((url, i) => (
         <div key={i} className={`hh-banner ${i === layers.front && hero ? "on" : ""}`} style={url ? { backgroundImage: cssUrl(url) } : undefined} />
       ))}
@@ -476,11 +479,12 @@ export default function HallHome() {
       {!loading && games.length > 0 && !hero && (
         <Flex position="absolute" inset={0} align="center" justify="center" direction="column" gap={5} px={6} zIndex={60}>
           <Box textAlign="center">
-            <Heading as="h1" size="lg">Your backlog</Heading>
-            <Text mt={1} color="var(--mute)">None of these are installed on this PC yet.</Text>
+            <Heading as="h1" size="lg">Nothing in progress</Heading>
+            <Text mt={1} color="var(--mute)">Mark a game as Playing and it shows up here. Up next:</Text>
           </Box>
           <Flex as="ul" listStyleType="none" direction="column" gap={2} w="full" maxW="460px">
-            {[...games]
+            {games
+              .filter((g) => g.progressStatus !== "completed" && g.progressStatus !== "dropped")
               .sort((x, y) => STATUS_ORDER.indexOf(x.progressStatus) - STATUS_ORDER.indexOf(y.progressStatus) || byRecent(x, y))
               .slice(0, 5)
               .map((g) => (
@@ -527,9 +531,10 @@ export default function HallHome() {
                   } finally {
                     setScanning(false);
                   }
+                  if (window.electronAPI?.pcScanRun) setFindOpen(true);
                 }}
               >
-                Rescan this PC
+                Scan PC games
               </Button>
             )}
           </HStack>

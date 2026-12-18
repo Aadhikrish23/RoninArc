@@ -14,7 +14,9 @@ export default function DuplicateNotice({ game }: { game: Game }) {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
-  const other = games.find((g) => g._id !== game._id && plain(g.title) === plain(game.title));
+  // Two games that IGDB knows as different entries (God of War 2005 and 2018) are never the same game.
+  const differentGames = (a: Game, b: Game) => Boolean(a.igdbId && b.igdbId && a.igdbId !== b.igdbId);
+  const other = games.find((g) => g._id !== game._id && plain(g.title) === plain(game.title) && !differentGames(g, game));
   if (!other) return null;
 
   const merge = async () => {
