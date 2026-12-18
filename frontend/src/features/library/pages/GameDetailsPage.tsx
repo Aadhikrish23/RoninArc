@@ -222,7 +222,8 @@ export default function GameDetailsPage() {
     };
   }, [fetchReviewAndStats]);
 
-  if (loading) return <GameDetailsSkeleton />;
+  // Arriving from Home's opening card, the details were warmed up while it grew: if they are not here yet, stay calm, no skeleton flash.
+  if (loading) return (location.state as { fromCard?: boolean } | null)?.fromCard ? <Box minH="100vh" /> : <GameDetailsSkeleton />;
 
   if (error || !game) {
     return (

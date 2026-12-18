@@ -61,16 +61,24 @@ const searchGames = async (
   );
   return response.data.Data;
 };
-const getGameDbDetails = async (
-  id: number | string,
-): Promise<GameDbDetails> => {
-  const response = await api.get<{
-    Status: string;
-    Data: GameDbDetails;
-  }>(`/igdb/${id}`);
-
-  return response.data.Data;
+// A page warmed up while an animation plays (Home's card opening) is ready when the page arrives. Kept briefly, and never for a failure.
+const warm = new Map<string, { at: number; promise: Promise<GameDbDetails> }>();
+const WARM_MS = 30_000;
+const getGameDbDetails = (id: number | string): Promise<GameDbDetails> => {
+  const key = String(id);
+  const hit = warm.get(key);
+  if (hit && Date.now() - hit.at < WARM_MS) return hit.promise;
+  const promise = api
+    .get<{ Status: string; Data: GameDbDetails }>(`/igdb/${id}`)
+    .then((response) => response.data.Data)
+    .catch((error) => {
+      warm.delete(key);
+      throw error;
+    });
+  warm.set(key, { at: Date.now(), promise });
+  return promise;
 };
+const prefetchGameDbDetails = (id: number | string) => void getGameDbDetails(id).catch(() => undefined);
 export default {
   getUserLibrary,
   getGameById,
@@ -81,4 +89,5 @@ export default {
   deleteGame,
   searchGames,
   getGameDbDetails,
+  prefetchGameDbDetails,
 };

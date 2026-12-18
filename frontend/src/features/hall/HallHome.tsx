@@ -165,6 +165,8 @@ export default function HallHome() {
     const el = fx.current, box = stage.current;
     if (!el || !box || phase !== "idle" || spot.compact || reducedMotion()) return void navigate(path);
     setOpening(true);
+    // The page's details load while the card grows, so there is no empty page when it arrives.
+    if (g.igdbId) libraryApi.prefetchGameDbDetails(g.igdbId);
     setFlippedId(g._id);
     tilt.current?.removeAttribute("style");
     const r = el.getBoundingClientRect(), s = box.getBoundingClientRect();
@@ -479,8 +481,8 @@ export default function HallHome() {
       {!loading && games.length > 0 && !hero && (
         <Flex position="absolute" inset={0} align="center" justify="center" direction="column" gap={5} px={6} zIndex={60}>
           <Box textAlign="center">
-            <Heading as="h1" size="lg">Nothing in progress</Heading>
-            <Text mt={1} color="var(--mute)">Mark a game as Playing and it shows up here. Up next:</Text>
+            <Heading as="h1" size="lg">Nothing playing right now</Heading>
+            <Text mt={1} color="var(--mute)">Games you are playing that are installed on this PC show up here. Your library:</Text>
           </Box>
           <Flex as="ul" listStyleType="none" direction="column" gap={2} w="full" maxW="460px">
             {games
