@@ -1,6 +1,6 @@
 # RoninArc as a Hina module: design (draft for the owner's review)
 
-Status: draft v3, 2026-12-19, branch `feat/hina-module` (off `main` 33091afa). Nothing is built. Written from `E:\Hina\docs\module-contract.md`,
+Status: draft v4 (Phase 0 results in section 11), 2026-12-19, branch `feat/hina-module` (off `main` 33091afa). Nothing is built. Written from `E:\Hina\docs\module-contract.md`,
 `conformance-kit.md`, `E:\Hina\docs\module-guides\roninarc.md` (Part A shared rules, Part B RoninArc, including its tasks 4 and 4b added 2026-12-19) and a read of RoninArc 3.0.3.
 **Owner decisions of 2026-12-19 are applied:** separate uuid migration set (4.1), reuse every screen including three.js, measured (4.3), the library moves **automatically in the background, with no export, file or import step for the person** (4.4), PC first and the phone later through a cloud Hina (5.9). Section 9 lists what is still open.
 
@@ -56,7 +56,7 @@ The kit needs `workspace_id uuid not null`. Hina's `userId` is a uuid too.
 | B. Change standalone to uuid too | Convert 24-hex ids and workspace ids to uuid in the standalone databases (PC, cloud, phone sync). | Touches every installed database and the sync format. Rejected: too much risk for no user benefit. |
 | C. Separate Prisma schema and client for Hina | Hina's own `schema.prisma`. | Duplicates every service query or forks the code. Rejected: breaks the "one copy of logic" anti-goal. |
 
-**Decided (owner, 2026-12-19): A, separate uuid columns in a separate Hina migration set**, after a half-day spike that proves the Prisma/uuid point on the real Hina scratch database. If the spike fails, fall back to generating the Hina client from a second schema file that differs only in native types (still one service layer).
+**Decided (owner, 2026-12-19): A, separate uuid columns in a separate Hina migration set**, (**Phase 0 spike passed, section 11**; the fallback below is not needed). If it had failed, fall back to generating the Hina client from a second schema file that differs only in native types (still one service layer).
 
 ### 4.2 Where the user's profile and store connections live
 
@@ -214,3 +214,34 @@ Built to `web/dist/plugin.js` + `plugin.css` (Vite config as in `modules-dev/dum
 
 ## 10. Left to the builder
 File-by-file mechanics of the seams; the exact tool input schemas and example phrases; the parity test; the plugin build config; the export format details (reuse the sync serialiser); the final shape of `useAppPath()`.
+
+## 11. Phase 0 results (2026-12-19; scratch work only, nothing in the product repo or in `E:\Hina` changed)
+
+**(a) + (b) Prisma 7 with uuid columns, `roninarc` schema, row-level security: PASS.** A throwaway module (id `roninarc`) used RoninArc's real Prisma setup (Prisma 7.10.1, `@prisma/adapter-pg` 7.10.1, `pg` 8.23.1, `schemas = ["roninarc"]` with `@@schema`, ids `VarChar(24)`) and **kept the Prisma model declaring `user_id`/`workspace_id` as `String @db.VarChar(24)` while the Hina-mode SQL made them `uuid`**. Pool from `ctx.db.createPool(pg.Pool)`, `PrismaPg(pool, { schema: ctx.db.schema })`. The real conformance kit gave **21 passed, 0 failed, 11 skipped** (C1 to C5, C7, C11 to C14, C16 to C21, C24 to C28 pass; C6, C8, C9, C10, C15, C22, C23, C29 to C32 skipped by the kit). So the plan in 4.1 holds: one Prisma schema and one client serve both the standalone (varchar) and Hina (uuid) databases, and the Hina migration set can use uuid columns. Not exercised by me directly: an unfiltered `findMany` and an interactive `$transaction` under row-level security (the kit's cross-workspace and forged-write checks do pass, and Hina reports verifying both for Prisma 7.10); I will add those as tests in phase 2.
+
+**Finding for the design:** the manifest schema requires a `standalone` block (`{ "supported": true, "port": <n> }`) that the draft in 5.1 did not list. Added to the phase 2 list.
+
+**(c) Plugin build with Chakra v2 and three.js, measured.** Built from RoninArc's real `HallHome` (the whole Home with its imports), React and the router shared from the shell as the contract requires, Chakra, emotion and framer-motion bundled:
+
+| Build | `plugin.js` raw | gzip |
+|---|---|---|
+| Home with three.js | 869 KB | 254 KB |
+| Home without three.js (scene stubbed out) | 343 KB | 118 KB |
+| **three.js cost** | **526 KB** | **136 KB** |
+
+CSS 6 KB. The full standalone app bundle today is 1.59 MB raw, so the whole plugin, once all screens are in, should land near that. three.js only loads when the Home route opens if the Hall is split into its own chunk (not yet built; to do in phase 5).
+
+Memory, in a real Chromium page (Playwright), sampled with the 3D scene running for 6 seconds, in software rendering (no GPU in the test, so system memory numbers are an upper bound; real GPUs use video memory instead):
+
+| State | JS heap | Browser process memory (all processes) |
+|---|---|---|
+| Page with shared React only | 4.3 MB | 260 MB |
+| + plugin with scoped Chakra mounted | 5.2 MB | 276 MB |
+| + 3D scene running | 16.5 MB | 486 MB |
+| after `dispose()` + 1.5 s | 17.0 MB | 465 MB |
+
+So the Hall adds about **11 MB of JavaScript heap** and, in software rendering, about **210 MB of process memory**. Disposing freed little within 1.5 s; whether it is released later or leaks needs a check on a real GPU (open item for phase 5, with a repeat-open-and-close test).
+
+**Style scoping with Chakra: works, with two small leaks.** With `ChakraProvider resetCSS={false} disableGlobalStyle cssVarsRoot="#roninarc-root"` nothing visible in the shell changed (heading margin, button font, box sizing, body margin and font all identical before and after). Chakra still sets its `--chakra-*` variables for `[data-theme]`, which matches `<html>`, so those variables exist globally, and it marks the page's colour mode on `html`/`body`. Neither changes how any shell element looks; both must be listed in the report (C31) and the shell's own CSS must not reuse the `--chakra-` prefix.
+
+**Not done in phase 0:** loading the plugin inside Hina's real shell (a harness page stood in for it), and measuring the shell's own memory. Both belong to phase 5 and the owner's check.
