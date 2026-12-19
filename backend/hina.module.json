@@ -385,6 +385,17 @@
       ]
     }
   ],
+  "web": {
+    "entry": "web/dist/plugin.js",
+    "basePath": "/roninarc",
+    "layout": "full",
+    "nav": [
+      { "label": "Home", "path": "/" },
+      { "label": "Library", "path": "/library" },
+      { "label": "Dashboard", "path": "/dashboard" },
+      { "label": "Settings", "path": "/settings" }
+    ]
+  },
   "standalone": {
     "supported": true,
     "port": 5000

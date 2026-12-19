@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:hina": "tsc -b && vite build --config vite.plugin.config.ts",
     "lint": "eslint .",
     "preview": "vite preview"
   },
