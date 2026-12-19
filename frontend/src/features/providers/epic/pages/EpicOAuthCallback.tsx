@@ -9,7 +9,7 @@ import {
   useColorModeValue,
 } from "@chakra-ui/react";
 import { useEffect, useState, useRef } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "../../../../shared/runtime/router";
 import { CheckCircleIcon, WarningIcon } from "@chakra-ui/icons";
 import useEpic from "../hooks/useEpic";
 

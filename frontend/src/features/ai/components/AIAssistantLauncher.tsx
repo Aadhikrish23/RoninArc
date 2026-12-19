@@ -1,7 +1,8 @@
 /* eslint-disable react-refresh/only-export-components */
 import { Button, Drawer, DrawerContent, DrawerOverlay, Image, useDisclosure } from "@chakra-ui/react";
+import { host } from "../../../shared/runtime/host";
 import { createContext, useContext, useEffect, useRef } from "react";
-import { useLocation } from "react-router-dom";
+import { useLocation } from "../../../shared/runtime/router";
 import type { JSX, ReactNode } from "react";
 import AIChatPanel from "./AIChatPanel";
 
@@ -37,7 +38,7 @@ export function AIAssistantLauncherProvider({ children }: { children: ReactNode 
       {!isOpen && (
         <Button
           aria-label="Open AI Assistant"
-          leftIcon={<Image src="./logo-mark.png" alt="" boxSize="26px" borderRadius="full" />}
+          leftIcon={<Image src={host.asset("logo-mark.png")} alt="" boxSize="26px" borderRadius="full" />}
           onClick={onOpen}
           position="fixed"
           bottom={6}

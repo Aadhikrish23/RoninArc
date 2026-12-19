@@ -19,7 +19,7 @@ import {
 } from "@chakra-ui/react";
 import { useCallback, useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate } from "../../../shared/runtime/router";
 import type { IconType } from "react-icons";
 import {
   FiBookmark,
@@ -30,6 +30,7 @@ import { getDashboardOverview } from "../api/dashboardApi";
 import type { DashboardGameSummary, DashboardOverview } from "../types/dashboard";
 import { eventBus } from "../../../shared/events/EventBus";
 import { canLaunchGames } from "../../../shared/utils/runtime";
+import { host } from "../../../shared/runtime/host";
 import { PLACEHOLDER_IMAGE, coverImage } from "../../../shared/utils/placeholderImage";
 import BeforeRoninArc from "../components/BeforeRoninArc";
 import PlaytimeRange from "../components/PlaytimeRange";
@@ -247,7 +248,9 @@ function DashboardPage() {
                   <Text fontSize="sm" color={mutedText}>
                     {desktop
                       ? "No play sessions yet. Launch a game from RoninArc and your hours will be tracked here."
-                      : "Playtime is tracked when you launch games from the RoninArc desktop app."}
+                      : host.thisPc
+                        ? "Playtime is tracked when you launch games from the RoninArc desktop app."
+                        : "No play time yet. Add the time you have played on a game's page."}
                   </Text>
                 ) : (
                   <>

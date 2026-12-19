@@ -3,6 +3,7 @@ import { API_BASE_URL } from "./config";
 import { updateAuthTokens } from "../utils/tokenManager";
 import { log } from "../logging/clientLogger";
 import { clearSession, signedInStore } from "../utils/sessionStore";
+import { host } from "../runtime/host";
 
 const newRequestId = () =>
   typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : String(Date.now());
@@ -49,7 +50,8 @@ api.interceptors.response.use(
     if (
       error.response?.status === 401 &&
       !originalRequest._retry &&
-      !isAuthRoute
+      !isAuthRoute &&
+      host.ownServer
     ) {
       originalRequest._retry = true;
 
@@ -103,5 +105,22 @@ api.interceptors.response.use(
     return Promise.reject(error);
   },
 );
+
+type HostFetch = (path: string, init?: RequestInit) => Promise<Response>;
+
+/** Sends every request through a host's fetch (which adds its sign-in), under its base address. */
+export function setHostTransport(baseUrl: string, hostFetch: HostFetch) {
+  api.defaults.baseURL = baseUrl;
+  api.defaults.adapter = "fetch";
+  // `Request: null` makes axios hand over the address and the options as they are, which is what the host takes.
+  api.defaults.env = { fetch: (input: RequestInfo | URL, init?: RequestInit) => hostFetch(String(input), init), Request: null } as never;
+}
+
+// A host answers errors as problem+json, whose text is in `detail`; the screens read `error`.
+api.interceptors.response.use(undefined, (error) => {
+  const data = error.response?.data;
+  if (data?.detail && data.error === undefined) data.error = data.detail;
+  return Promise.reject(error);
+});
 
 export default api;

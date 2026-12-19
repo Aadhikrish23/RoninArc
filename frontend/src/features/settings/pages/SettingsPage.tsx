@@ -6,7 +6,7 @@ import {
   useDisclosure,
 } from "@chakra-ui/react";
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate } from "../../../shared/runtime/router";
 
 import { useAuth } from "../../auth/context/AuthContext";
 
@@ -19,6 +19,8 @@ import AppearanceSection from "../components/AppearanceSection";
 import SecuritySection from "../components/SecuritySection";
 import DangerZoneSection from "../components/DangerZoneSection";
 import SupportSection from "../components/SupportSection";
+import { SettingsNote, SettingsSection } from "../components/SettingsLayout";
+import { host } from "../../../shared/runtime/host";
 
 import ProviderSection from "../../providers/components/ProviderSection";
 import EpicProviderCard from "../../providers/epic/components/EpicProviderCard";
@@ -52,21 +54,34 @@ export default function SettingsPage() {
 
         {/* Cards in two columns; game sources spans both. About is the footer. */}
         <Grid templateColumns={{ base: "1fr", lg: "repeat(2, minmax(0, 1fr))" }} gap={4} alignItems="start">
-          <AccountSection name={username} email={user?.email} onLogout={handleLogout} />
+          {host.ownServer ? (
+            <AccountSection name={username} email={user?.email} onLogout={handleLogout} />
+          ) : (
+            <SettingsSection id="account" title="Account">
+              <SettingsNote>Your name, password and sign-out are not on this page: the app you opened RoninArc from manages your account.</SettingsNote>
+            </SettingsSection>
+          )}
           <AppearanceSection />
 
           <Box gridColumn={{ lg: "1 / -1" }}>
-            <ProviderSection title="Game sources">
+            <ProviderSection
+              title="Game sources"
+              description={host.storeConnect ? undefined : "Connecting a store needs the RoninArc desktop sign-in window, so it isn't available here. A store already linked to this library can be resynced; if you disconnect it, you can't connect it again from here."}
+            >
               <SteamProviderCard />
               <EpicProviderCard />
             </ProviderSection>
           </Box>
 
-          <SecuritySection
-            onChangePassword={() => setPasswordOpen(true)}
-            onLogoutAllDevices={() => setLogoutAllOpen(true)}
-          />
-          <DangerZoneSection onDeleteAccount={deleteModal.onOpen} />
+          {host.ownServer && (
+            <>
+              <SecuritySection
+                onChangePassword={() => setPasswordOpen(true)}
+                onLogoutAllDevices={() => setLogoutAllOpen(true)}
+              />
+              <DangerZoneSection onDeleteAccount={deleteModal.onOpen} />
+            </>
+          )}
         </Grid>
 
         <SupportSection />

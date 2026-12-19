@@ -2,12 +2,15 @@ import { Button, useColorModeValue } from "@chakra-ui/react";
 import { SiEpicgames } from "react-icons/si";
 import { FiRefreshCw } from "react-icons/fi";
 import ProviderCard from "../../components/ProviderCard";
+import { useResync } from "../../components/useResync";
+import { host } from "../../../../shared/runtime/host";
 import useEpic from "../hooks/useEpic";
 import EpicConnectButton from "./EpicConnectButton";
 
 export default function EpicProviderCard() {
   const { provider, connectionState, loading, disconnect, resync } = useEpic();
   const mutedButton = useColorModeValue("gray.600", "gray.400");
+  const resyncAndSay = useResync(resync, "Epic Games");
 
   const isConnected = provider.connected && ["connected", "syncing", "disconnecting"].includes(connectionState);
 
@@ -28,7 +31,7 @@ export default function EpicProviderCard() {
             size="sm"
             variant="outline"
             leftIcon={<FiRefreshCw />}
-            onClick={resync}
+            onClick={resyncAndSay}
             isLoading={connectionState === "syncing"}
             isDisabled={loading}
             loadingText="Syncing"
@@ -48,7 +51,7 @@ export default function EpicProviderCard() {
             Disconnect
           </Button>
         </>
-      ) : (
+      ) : !host.storeConnect ? null : (
         <EpicConnectButton
           isLoading={loading || connectionState === "connecting"}
           loadingText={connectionState === "syncing" ? "Importing" : undefined}

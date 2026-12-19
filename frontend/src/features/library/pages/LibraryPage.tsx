@@ -8,10 +8,11 @@ import {
   Button,
   VStack,
   HStack,
+  Text,
 } from "@chakra-ui/react";
 
 import { useEffect, useMemo, useState } from "react";
-import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "../../../shared/runtime/router";
 
 import type { GameSearchResult } from "../types/library";
 import { useLibrary } from "../hooks/useLibrary";
@@ -34,6 +35,7 @@ import AddOwnGame from "../components/AddOwnGame";
 import FindGamesDialog from "../components/FindGamesDialog";
 import RecommendedStrip from "../../recommendations/components/RecommendedStrip";
 import LoadError from "../../../shared/components/LoadError";
+import { host } from "../../../shared/runtime/host";
 
 function LibraryPage() {
   const {
@@ -234,12 +236,16 @@ function LibraryPage() {
               >
                 <VStack spacing={4}>
                   <Heading size="md">Your library is empty</Heading>
-                  <Button
-                    colorScheme="purple"
-                    onClick={() => navigate("/settings")}
-                  >
-                    Connect Steam or Epic
-                  </Button>
+                  {host.storeConnect ? (
+                    <Button
+                      colorScheme="purple"
+                      onClick={() => navigate("/settings")}
+                    >
+                      Connect Steam or Epic
+                    </Button>
+                  ) : (
+                    <Text color="ink.mute">Search for a game in the bar above to add it.</Text>
+                  )}
                 </VStack>
               </Box>
             ) : (

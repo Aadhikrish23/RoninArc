@@ -511,6 +511,12 @@ export function createPlayerScene(canvas: HTMLCanvasElement, reducedMotion: bool
       player = null;
       renderer.setAnimationLoop(null);
       soft.dispose(); env.dispose(); renderer.dispose();
+      images.clear();
+      // `dispose` keeps the WebGL context alive, and a page only gets a few. Give it back once the canvas is gone
+      // (not before: React's development double mount reuses the same canvas at once).
+      queueMicrotask(() => {
+        if (!canvas.isConnected) renderer.forceContextLoss();
+      });
     },
   };
 }

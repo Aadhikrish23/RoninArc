@@ -13,7 +13,7 @@ import {
   Select,
 } from "@chakra-ui/react";
 import type { Game, Status } from "../types/library";
-import { useNavigate } from "react-router-dom";
+import { useNavigate } from "../../../shared/runtime/router";
 import { PROVIDER_CONFIGS } from "../../providers/constants/providers";
 import type { ProviderId } from "../../providers/types/provider";
 import { memo } from "react";

@@ -2,12 +2,15 @@ import { Button, useColorModeValue, useToast } from "@chakra-ui/react";
 import { FaSteam } from "react-icons/fa";
 import { FiRefreshCw } from "react-icons/fi";
 import ProviderCard from "../../components/ProviderCard";
+import { useResync } from "../../components/useResync";
+import { host } from "../../../../shared/runtime/host";
 import { useProvider } from "../../context/ProviderContext";
 
 export default function SteamProviderCard() {
   const { provider, connectionState, loading, disconnect, resync, authenticate } = useProvider("steam");
   const toast = useToast();
   const mutedButton = useColorModeValue("gray.600", "gray.400");
+  const resyncAndSay = useResync(resync, "Steam");
 
   const isConnected = provider.connected && ["connected", "syncing", "disconnecting"].includes(connectionState);
 
@@ -44,7 +47,7 @@ export default function SteamProviderCard() {
             size="sm"
             variant="outline"
             leftIcon={<FiRefreshCw />}
-            onClick={resync}
+            onClick={resyncAndSay}
             isLoading={connectionState === "syncing"}
             isDisabled={loading}
             loadingText="Syncing"
@@ -64,7 +67,7 @@ export default function SteamProviderCard() {
             Disconnect
           </Button>
         </>
-      ) : (
+      ) : !host.storeConnect ? null : (
         <Button
           size="sm"
           colorScheme="purple"

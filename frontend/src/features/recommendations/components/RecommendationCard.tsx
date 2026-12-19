@@ -10,7 +10,7 @@ import {
   WrapItem,
   useColorModeValue,
 } from "@chakra-ui/react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate } from "../../../shared/runtime/router";
 import type { Recommendation } from "../types/recommendation";
 import { PLACEHOLDER_IMAGE, coverImage } from "../../../shared/utils/placeholderImage";
 

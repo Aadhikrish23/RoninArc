@@ -1,6 +1,7 @@
 import axiosInstance from "../../../shared/api/axiosInstance";
 import type { ConversationTurn, ClarificationRequest } from "../types/conversation";
 import { canLaunchGames } from "../../../shared/utils/runtime";
+import { host } from "../../../shared/runtime/host";
 
 /** Work the backend hands back because only this app can do it. */
 export interface ClientAction {
@@ -24,7 +25,7 @@ export interface ChatResponse {
 
 /** The game or collection page open behind the chat, so "add this game to…" means that one. */
 function pageContext(): { pageGameId?: string; pageCollectionId?: string } {
-  const path = window.location.hash.replace(/^#/, "").split("?")[0];
+  const path = host.currentPath();
   const game = path.match(/^\/library\/game\/([A-Za-z0-9]+)/);
   if (game) return { pageGameId: game[1] };
   const collection = path.match(/^\/collections\/([A-Za-z0-9]+)/);

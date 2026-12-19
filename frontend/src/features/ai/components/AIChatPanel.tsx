@@ -9,6 +9,7 @@ import {
   Text,
   Tooltip,
 } from "@chakra-ui/react";
+import { host } from "../../../shared/runtime/host";
 import { useEffect, useRef, useState } from "react";
 import type { JSX } from "react";
 import { FiTrash2, FiX } from "react-icons/fi";
@@ -67,7 +68,7 @@ export default function AIChatPanel({ onClose }: AIChatPanelProps): JSX.Element 
   return (
     <Flex direction="column" h="full" overflow="hidden" bg="surface">
       <Flex as="header" align="center" gap={3} px={5} py={3} borderBottomWidth="1px" borderColor="line" borderTopWidth="3px" borderTopColor="#d62a26">
-        <Image src="./logo-mark.png" alt="" boxSize="34px" borderRadius="full" />
+        <Image src={host.asset("logo-mark.png")} alt="" boxSize="34px" borderRadius="full" />
         <Box flex="1" minW={0}>
           <Heading as="h2" size="sm" letterSpacing="0.18em" textTransform="uppercase">
             Ronin

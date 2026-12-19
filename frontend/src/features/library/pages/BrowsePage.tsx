@@ -23,7 +23,7 @@ import {
   FormLabel,
 } from "@chakra-ui/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useNavigationType, useSearchParams } from "react-router-dom";
+import { useNavigationType, useSearchParams } from "../../../shared/runtime/router";
 import { FiGrid, FiList } from "react-icons/fi";
 
 import GameCard from "../components/GameCard";
@@ -38,6 +38,7 @@ import { useLaunchGame } from "../hooks/useLaunchGame";
 import { matchesTitle } from "../utils/titleSearch";
 import Crumbs from "../../../shared/components/Crumbs";
 import LoadError from "../../../shared/components/LoadError";
+import { host } from "../../../shared/runtime/host";
 
 const readPref = (key: string) => {
   try {
@@ -301,6 +302,7 @@ export default function BrowsePage() {
                   <option value="manual">Added by me</option>
                 </Select>
                 </FormControl>
+                {host.thisPc && (
                 <FormControl>
                   <FormLabel fontSize="sm">Installed</FormLabel>
             <Select
@@ -314,6 +316,7 @@ export default function BrowsePage() {
                   <option value="uninstalled">Not installed</option>
                 </Select>
                 </FormControl>
+                )}
                   </VStack>
                 </PopoverBody>
               </PopoverContent>

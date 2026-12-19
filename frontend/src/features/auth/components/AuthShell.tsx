@@ -1,6 +1,6 @@
 import { DarkMode } from "@chakra-ui/react";
 import { useEffect, useLayoutEffect, useRef } from "react";
-import { Outlet, useLocation } from "react-router-dom";
+import { Outlet, useLocation } from "../../../shared/runtime/router";
 import { createAuthScene, type Mode } from "./authScene";
 import "./AuthShell.css";
 

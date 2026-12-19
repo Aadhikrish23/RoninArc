@@ -11,7 +11,7 @@ import {
 } from "@chakra-ui/react";
 
 import type { GameSearchResult, Game } from "../types/library";
-import { useNavigate } from "react-router-dom";
+import { useNavigate } from "../../../shared/runtime/router";
 import { PLACEHOLDER_IMAGE } from "../../../shared/utils/placeholderImage";
 import { FiArrowRight } from "react-icons/fi";
 

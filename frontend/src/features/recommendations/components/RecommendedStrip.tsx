@@ -1,5 +1,5 @@
 import { Box, Button, Flex, Heading, SimpleGrid, Skeleton, Text, useColorModeValue } from "@chakra-ui/react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate } from "../../../shared/runtime/router";
 
 import RecommendationCard from "./RecommendationCard";
 import { useRecommendations } from "../hooks/useRecommendations";

@@ -10,7 +10,7 @@ import {
 } from "@chakra-ui/react";
 import { ArrowBackIcon } from "@chakra-ui/icons";
 import { getErrorMessage } from "../../../shared/utils/error";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams } from "../../../shared/runtime/router";
 import { useState } from "react";
 
 import CollectionHero from "../components/CollectionHero";

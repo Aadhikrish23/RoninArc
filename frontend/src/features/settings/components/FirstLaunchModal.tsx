@@ -11,7 +11,7 @@ import {
 } from "@chakra-ui/react";
 
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate } from "../../../shared/runtime/router";
 
 export default function FirstLaunchModal() {
   const [isOpen, setIsOpen] = useState(false);
