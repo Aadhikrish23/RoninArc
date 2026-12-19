@@ -59,6 +59,15 @@ const context = new AsyncLocalStorage<string>();
 /** Runs `fn` (one request or one job) in this workspace; `contextWorkspaceProvider` answers with it. */
 export const runInWorkspace = <T>(workspaceId: string, fn: () => T): T => context.run(workspaceId, fn);
 
+/**
+ * The key for something remembered in memory about a person (a conversation, an undo history). Inside `runInWorkspace`
+ * it carries the workspace too, so what was said in one workspace never shows in another. Standalone: the user id.
+ */
+export const scopedKey = (userId: string): string => {
+  const workspaceId = context.getStore();
+  return workspaceId ? `${workspaceId}:${userId}` : userId;
+};
+
 export const contextWorkspaceProvider: WorkspaceProvider = () => {
   const workspaceId = context.getStore();
   if (!workspaceId) throw new Error("No workspace for this call: run it inside runInWorkspace()");

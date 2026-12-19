@@ -1,3 +1,4 @@
+import { scopedKey } from "../../db/workspace";
 import { db } from "../../db/client";
 import { touch } from "../../db/touch";
 import { findGameRow, gameJson, userGameRows, type GameRow } from "./gameStore";
@@ -172,8 +173,9 @@ class MetadataEnrichmentService {
 
   /** Everything waiting in one library. One run per library at a time. Never throws. */
   public async enrichLibrary(userId: string) {
-    if (running.has(userId)) return;
-    running.add(userId);
+    const key = scopedKey(userId);
+    if (running.has(key)) return;
+    running.add(key);
     try {
       const games = (await userGameRows(userId)).filter((game) => isWaiting(game));
       if (games.length === 0) return;
@@ -183,7 +185,7 @@ class MetadataEnrichmentService {
     } catch (err: any) {
       log.warn({ err: err?.message }, "Library enrichment stopped; it'll try again next time");
     } finally {
-      running.delete(userId);
+      running.delete(key);
     }
   }
 

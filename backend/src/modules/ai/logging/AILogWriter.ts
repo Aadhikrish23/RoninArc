@@ -1,3 +1,4 @@
+import { get } from "../../../shared/config";
 import fs from "fs";
 import path from "path";
 import { LoggingConfig } from "./LoggingConfig";
@@ -61,6 +62,9 @@ export class AILogWriter {
    * Silently handles errors but prints to console on failure.
    */
   static writeLog(dateFolder: string, filename: string, content: string): void {
+    // These files hold what the person typed; a host that gives them no place turns them off.
+    if (get("AI_LOG") === "off") return;
+
     const targetDir = path.join(LoggingConfig.LOGS_BASE_DIR, dateFolder);
     const targetPath = path.join(targetDir, filename);
 

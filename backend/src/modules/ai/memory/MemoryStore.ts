@@ -1,3 +1,4 @@
+import { scopedKey } from "../../../db/workspace";
 import { MemoryEntry } from "./MemoryEntry";
 import { MemoryType } from "./MemoryType";
 
@@ -6,10 +7,10 @@ export class MemoryStore {
   private readonly store = new Map<string, Map<string, MemoryEntry>>();
 
   private getUserStore(userId: string): Map<string, MemoryEntry> {
-    let userStore = this.store.get(userId);
+    let userStore = this.store.get(scopedKey(userId));
     if (!userStore) {
       userStore = new Map<string, MemoryEntry>();
-      this.store.set(userId, userStore);
+      this.store.set(scopedKey(userId), userStore);
     }
     return userStore;
   }
