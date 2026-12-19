@@ -48,7 +48,7 @@ desktop backend bundle builds (10.6 MB); plugin 1,355 KB (420 KB gzip), CSS 36 K
 Browser end-to-end suite: 1024 passed, 1 failed out of 1025 (a keyboard-shortcut test; it passed 3 of 3 runs on its own, so a load flake).
 
 ## 3. Not verified
-- A real running Hina host loading the module (the screens were checked in a harness that uses the built shell).
+- In a real Hina host (checked by Hina, not by me): the module mounts and opens at `/app/roninarc` with an empty library; first load about 13 s, cause not looked into. Not tried there: adding a game, AI, store resync, the import.
 - A successful AI answer, live IGDB images, resync against a real connected store, Epic resync end to end.
 - The import on real data, on a real Hina role, from Neon, from the PC's bundled Postgres, or from a PGlite folder another process holds.
 - The packaged desktop app and installer built from this branch; phone widths; process memory inside the shell.
@@ -66,7 +66,7 @@ Browser end-to-end suite: 1024 passed, 1 failed out of 1025 (a keyboard-shortcut
   the Hina origin is deliberately trusted. That is a security decision, to make in L5.
 
 ### 4.2 Base path `/m/<id>`
-- Already handled. The plugin takes `basePath` for links (shell route `/roninarc`) and `api.baseUrl` + `api.fetch` for calls
+- Already handled. The plugin takes `basePath` for links (shell route `/app/roninarc`) and `api.baseUrl` + `api.fetch` for calls
   (`/m/roninarc`), through `frontend/src/shared/runtime/`. The standalone app keeps an empty base path.
 - Electron would load the Hina shell, not RoninArc's own `index.html`.
 
@@ -99,21 +99,26 @@ No WebSockets are used anywhere.
 | 2,000 / 100,000 | 7 s | 111 s | 44 MB | 33 MB |
 
 - **Risks:**
-  1. The engine writes straight into Hina's database, so the launcher needs database credentials it should not have. **Decide before L5:**
-     Hina runs the import for the product, or the product pushes through module routes.
+  1. The engine writes to Hina's database, so **Hina runs it** (answer 10): no product gets database credentials. The call is not designed yet.
   2. Epic rotates refresh tokens: after a resync on one side, the other may need reconnecting.
   3. Changes made standalone after the import never follow. If Hina fails to start and the app falls back, the two libraries drift.
   4. The PC database only runs while RoninArc runs, so the launcher must start it to read it.
 
-## 5. Questions for Hina
-1. `apps/host/src/host.ts` (about line 244): the default `helmet()` content policy (`img-src 'self' data:`) blocks every IGDB cover. Can `https://images.igdb.com` be allowed, or can a module declare its image hosts?
-2. `apps/host/src/db.ts` (about line 70): the pool picks the workspace at checkout, so an ORM that merges queries can cross workspaces. Please document this or test it in the kit.
-3. `apps/host/src/db.ts` (about line 257): can a job run for one workspace instead of looping over all?
-4. `apps/host/src/jobs.ts` (about line 86): an enqueued job inherits the request's context. Is that guaranteed for a cloud runner?
-5. `apps/host/src/db.ts` (about line 267): should pools default to UTC? The module sets it itself.
-6. `apps/shell/src/modules.ts` (lines 13 to 23): modules get no user name. Can one be passed?
-7. `apps/shell/src/main.tsx` (line 13): `HinaShared.ReactDOM` has no `createRoot`. Intended?
-8. Should the MCP server list desktop-only tools such as `launch_game`?
-9. When will `@hina/contract` be published? A copy is in `backend/src/hina/contract.ts`.
-10. Local launch: how should a product run its one-time import without database credentials (risk 1 above)?
-11. Local launch: the plan says data moves only after a yes; the owner wants one yes and then a silent move. Please keep both in step.
+## 5. Questions for Hina, and the answers (`E:\Hina\docs\roninarc-reply.md`, 2026-12-19)
+
+| # | Question | Answer | For RoninArc |
+|---|---|---|---|
+| 1 | Cover images blocked | **Built**: IGDB and Steam image hosts allowed. Manifest-declared hosts planned. | Nothing. |
+| 2 | Merged queries cross workspaces | Confirmed. Contract note and kit check planned. | Keep `noBatching.ts`. |
+| 3 | A job for one workspace | Not available. | Keep `forEachWorkspace`/`enqueue`. |
+| 4 | Enqueued job's workspace | Guaranteed, now in the contract. | Nothing. |
+| 5 | UTC pools | Planned default. | Keep setting it. |
+| 6 | User name for screens | Planned. | Show no name until then. |
+| 7 | No `createRoot` | Intended. | Use portals for overlays. |
+| 8 | Desktop-only tools over MCP | Should be hidden; Hina will fix. | Nothing. |
+| 9 | Publishing `@hina/contract` | No date. | Compare our copy when the contract changes. |
+| 10 | Import without database credentials | **Hina runs the import**: the product says where the source is, and `importLibrary` is the engine Hina calls. Designed with the module installer (planned). | Keep the engine. The launcher must start the bundled Postgres and keep it up until the import ends. |
+| 11 | One yes, then silent | Agreed, in the plan. A failure is shown, the source untouched, RoninArc stays standalone until the move succeeds. | The question must say the phone stops following the library until phase L6. |
+
+Also from Hina: do not trust the Hina origin for desktop calls before phase L5. Nothing blocks RoninArc; wait for
+`packages/local-launch` (L4) and the module installer before building the launcher and the import trigger.

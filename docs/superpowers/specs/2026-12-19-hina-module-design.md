@@ -104,6 +104,11 @@ The shell loads a built `plugin.js` that shares its React and router; styles mus
 | C. Reuse the sync engine | Treat Hina as a sync target. | The guide says no; two live copies. Rejected. |
 | **D. App pushes in the background (chosen)** | As above. | Needs Sign in with Hina in the standalone app (exists on the Hina side) and a few import endpoints in the module. Reuses the same read code the sync uses. |
 
+**Settled with Hina (2026-12-19, `E:\Hina\docs\roninarc-reply.md`), replacing the push approach above:** Hina runs the import.
+The product tells Hina where the source is and Hina calls `backend/src/hina/importLibrary.ts`; no product gets database credentials.
+The call is designed with Hina's module installer. The launcher keeps the bundled Postgres running until the import ends, and its
+one question says the phone stops following the library until phase L6.
+
 ## 5. Design (with the proposals applied)
 
 ### 5.1 Packaging
