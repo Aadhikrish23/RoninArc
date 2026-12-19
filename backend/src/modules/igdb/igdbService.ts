@@ -1,10 +1,9 @@
 import axios from "axios";
 import AppError from "../../shared/errors/AppError";
-import dotenv from "dotenv";
 import { playtimeFor } from "./knownLengths";
 import { discoverFilter, genreFilter, genresOf, stylesOf, type IgdbTagData } from "./igdbStyles";
 import { moduleLogger } from "../../shared/logging/logger";
-dotenv.config();
+import { get } from "../../shared/config";
 
 /**
  * The game database. Two ways in: the packaged app and the cloud go through keygate
@@ -16,7 +15,7 @@ const IMAGE_BASE = "https://images.igdb.com/igdb/image/upload";
 const UNAVAILABLE_MESSAGE = "The game database isn't responding right now. Your library still works, so try again later.";
 const OUTAGE_PAUSE_MS = 30_000;
 /** IGDB allows 4 calls a second. */
-const CALL_GAP_MS = Number(process.env.IGDB_CALL_GAP_MS ?? 260);
+const callGapMs = () => Number(get("IGDB_CALL_GAP_MS") ?? 260);
 const CALL_TIMEOUT_MS = 12_000;
 
 /** Real games: no fan mods, DLC, or a game's alternate releases. Theme 42 is adult content. */
@@ -49,10 +48,10 @@ function unavailable(err: any): AppError {
 }
 
 async function requestHeaders(): Promise<Record<string, string>> {
-  const key = process.env.IGDB_API_KEY;
+  const key = get("IGDB_API_KEY");
   if (key) return { Authorization: `Bearer ${key}` };
-  const id = process.env.IGDB_CLIENT_ID;
-  const secret = process.env.IGDB_CLIENT_SECRET;
+  const id = get("IGDB_CLIENT_ID");
+  const secret = get("IGDB_CLIENT_SECRET");
   if (!id || !secret) throw new AppError("The game database is not configured", 500);
   if (!directToken || directToken.expiresAt - 60_000 < Date.now()) {
     const { data } = await axios.post("https://id.twitch.tv/oauth2/token", null, {
@@ -65,7 +64,7 @@ async function requestHeaders(): Promise<Record<string, string>> {
 }
 
 async function send<T>(endpoint: string, body: string): Promise<T[]> {
-  const url = `${process.env.IGDB_BASE_URL || "https://api.igdb.com/v4"}/${endpoint}`;
+  const url = `${get("IGDB_BASE_URL") || "https://api.igdb.com/v4"}/${endpoint}`;
   const call = async () => axios.post(url, body, { headers: { ...(await requestHeaders()), "Content-Type": "text/plain", Accept: "application/json" }, timeout: CALL_TIMEOUT_MS });
   try {
     return (await call()).data;
@@ -82,7 +81,7 @@ function igdb<T = any>(endpoint: string, body: string): Promise<T[]> {
   if (Date.now() < pausedUntil) return Promise.reject(new AppError(UNAVAILABLE_MESSAGE, 502));
   const turn = queue.then(() => send<T>(endpoint, body));
   // The next call waits; this one's answer doesn't.
-  queue = turn.catch(() => undefined).then(() => new Promise((resolve) => setTimeout(resolve, CALL_GAP_MS)));
+  queue = turn.catch(() => undefined).then(() => new Promise((resolve) => setTimeout(resolve, callGapMs())));
   return turn.catch((err) => {
     throw unavailable(err);
   });

@@ -4,6 +4,7 @@ import { ContextFact } from "./ContextFact";
 import { ContextCategory } from "./ContextCategory";
 import { ContextProviderRegistry } from "./ContextProviderRegistry";
 import aiTraceLogger from "../debug/AITraceLogger";
+import { get } from "../../../shared/config";
 
 export class ContextBuilder {
   constructor(
@@ -54,7 +55,7 @@ export class ContextBuilder {
 
         trace.log("ContextBuilder", "ContextSnapshot Summary", {
           categoriesSummarized: summary,
-          ...(process.env.DEBUG_AI === "true" ? { fullContextSnapshot: contextSnapshot } : {}),
+          ...(get("DEBUG_AI") === "true" ? { fullContextSnapshot: contextSnapshot } : {}),
         }, elapsed);
       }
 

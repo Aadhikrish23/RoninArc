@@ -7,7 +7,7 @@ import { initDb, db, closeDb } from "./db/client";
 import { importFromMongo, importStatus, redactSecrets } from "./db/importMongo";
 import { isOffline } from "./shared/offline";
 import { startCleanup } from "./db/cleanup";
-import { logger, LOG_DIR, appLogFile } from "./shared/logging/logger";
+import { logger, logDir, appLogFile } from "./shared/logging/logger";
 import { flushErrorReporting, reportError, sentryEnabled } from "./shared/logging/errorReporter";
 
 const log = logger.child({ module: "server" });
@@ -93,7 +93,7 @@ const startserver = async () => {
   // (The cloud has to listen on all of them behind its host's proxy.)
   const bindHost = process.env.ELECTRON_EMBEDDED === "1" ? "127.0.0.1" : undefined;
   const onListening = () => {
-    log.info({ port: Number(PORT), host: bindHost ?? "all interfaces", logDir: LOG_DIR, sentry: sentryEnabled() }, `Server is up and running on port:${PORT}`);
+    log.info({ port: Number(PORT), host: bindHost ?? "all interfaces", logDir: logDir(), sentry: sentryEnabled() }, `Server is up and running on port:${PORT}`);
   };
   if (bindHost) {
     app.listen(Number(PORT), bindHost, onListening);

@@ -5,10 +5,11 @@ import { db } from "../../../db/client";
 import steamOpenIdService from "./steamOpenIdService";
 import steamWebApiService, { SteamOwnedGame } from "./steamWebApiService";
 import AppError from "../../../shared/errors/AppError";
+import { get } from "../../../shared/config";
 
-const STEAM_RETURN_URL =
-  process.env.STEAM_RETURN_URL ||
-  `http://localhost:${process.env.PORT || 5000}/provider/steam/oauth/return`;
+const steamReturnUrl = () =>
+  get("STEAM_RETURN_URL") ||
+  `http://localhost:${get("PORT") || 5000}/provider/steam/oauth/return`;
 
 function formatLocalGames(localGames: any[]) {
   return localGames.map((l: any) => ({
@@ -95,7 +96,7 @@ class SteamProvider implements GameProvider {
   }
 
   async getLoginUrl() {
-    return steamOpenIdService.getLoginUrl(STEAM_RETURN_URL);
+    return steamOpenIdService.getLoginUrl(steamReturnUrl());
   }
 
   async connect(userId: string, body: any) {

@@ -17,6 +17,7 @@ import noteRouter from "./modules/notes/notes";
 import recommendationRouter from "./modules/recommendation/recommendation";
 import providerRoutes from "./modules/providers/providerRoutes";
 import { aiRoutes } from "./modules/ai";
+import { warnIfAIConfigIncomplete } from "./modules/ai/config/AIConfig";
 import clientLogsRouter from "./modules/logs/clientLogs";
 import { requestLogger } from "./shared/logging/requestLogger";
 import { reportError } from "./shared/logging/errorReporter";
@@ -41,6 +42,7 @@ const appVersion: string = (() => {
   }
 })();
 dotenv.config();
+warnIfAIConfigIncomplete();
 const app = express();
 // The cloud runs behind its host's proxy (Render): the client's address is in X-Forwarded-For.
 if (isCloud()) app.set("trust proxy", 1);
