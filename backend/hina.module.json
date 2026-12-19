@@ -1,0 +1,392 @@
+{
+  "contract": "1",
+  "id": "roninarc",
+  "name": "RoninArc",
+  "description": "Game tracker: your library, what you played, notes, ratings, collections and what to play next.",
+  "version": "3.0.3",
+  "kind": "module",
+  "engines": {
+    "hina": ">=0.1.0 <1.0.0"
+  },
+  "server": {
+    "entry": "src/hina.ts"
+  },
+  "database": {
+    "schema": "roninarc",
+    "migrations": "hina/migrations",
+    "sharedTables": []
+  },
+  "requires": [
+    "jobs"
+  ],
+  "config": [
+    {
+      "key": "IGDB_BASE_URL",
+      "required": false,
+      "secret": false,
+      "description": "Game database address: IGDB itself (default) or a key gateway."
+    },
+    {
+      "key": "IGDB_API_KEY",
+      "required": false,
+      "secret": true,
+      "description": "Key gateway token for the game database."
+    },
+    {
+      "key": "IGDB_CLIENT_ID",
+      "required": false,
+      "secret": false,
+      "description": "Twitch app id, when calling IGDB directly."
+    },
+    {
+      "key": "IGDB_CLIENT_SECRET",
+      "required": false,
+      "secret": true,
+      "description": "Twitch app secret, when calling IGDB directly."
+    },
+    {
+      "key": "IGDB_CALL_GAP_MS",
+      "required": false,
+      "secret": false,
+      "description": "Milliseconds between game database calls (default 260)."
+    },
+    {
+      "key": "STEAM_API_KEY",
+      "required": false,
+      "secret": true,
+      "description": "Steam Web API key, to re-read a linked Steam library."
+    },
+    {
+      "key": "STEAM_API_BASE",
+      "required": false,
+      "secret": false,
+      "description": "Override of the Steam Web API address."
+    },
+    {
+      "key": "AI_PROVIDER",
+      "required": false,
+      "secret": false,
+      "description": "ollama (default) or nvidia, for RoninArc's own chat."
+    },
+    {
+      "key": "NVIDIA_API_KEY",
+      "required": false,
+      "secret": true,
+      "description": "Model provider key when AI_PROVIDER=nvidia."
+    },
+    {
+      "key": "NVIDIA_BASE_URL",
+      "required": false,
+      "secret": false,
+      "description": "Override of the provider's OpenAI-compatible address."
+    },
+    {
+      "key": "NVIDIA_MODEL",
+      "required": false,
+      "secret": false,
+      "description": "Primary model id."
+    },
+    {
+      "key": "NVIDIA_FALLBACK_MODELS",
+      "required": false,
+      "secret": false,
+      "description": "Comma-separated fallback model ids."
+    },
+    {
+      "key": "NVIDIA_TIMEOUT",
+      "required": false,
+      "secret": false,
+      "description": "Model call time limit in ms."
+    },
+    {
+      "key": "NVIDIA_ANSWER_TIMEOUT",
+      "required": false,
+      "secret": false,
+      "description": "Time limit of the plain-answer call in ms."
+    },
+    {
+      "key": "NVIDIA_PRIMARY_TIMEOUT",
+      "required": false,
+      "secret": false,
+      "description": "Time for the first model before falling back, in ms."
+    },
+    {
+      "key": "OLLAMA_BASE_URL",
+      "required": false,
+      "secret": false,
+      "description": "Ollama address when AI_PROVIDER=ollama."
+    },
+    {
+      "key": "OLLAMA_MODEL",
+      "required": false,
+      "secret": false,
+      "description": "Ollama model."
+    },
+    {
+      "key": "OLLAMA_TIMEOUT",
+      "required": false,
+      "secret": false,
+      "description": "Ollama time limit in ms."
+    }
+  ],
+  "tools": [
+    {
+      "name": "roninarc.search_games",
+      "description": "Search for a game by name: the person's own library (with ids) and the game database.",
+      "effect": "read",
+      "risk": "auto",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20
+          }
+        },
+        "required": [
+          "query"
+        ]
+      },
+      "examples": [
+        "do I have Hades",
+        "search for Elden Ring",
+        "find the Witcher games in my library"
+      ]
+    },
+    {
+      "name": "roninarc.recent_activity",
+      "description": "What the person did lately: games added, finished, rated and noted.",
+      "effect": "read",
+      "risk": "auto",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          }
+        }
+      },
+      "examples": [
+        "what did I play lately",
+        "my recent game activity",
+        "what have I done on RoninArc this week"
+      ]
+    },
+    {
+      "name": "roninarc.suggest_next",
+      "description": "Picks from the person's own backlog for what to play next, each with a reason. A hint such as 'something short' narrows them.",
+      "effect": "read",
+      "risk": "auto",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10
+          }
+        }
+      },
+      "examples": [
+        "what should I play next",
+        "something short for tonight",
+        "pick a game from my backlog"
+      ]
+    },
+    {
+      "name": "roninarc.add_game",
+      "description": "Add a game to the library (default status: plan to play).",
+      "effect": "write",
+      "risk": "confirm",
+      "undoable": true,
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "igdbId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "none",
+              "plan",
+              "playing",
+              "paused",
+              "completed",
+              "dropped"
+            ]
+          }
+        },
+        "required": [
+          "title"
+        ]
+      },
+      "examples": [
+        "add Hollow Knight to my library",
+        "I want to play Celeste",
+        "put Disco Elysium on my list"
+      ]
+    },
+    {
+      "name": "roninarc.set_status",
+      "description": "Change a library game's status: plan, playing, paused, completed, dropped or none.",
+      "effect": "write",
+      "risk": "confirm",
+      "undoable": true,
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "game": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "The game's title as the person says it, or its id from roninarc.search_games."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "none",
+              "plan",
+              "playing",
+              "paused",
+              "completed",
+              "dropped"
+            ]
+          }
+        },
+        "required": [
+          "game",
+          "status"
+        ]
+      },
+      "examples": [
+        "mark Hades as completed",
+        "I started playing Celeste",
+        "drop Cyberpunk"
+      ]
+    },
+    {
+      "name": "roninarc.log_playtime",
+      "description": "Record time already played on a library game, on a day, month or year (default today).",
+      "effect": "write",
+      "risk": "confirm",
+      "undoable": true,
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "game": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "The game's title as the person says it, or its id from roninarc.search_games."
+          },
+          "minutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100000
+          },
+          "when": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^\\d{4}(-\\d{2}(-\\d{2})?)?$"
+          }
+        },
+        "required": [
+          "game",
+          "minutes"
+        ]
+      },
+      "examples": [
+        "I played Hades for two hours",
+        "log 45 minutes of Celeste yesterday",
+        "add 30 hours of Skyrim from 2021"
+      ]
+    },
+    {
+      "name": "roninarc.remove_game",
+      "description": "Remove a game from the library, with its review and notes.",
+      "effect": "write",
+      "risk": "secure",
+      "undoable": true,
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "game": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "The game's title as the person says it, or its id from roninarc.search_games."
+          }
+        },
+        "required": [
+          "game"
+        ]
+      },
+      "examples": [
+        "remove Fortnite from my library",
+        "delete Anthem from my games",
+        "take that game off my list"
+      ]
+    },
+    {
+      "name": "roninarc.launch_game",
+      "description": "Start an installed game on the person's PC.",
+      "effect": "write",
+      "risk": "confirm",
+      "requires": [
+        "desktop"
+      ],
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "game": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "The game's title as the person says it, or its id from roninarc.search_games."
+          }
+        },
+        "required": [
+          "game"
+        ]
+      },
+      "examples": [
+        "launch Hades",
+        "start Elden Ring",
+        "open Stardew Valley"
+      ]
+    }
+  ],
+  "standalone": {
+    "supported": true,
+    "port": 5000
+  }
+}
