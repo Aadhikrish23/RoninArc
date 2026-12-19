@@ -88,8 +88,11 @@ export const librarySchemas: Record<string, Schema> = {
       ref("LibraryGame"),
       {
         type: "object",
-        required: ["rating"],
-        properties: { rating: nullable({ type: "integer", minimum: 1, maximum: 10, description: "The user's review rating, if any." }) },
+        required: ["rating", "playedMinutes"],
+        properties: {
+          rating: nullable({ type: "number", minimum: 1, maximum: 10, multipleOf: 0.5, description: "The user's review rating, if any." }),
+          playedMinutes: { type: "number", minimum: 0, description: "Minutes played: recorded sessions, hours typed in, or the store's own total if larger." },
+        },
       },
     ],
   },
