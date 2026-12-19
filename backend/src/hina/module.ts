@@ -21,6 +21,7 @@ import recommendationRouter from "../modules/recommendation/recommendation";
 import { aiRoutes } from "../modules/ai";
 import { useOwnershipKey } from "../modules/providers/epic/epicLibraryService";
 import type { HinaModule, ModuleContext } from "./contract";
+import { importRouter } from "./import";
 import { withoutBatching } from "./noBatching";
 import { problemErrors, problemResponses } from "./problems";
 import { hinaProfileStore } from "./profileStore";
@@ -72,6 +73,7 @@ export async function createModule(ctx: ModuleContext): Promise<HinaModule> {
   router.use("/recommendations", recommendationRouter);
   router.use("/provider", providerRouter(ctx));
   router.use("/ai", aiRoutes);
+  router.use("/import", importRouter(ctx));
   router.use(problemErrors);
 
   const idle = registerResync(ctx);

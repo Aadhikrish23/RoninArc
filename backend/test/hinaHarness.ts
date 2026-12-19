@@ -32,6 +32,7 @@ export interface Person {
   workspaceId: string;
 }
 export const person = (): Person => ({ userId: randomUUID(), workspaceId: randomUUID() });
+export const tokenOf = (who: Person) => `fake.${who.userId}.${who.workspaceId}`;
 
 export async function startFakeHina(config: Record<string, string> = {}) {
   const name = `hina_unit_${randomBytes(6).toString("hex")}`;
@@ -98,7 +99,12 @@ export async function startFakeHina(config: Record<string, string> = {}) {
   const handlers = new Map<string, (payload: unknown) => Promise<void>>();
   const running: Promise<void>[] = [];
   const failures: unknown[] = [];
-  const quiet = { info() {}, warn() {}, error() {}, child: () => quiet };
+  /** Everything the module logged, as text. */
+  const logged: string[] = [];
+  const log = (...parts: unknown[]) => void logged.push(JSON.stringify(parts));
+  const quiet = { info: log, warn: log, error: log, child: () => quiet };
+  const schedules = new Map<string, () => Promise<void>>();
+  let shared: pg.Pool | undefined;
   const authOf = new WeakMap<object, AuthInfo>();
 
   const ctx = {
@@ -108,6 +114,26 @@ export async function startFakeHina(config: Record<string, string> = {}) {
     db: {
       schema: "roninarc",
       createPool,
+      /** The host's own pool: plain `pg`, workspace-aware at checkout like any other. */
+      get pool() {
+        return (shared ??= createPool(pg.Pool as never) as pg.Pool);
+      },
+      withWorkspace: async (auth: AuthInfo, fn: (client: pg.PoolClient) => Promise<unknown>) =>
+        hostWorkspace.run(auth.workspaceId, async () => {
+          const client = await ((shared ??= createPool(pg.Pool as never) as pg.Pool).connect() as Promise<pg.PoolClient>);
+          try {
+            await client.query("begin");
+            await client.query("select set_config('app.workspace_id', $1, true)", [auth.workspaceId]);
+            const out = await fn(client);
+            await client.query("commit");
+            return out;
+          } catch (error) {
+            await client.query("rollback").catch(() => {});
+            throw error;
+          } finally {
+            client.release();
+          }
+        }),
       forEachWorkspace: async (fn: (id: string) => Promise<void>) => {
         for (const id of workspaces) await hostWorkspace.run(id, () => fn(id));
       },
@@ -120,7 +146,7 @@ export async function startFakeHina(config: Record<string, string> = {}) {
       },
     },
     jobs: {
-      schedule() {},
+      schedule: (job: string, _cron: string, handler: () => Promise<void>) => void schedules.set(job, handler),
       handle: (job: string, handler: (payload: unknown) => Promise<void>) => void handlers.set(job, handler),
       enqueue: async (job: string, payload: unknown) => {
         const handler = handlers.get(job);
@@ -137,8 +163,10 @@ export async function startFakeHina(config: Record<string, string> = {}) {
   const app = express();
   app.use(express.json({ limit: "1mb" }));
   app.use((req, _res, next) => {
-    const userId = req.header("x-hina-user");
-    const workspaceId = req.header("x-hina-workspace");
+    // An access token of this stand-in names who it is for: `fake.<userId>.<workspaceId>`.
+    const [, bearerUser, bearerWorkspace] = /^Bearer fake\.([0-9a-f-]{36})\.([0-9a-f-]{36})$/.exec(req.header("authorization") ?? "") ?? [];
+    const userId = req.header("x-hina-user") ?? bearerUser;
+    const workspaceId = req.header("x-hina-workspace") ?? bearerWorkspace;
     if (!userId || !workspaceId) return next();
     workspaces.add(workspaceId);
     authOf.set(req, { userId, workspaceId, roles: [] });
@@ -147,7 +175,8 @@ export async function startFakeHina(config: Record<string, string> = {}) {
   app.use("/m/roninarc", module.router as unknown as express.Router);
   app.use((error: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     const status = error?.hinaProblem ? error.status : 500;
-    res.status(status).type("application/problem+json").json({ status, code: error?.hinaProblem ? error.code : "internal", detail: error?.hinaProblem ? error.message : undefined });
+    if (!error?.hinaProblem) logged.push(String(error?.message));
+    res.status(status).type("application/problem+json").json({ ...(error?.hinaProblem ? error.extensions : {}), status, code: error?.hinaProblem ? error.code : "internal", detail: error?.hinaProblem ? error.message : undefined });
   });
   const server = app.listen(0, "127.0.0.1");
   await new Promise((resolve) => server.once("listening", resolve));
@@ -159,6 +188,11 @@ export async function startFakeHina(config: Record<string, string> = {}) {
   return {
     module,
     failures,
+    logged,
+    schedules,
+    workspaces,
+    /** The host's address, as a client outside it would be given it. */
+    origin: base.slice(0, -"/m/roninarc".length),
     /** The host's database as the module's role sees it (row-level security applies), and as the administrator. */
     databaseUrl: roleDatabaseUrl.toString(),
     adminDatabaseUrl: databaseUrl.toString(),
