@@ -14,6 +14,7 @@ Collecting. Nothing is fixed yet; to be taken up after the Hina module work.
 - **Checked:** the folder scan itself finds it (`Game\eldenring.exe`). `FindGamesDialog.tsx` then drops every result whose title is already in the library, silently.
 - **Fix direction:** for a matching game with no location, offer "set location" (status, hours and notes untouched). Same applies to any other owned game in the folders.
 - **Not a bug:** `GTA`, `pop` and `tab os` in `E:\games` are empty folders.
+- **Fixed** (branch `fix/scan-and-ai-sync`): owned games with no location are listed with **Set location**, which sets only the location. If the folder may be another version (a different database entry, or "Definitive Edition", "Remastered" and the like in the folder name), it is listed without the button. The program is not pre-approved: the first launch still asks. Verified only by automated UI tests with a stand-in scan; not tried on the real `E:\games`.
 
 ## Question: can the AI do the scan or the sync? (answered from the code, not tried live)
 - **Epic sync:** yes, it has a tool for it.
