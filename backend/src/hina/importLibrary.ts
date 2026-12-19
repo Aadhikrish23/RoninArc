@@ -251,7 +251,7 @@ export async function importLibrary(options: ImportOptions): Promise<ImportResul
         // Rows travel as the text Postgres made, never parsed here, so no number or date changes on the way.
         const { rows } = await source.query<{ id: string; j: string }>(
           `SELECT id, (to_jsonb(t) - 'user_id' - 'workspace_id')::text AS j FROM roninarc.${name} t
-            WHERE user_id = $1 AND id COLLATE "C" > $2 ORDER BY id COLLATE "C" LIMIT $3`,
+            WHERE user_id = $1 AND id > $2 ORDER BY id LIMIT $3`,
           [account.id, last, size],
         );
         if (rows.length === 0) break;
