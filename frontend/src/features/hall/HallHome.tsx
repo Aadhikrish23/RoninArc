@@ -13,7 +13,8 @@ import type { Game } from "../library/types/library";
 import { canLaunchGames } from "../../shared/utils/runtime";
 import { bannerImage, coverImage, PLACEHOLDER_IMAGE } from "../../shared/utils/placeholderImage";
 import LoadError from "../../shared/components/LoadError";
-import FindGamesDialog from "../library/components/FindGamesDialog";
+import { OPEN_SCAN_EVENT } from "../library/utils/scanEvents";
+import { eventBus } from "../../shared/events/EventBus";
 import { watchPixelRatio } from "../../shared/utils/watchPixelRatio";
 import { useRemoteChange } from "../../shared/sync/useRemoteChange";
 import { createPlayerScene, type CardRect, type DiscGame, type PlayerScene } from "./playerScene";
@@ -93,7 +94,6 @@ type Phase = "idle" | "loading" | "playing" | "ejecting";
 export default function HallHome() {
   const { games, loading, error, fetchLibrary } = useLibrary();
   const { launchGame, runningGames } = useLaunchGame();
-  const [findOpen, setFindOpen] = useState(false);
   const navigate = useNavigate();
 
   const stage = useRef<HTMLDivElement>(null);
@@ -381,7 +381,6 @@ export default function HallHome() {
 
   return (
     <div ref={stage} className={`hh ${phase !== "idle" ? "busy" : ""} ${spot.compact ? "compact" : ""} ${opening ? "opening" : ""}`} onPointerMove={onPointerMove}>
-      {canLaunchGames() && <FindGamesDialog isOpen={findOpen} onClose={() => setFindOpen(false)} />}
       {layers.urls.map((url, i) => (
         <div key={i} className={`hh-banner ${i === layers.front && hero ? "on" : ""}`} style={url ? { backgroundImage: cssUrl(url) } : undefined} />
       ))}
@@ -521,7 +520,7 @@ export default function HallHome() {
                 color="white"
                 borderColor="var(--line)"
                 _hover={{ bg: "whiteAlpha.200" }}
-                onClick={() => setFindOpen(true)}
+                onClick={() => eventBus.publish(OPEN_SCAN_EVENT)}
               >
                 Scan PC games
               </Button>

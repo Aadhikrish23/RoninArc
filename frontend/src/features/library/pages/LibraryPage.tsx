@@ -31,7 +31,8 @@ import GameCarousel from "../components/GameCarousel";
 import CollectionCarousel from "../components/CollectionCarousel";
 import { useLaunchGame } from "../hooks/useLaunchGame";
 import AddOwnGame from "../components/AddOwnGame";
-import FindGamesDialog from "../components/FindGamesDialog";
+import { OPEN_SCAN_EVENT } from "../utils/scanEvents";
+import { eventBus } from "../../../shared/events/EventBus";
 import RecommendedStrip from "../../recommendations/components/RecommendedStrip";
 import LoadError from "../../../shared/components/LoadError";
 
@@ -63,7 +64,6 @@ function LibraryPage() {
 
 
 
-  const [findOpen, setFindOpen] = useState(false);
   const { launchGame, runningGames } = useLaunchGame();
 
   const updateGameRating = (gameId: string) => {
@@ -204,7 +204,7 @@ function LibraryPage() {
                   <Button
                     colorScheme="purple"
                     variant="outline"
-                    onClick={() => setFindOpen(true)}
+                    onClick={() => eventBus.publish(OPEN_SCAN_EVENT)}
                   >
                     Scan PC games
                   </Button>
@@ -323,8 +323,6 @@ function LibraryPage() {
             closeCollectionModal();
           }}
         />
-
-        <FindGamesDialog isOpen={findOpen} onClose={() => setFindOpen(false)} />
       </Box>
     </Box>
   );

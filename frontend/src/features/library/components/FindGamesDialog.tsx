@@ -46,48 +46,47 @@ export default function FindGamesDialog({ isOpen, onClose }: { isOpen: boolean; 
   const stores = useRef({ steam, epic });
   stores.current = { steam, epic };
   const [storeLines, setStoreLines] = useState<StoreLine[]>([]);
-  const [storesDone, setStoresDone] = useState(false);
   const [foldersRead, setFoldersRead] = useState(false);
+  const syncing = useRef(false);
 
-  // First step each time the dialog opens: what is installed on this PC, then the connected Steam and Epic accounts are synced,
-  // so new games from them arrive here, not only through Settings. The folder scan follows once they are in the library.
+  // Opening the popup also syncs the connected Steam and Epic accounts, in the background: nothing here waits for it,
+  // and it carries on if the popup is closed. Opened again while it runs, the same lines are shown, not a second sync.
   useEffect(() => {
-    if (!isOpen) return;
-    let live = true;
-    setStoresDone(false);
+    if (!isOpen || syncing.current) return;
+    syncing.current = true;
     setStoreLines([]);
     void (async () => {
       const { steam: st, epic: ep } = stores.current;
       const lines: StoreLine[] = [];
-      const show = () => live && setStoreLines([...lines]);
+      const show = () => setStoreLines(lines.map((l) => ({ ...l })));
       try {
-        await st.refreshInstallations();
-      } catch {
-        /* the accounts are still synced below */
-      }
-      for (const [name, p] of [["Steam", st], ["Epic", ep]] as const) {
-        const line: StoreLine = { name, text: "Not connected. Connect it in Settings to bring its games in.", tone: "warn" };
-        lines.push(line);
-        if (!p.provider.connected) {
-          show();
-          continue;
-        }
-        Object.assign(line, { text: "Syncing your games...", tone: "work" });
-        show();
         try {
-          await p.resync();
-          Object.assign(line, { text: "Synced.", tone: "ok" });
-        } catch (error) {
-          Object.assign(line, { text: `Couldn't sync: ${getErrorMessage(error)}`, tone: "warn" });
+          await st.refreshInstallations();
+        } catch {
+          /* the accounts are still synced below */
         }
-        show();
+        for (const [name, p] of [["Steam", st], ["Epic", ep]] as const) {
+          const line: StoreLine = { name, text: "Not connected. Connect it in Settings to bring its games in.", tone: "warn" };
+          lines.push(line);
+          if (!p.provider.connected) {
+            show();
+            continue;
+          }
+          Object.assign(line, { text: "Syncing your games...", tone: "work" });
+          show();
+          try {
+            await p.resync();
+            Object.assign(line, { text: "Synced.", tone: "ok" });
+          } catch (error) {
+            Object.assign(line, { text: `Couldn't sync: ${getErrorMessage(error)}`, tone: "warn" });
+          }
+          show();
+        }
+        await fetchLibrary(true);
+      } finally {
+        syncing.current = false;
       }
-      await fetchLibrary(true);
-      if (live) setStoresDone(true);
     })();
-    return () => {
-      live = false;
-    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
 
@@ -119,11 +118,11 @@ export default function FindGamesDialog({ isOpen, onClose }: { isOpen: boolean; 
   };
   const removeFolder = async (folder: string) => setFolders((await api?.pcScanRemoveFolder?.(folder)) ?? folders);
 
-  // With folders already chosen, the scan starts by itself once the accounts are synced.
+  // With folders already chosen, the scan starts by itself.
   useEffect(() => {
-    if (isOpen && storesDone && foldersRead && folders.length > 0) void scan();
+    if (isOpen && foldersRead && folders.length > 0) void scan();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, storesDone, foldersRead]);
+  }, [isOpen, foldersRead]);
 
   const scan = async () => {
     if (!api?.pcScanRun || scanning) return;
@@ -263,7 +262,7 @@ export default function FindGamesDialog({ isOpen, onClose }: { isOpen: boolean; 
               Add {picked.size} to library
             </Button>
           ) : (
-            <Button colorScheme="purple" isLoading={scanning} loadingText="Looking..." isDisabled={!storesDone} onClick={() => void scan()}>
+            <Button colorScheme="purple" isLoading={scanning} loadingText="Looking..." onClick={() => void scan()}>
               {found ? "Scan again" : "Scan this PC"}
             </Button>
           )}

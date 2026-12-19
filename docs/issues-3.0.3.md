@@ -6,6 +6,7 @@ Collecting. Nothing is fixed yet; to be taken up after the Hina module work.
 - **Seen:** opening "Scan PC games" starts the store sync, and the folder scan waits until it finishes.
 - **Wanted:** the button may trigger the sync, but it runs in the background and never holds up anything.
 - **Cause:** `FindGamesDialog.tsx` disables the scan button and delays the automatic scan until the store step ends.
+- **Fixed** (branch `fix/scan-and-ai-sync`): the sync runs in the background, the scan and buttons don't wait for it, closing the popup doesn't stop it, reopening doesn't start a second one. Verified only by automated UI tests with stand-in Steam/Epic answers; not tried in the packaged app with real accounts.
 
 ## 2. Scan doesn't show Elden Ring from `E:\games`
 - **Seen:** `E:\games\ELDEN RING` is not in the scan results. Elden Ring is already in the library as finished, with no location set.
@@ -23,3 +24,8 @@ Collecting. Nothing is fixed yet; to be taken up after the Hina module work.
 - **Wanted:** asking in chat starts a Steam sync or a scan of the game folders (PC app only), like the Epic sync it already has.
 - **Today:** Steam: it points to Settings → Providers → Resync. Folders: it has no tool.
 - **Goes with:** 1 (run in the background) and 2 (set the location on owned games).
+
+## 4. Library filters feel complex and incomplete
+- **Seen:** All Games has a status list plus "More filters" with only Source and Installed.
+- **Wanted:** filtering that covers many more cases, designed as a mock first.
+- **State:** clickable mock shown in chat; waiting for the owner's yes before any build.
