@@ -160,8 +160,10 @@ const REMOVED = "their game was removed from the library";
 /** Each table as `k` (order) and `j` (the row exactly as it is sent and checksummed). `$1` is the account. */
 function rowsSql(table: ImportTable): string {
   if (table === "profile") {
-    return `SELECT '' AS k, jsonb_build_object('display_name', coalesce(nullif(display_name, ''), username, ''),
-              'providers', CASE WHEN jsonb_typeof(providers) = 'object' THEN providers ELSE '{}'::jsonb END) AS j
+    return `SELECT 'profile'::text AS k, jsonb_build_object('display_name', coalesce(nullif(display_name, ''), username, ''),
+              'providers', coalesce((SELECT jsonb_object_agg(p.key, p.value)
+                 FROM jsonb_each(CASE WHEN jsonb_typeof(providers) = 'object' THEN providers ELSE '{}'::jsonb END) p
+                WHERE jsonb_typeof(p.value) = 'object'), '{}'::jsonb)) AS j
               FROM roninarc.users WHERE id = $1`;
   }
   let row = "to_jsonb(t) - 'user_id' - 'workspace_id'";
@@ -208,10 +210,11 @@ async function batchesOf(source: Sql, table: ImportTable, accountId: string, max
     held = [];
     bytes = chars = 0;
   };
-  let last: string | null = null;
+  // Keyset paging on the primary key: every key sorts after the empty string.
+  let last = "";
   for (;;) {
     const { rows }: { rows: { k: string; j: string }[] } = await source.query(
-      `SELECT k, j::text AS j FROM (${rowsSql(table)}) x WHERE $2::text IS NULL OR k > $2::text ORDER BY k LIMIT 500`,
+      `SELECT k, j::text AS j FROM (${rowsSql(table)}) x WHERE k > $2 ORDER BY k LIMIT 500`,
       [accountId, last],
     );
     for (const { j } of rows) {

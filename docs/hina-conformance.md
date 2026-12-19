@@ -10,7 +10,7 @@ Hina repo at `2dec4fa`, read only; nothing in `E:\Hina` was changed.
 | 1. Clean-PC install test of 3.0.0 | **Not done** (owner's item; no spare PC). The friend's install stands in for it. |
 | 2. Schema | Done: `backend/hina/migrations/` (uuid `user_id`/`workspace_id`, per-workspace indexes, profile table, once-only import marker). No shared tables (RoninArc has no IGDB cache table). |
 | 3. `createModule(ctx)` | Done: `backend/src/hina.ts`, `backend/src/hina/`. Config through `ctx.config`. No Sentry DSN key: the host owns error reporting. |
-| 4. One-time import | Engine and developer CLI done (`backend/src/hina/importLibrary.ts`, `importCli.ts`). **No trigger yet**: the launcher will ask once, then run it in the background (owner's decision). |
+| 4. One-time import | Done, with no Hina database credentials: the module takes the library in batches (`backend/src/hina/import.ts`, routes under `/m/roninarc/import`, migration 003) and the standalone side sends it (`sendLibrary()` in `backend/src/hina/sendLibrary.ts`, developer CLI `importCli.ts`). **No trigger or Hina sign-in yet**: the launcher will ask once, sign in, then run it in the background (owner's decision). |
 | 4b. Phone | Deferred: needs a cloud Hina the phone can reach. |
 | 5. Tools | Done: the eight tools. `launch_game` is declared desktop-only and only refuses. |
 | 6. Background work | Done: store resync is a `ctx.jobs` job per workspace. PC scan stays outside the router. |
@@ -85,28 +85,40 @@ Browser end-to-end suite: 1024 passed, 1 failed out of 1025 (a keyboard-shortcut
 No WebSockets are used anywhere.
 
 ### 4.4 Importing an existing user's library, once
+- **How it runs:** `sendLibrary({source, account?, baseUrl, getToken, fetch?, dryRun?, onProgress?})` reads the standalone database
+  read only and pushes it to the module with the person's Hina access token. The launcher needs no database password of Hina's;
+  Hina's sign-in (OAuth) is the launcher's job and is not built.
+- **Routes** (signed-in person only; identity comes from the host, never from the body):
+  `GET /import/status[?runId]` (imported or not, workspace empty or not, batches held, expected columns),
+  `POST /import/batch {runId, seq, table, rows}` (`rows` is a JSON array as text; a repeat changes nothing),
+  `POST /import/commit {runId, batches, tables:[{table, rows, checksum}], sourceKind, dryRun?}`,
+  `DELETE /import` (abandon).
 - **Source:** the PC's bundled Postgres (preferred, it alone has the `.exe` paths); for a phone-only person, their RoninArc Cloud account.
-  The source is read only.
 - **What moves:** games, store ownership, play sessions, notes, reviews, collections, activity, recommendation feedback, display name and
   store connections (including Epic tokens). Not moved: sync records, sessions, password data, quotas, deleted rows.
-- **Safety:** one transaction, row counts and checksums, refuses a second run and a non-empty target, keeps ids.
-- **Size and time** (synthetic libraries):
+- **Removed games:** every reference must point inside the run, so play sessions, notes and reviews whose game was removed **stay
+  behind**, and dead references in activity and collections are cleared. The result counts each. Standalone keeps the play sessions of
+  a removed game, so total playtime in Hina can be lower.
+- **Safety:** staged, then written in one transaction under row-level security; row counts and checksums; refuses a second import and a
+  non-empty target; keeps ids. Fixed tables and columns, types checked, 1,000 rows and 950,000 characters per batch, 500,000 rows and
+  128 MB per run. Staged rows are cleared on commit, on abandon and after a day (hourly job). No row value is logged or echoed.
+- **Network:** resumes after a dropped connection (only missing batches are sent), waits out 429, asks for a new token once after a 401,
+  refuses a plain-http address that is not this machine.
+- **Size and time** (synthetic libraries, module and sender on this PC; no network delay, no rate limit):
 
-| Games / sessions | From Postgres | From PGlite | Data moved | Stored in Hina |
-|---|---|---|---|---|
-| 100 / 2,000 | 0.6 s | 2.9 s | 1 MB | 1.2 MB |
-| 500 / 20,000 | 2 s | 8 s | 9 MB | 7 MB |
-| 2,000 / 100,000 | 7 s | 111 s | 44 MB | 33 MB |
+@@SIZES@@
 
 - **Risks:**
-  1. The engine writes straight into Hina's database, so the launcher needs database credentials it should not have. **Decide before L5:**
-     Hina runs the import for the product, or the product pushes through module routes.
-  2. Epic rotates refresh tokens: after a resync on one side, the other may need reconnecting.
-  3. Changes made standalone after the import never follow. If Hina fails to start and the app falls back, the two libraries drift.
-  4. The PC database only runs while RoninArc runs, so the launcher must start it to read it.
+  1. Epic rotates refresh tokens: after a resync on one side, the other may need reconnecting.
+  2. Changes made standalone after the import never follow. If Hina fails to start and the app falls back, the two libraries drift.
+  3. The PC database only runs while RoninArc runs, so the launcher must start it to read it.
+  4. The host's limit of 600 requests a minute per client is shared with the person's other requests; a very large library may be slowed.
+  5. Row ids are unique across the whole Hina database (ours are random 64-bit plus time). An import that reuses an id already stored
+     is refused without saying whose; a caller who already knew an id could learn that it exists.
+  6. Store tokens sit in the staging table (unencrypted, as in the profile table) until the commit, at most a day.
 
 ## 5. Questions for Hina
-1. `apps/host/src/host.ts` (about line 244): the default `helmet()` content policy (`img-src 'self' data:`) blocks every IGDB cover. Can `https://images.igdb.com` be allowed, or can a module declare its image hosts?
+1. Game covers: **answered** while this was being built (`MODULE_IMAGE_HOSTS` in `apps/host/src/host.ts` now allows `images.igdb.com` and `shared.akamai.steamstatic.com`). Other Steam image hosts are not listed; not checked in a running host.
 2. `apps/host/src/db.ts` (about line 70): the pool picks the workspace at checkout, so an ORM that merges queries can cross workspaces. Please document this or test it in the kit.
 3. `apps/host/src/db.ts` (about line 257): can a job run for one workspace instead of looping over all?
 4. `apps/host/src/jobs.ts` (about line 86): an enqueued job inherits the request's context. Is that guaranteed for a cloud runner?
@@ -115,5 +127,5 @@ No WebSockets are used anywhere.
 7. `apps/shell/src/main.tsx` (line 13): `HinaShared.ReactDOM` has no `createRoot`. Intended?
 8. Should the MCP server list desktop-only tools such as `launch_game`?
 9. When will `@hina/contract` be published? A copy is in `backend/src/hina/contract.ts`.
-10. Local launch: how should a product run its one-time import without database credentials (risk 1 above)?
+10. Local launch: (settled for RoninArc) the product sends its library to module routes with a Hina token. Is that the pattern you want for every product, and is a module-owned staging table acceptable?
 11. Local launch: the plan says data moves only after a yes; the owner wants one yes and then a silent move. Please keep both in step.

@@ -29,10 +29,7 @@ finished reference `E:\Akiba-hina` (read only).
    standalone and Hina columns, a fake-`ctx` test. Kit: C1 to C16, C26 to C28.
 3. **Tools and jobs.** The eight tools of guide task 5 with propose/confirm/undo and 3+ examples each; provider resync on `ctx.jobs`
    (per workspace, safe to run twice); PC scan stays outside the router. Kit: C17 to C25.
-4. **Importer.** `src/hina/importLibrary.ts` + CLI: source = a standalone database (PC PGlite/Postgres or the cloud's Postgres URL),
-   read only; target = the `roninarc` schema for one Hina user/workspace; one transaction; counts and checksums verified; refuses to
-   run twice and refuses a non-empty target; keeps ids and `.exe` paths; `--dry-run`. Trigger-agnostic function (the launcher calls it
-   later; no launcher, sign-in or UI now). Tests on PGlite/scratch data only.
+4. **Importer.** Replaced on 2026-12-19 (no Hina database credentials): module routes `/import` plus `sendLibrary()`; see spec 4.4 and 5.6.
 5. **Frontend plugin.** `web` build to `backend/web/dist/plugin.js` + css: `nav`, `routes`, `createApiClient`, registered on
    `window.__hinaPlugins.roninarc`; every screen reused; links from `basePath`, API from `api.baseUrl` + `api.fetch`; React and router
    external (`HinaShared`); Chakra scoped under `#roninarc-root` without reset or global styles; desktop-only controls hidden; Home's

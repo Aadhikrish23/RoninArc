@@ -19,7 +19,7 @@ export async function seedStandalone(exec: (sql: string) => Promise<unknown>): P
   await exec(`
     insert into roninarc.users (id, username, display_name, email, password_hash, providers, personal_workspace_id, updated_at) values
       ('${ALICE}', 'alice', 'Alice A', 'alice@example.test', '${SECRETS[2]}', '${providers}', '${WS[ALICE]}', now()),
-      ('${BOB}', 'bob', null, 'bob@example.test', '${SECRETS[2]}', null, '${WS[BOB]}', now());
+      ('${BOB}', 'bob', null, 'bob@example.test', '${SECRETS[2]}', '{"epic":null}', '${WS[BOB]}', now());
     insert into roninarc.games (id, user_id, workspace_id, title, tags, exe_path, critic_score, last_played_at, artwork, providers, updated_at, synced_updated_at) values
       ('${id("a", 1)}', ${owned(ALICE)}, 'Elden "Ring"', ARRAY['RPG','a,b','{x}'], E'C:\\\\Games\\\\Ünï "Code"\\\\game.exe', 87.30000000000001, '2026-02-03T04:05:06.789Z',
         '{"selectedSource":"igdb","sources":{"igdb":"https://example.test/a.jpg"}}', '{"steam":{"providerGameId":"10","owned":true}}', ${at}, ${at}),

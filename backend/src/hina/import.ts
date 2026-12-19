@@ -230,7 +230,8 @@ async function commit(client: SqlClient, auth: AuthInfo, manifest: Manifest) {
  * reads the same whoever holds it.
  */
 function databaseProblem(error: unknown): unknown {
-  if (error instanceof ProblemError) return error;
+  // Already an answer (ours, or the host's).
+  if ((error as { hinaProblem?: unknown } | null)?.hinaProblem) return error;
   const code = String((error as { code?: unknown } | null)?.code ?? "");
   if (code === "23505") return bad(409, "rows_rejected", "Some rows could not be stored. Nothing was written.");
   if (/^(22|23)/.test(code)) return bad(422, "invalid_rows", "Some values could not be stored. Nothing was written.");

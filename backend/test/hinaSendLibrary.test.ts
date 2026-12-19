@@ -272,6 +272,8 @@ t("the account is chosen by id, email or username; with several and none chosen 
   const bob = await run(person(), { account: BOB });
   assert.equal(bob.status, "imported", JSON.stringify(bob));
   assert.equal(rowsOf(bob).games, 1);
+  // A store that was never really linked (null in the source) does not stop the move and is not carried.
+  assert.deepEqual((await inHina("select providers from roninarc.profile"))[0].providers, {});
 });
 
 t("the source handle cannot write", async () => {
