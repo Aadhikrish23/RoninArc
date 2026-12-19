@@ -1,4 +1,4 @@
--- One row once a standalone library has been moved in (src/hina/import.ts): a second run is refused, even after
+-- One row once a standalone library has been moved in (src/hina/importLibrary.ts): a second run is refused, even after
 -- the person has emptied their library here. Written in the same transaction as the library itself.
 
 create table library_import (
