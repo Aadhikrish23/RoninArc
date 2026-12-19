@@ -28,13 +28,15 @@ export async function seedStandalone(exec: (sql: string) => Promise<unknown>): P
     insert into roninarc.epic_ownerships (id, user_id, workspace_id, catalog_item_id, title, updated_at) values ('${id("b", 1)}', ${owned(ALICE)}, 'cat-1', 'Owned', ${at});
     insert into roninarc.play_sessions (id, user_id, workspace_id, game_id, started_at, ended_at, duration_minutes, updated_at) values
       ('${id("c", 1)}', ${owned(ALICE)}, '${id("a", 1)}', ${at}, ${at}, 90, ${at}),
-      ('${id("c", 2)}', ${owned(ALICE)}, '${id("a", 2)}', ${at}, null, 0, ${at});
+      ('${id("c", 2)}', ${owned(ALICE)}, '${id("a", 2)}', ${at}, null, 0, ${at}),
+      ('${id("c", 3)}', ${owned(ALICE)}, '${id("a", 9)}', ${at}, ${at}, 30, ${at});
     insert into roninarc.notes (id, user_id, workspace_id, game_id, content, updated_at) values
       ('${id("d", 1)}', ${owned(ALICE)}, '${id("a", 1)}', E'line one\\nline two ''quoted'' \\\\ 漢字', ${at}),
       ('${id("d", 2)}', ${owned(ALICE)}, '${id("a", 9)}', 'its game is gone', ${at});
     insert into roninarc.reviews (id, user_id, workspace_id, game_id, rating, updated_at) values ('${id("e", 1)}', ${owned(ALICE)}, '${id("a", 1)}', 7.5, ${at});
-    insert into roninarc.collections (id, user_id, workspace_id, name, game_ids, updated_at) values ('${id("f", 1)}', ${owned(ALICE)}, 'Favs', ARRAY['${id("a", 2)}','${id("a", 1)}'], ${at});
-    insert into roninarc.activities (id, user_id, workspace_id, type, message, game_id, updated_at) values ('${id("3", 1)}', ${owned(ALICE)}, 'added', 'Added', '${id("a", 1)}', ${at});
+    insert into roninarc.collections (id, user_id, workspace_id, name, game_ids, updated_at) values ('${id("f", 1)}', ${owned(ALICE)}, 'Favs', ARRAY['${id("a", 2)}','${id("a", 9)}','${id("a", 1)}'], ${at});
+    insert into roninarc.activities (id, user_id, workspace_id, type, message, game_id, updated_at) values ('${id("3", 1)}', ${owned(ALICE)}, 'added', 'Added', '${id("a", 1)}', ${at}),
+      ('${id("3", 2)}', ${owned(ALICE)}, 'added', 'Added a game removed since', '${id("a", 9)}', ${at});
     insert into roninarc.recommendation_feedbacks (id, user_id, workspace_id, igdb_id, title, updated_at) values ('${id("4", 1)}', ${owned(ALICE)}, 5, 'Nope', ${at});
     insert into roninarc.tombstones (id, coll, doc_id, user_id, workspace_id, deleted_at) values ('${id("5", 1)}', 'games', '${id("a", 9)}', ${owned(ALICE)}, ${at});
     insert into roninarc.sync_links (id, user_id, workspace_id, cloud_url, cloud_username, access_token, refresh_token, updated_at) values
