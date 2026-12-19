@@ -16,6 +16,7 @@ import { RemoveFromCollectionTool } from "../actions/collection/RemoveFromCollec
 import { ConnectEpicTool } from "../actions/provider/ConnectEpicTool";
 import { DisconnectEpicTool } from "../actions/provider/DisconnectEpicTool";
 import { SyncEpicTool } from "../actions/provider/SyncEpicTool";
+import { SyncSteamTool } from "../actions/provider/SyncSteamTool";
 import { LaunchGameTool } from "../actions/launcher/LaunchGameTool";
 import { SearchGamesTool } from "../actions/gamedb/SearchGamesTool";
 
@@ -45,6 +46,7 @@ export function createToolRegistry(): ToolRegistry {
   registry.register(new ConnectEpicTool());
   registry.register(new DisconnectEpicTool());
   registry.register(new SyncEpicTool());
+  registry.register(new SyncSteamTool());
 
   // Launcher Tools
   registry.register(new LaunchGameTool());

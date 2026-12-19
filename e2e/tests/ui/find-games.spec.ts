@@ -1,6 +1,6 @@
 import { test, expect } from "../../fixtures/test";
 import { byName } from "../../fixtures/catalog.mjs";
-import { emulateDesktop, open } from "../../helpers/ui";
+import { assistant, assistantButton, emulateDesktop, open } from "../../helpers/ui";
 import { json } from "../../helpers/api";
 
 const FOUND = [
@@ -204,5 +204,18 @@ test.describe("Find games on this PC: games you own that have no location", () =
     await expect(unlocated(dialog).filter({ hasText: "Hades" })).toHaveCount(1);
     await expect(newOnes(dialog)).toHaveCount(1);
     await expect(dialog.getByRole("button", { name: "Add 1 to library" })).toBeEnabled();
+  });
+});
+
+test.describe("Find games on this PC from the assistant", () => {
+  test("asking Ronin to scan the game folders opens the popup and scans @positive", async ({ authedPage: page }) => {
+    await emulateScan(page, ["D:\\Games"]);
+    await open(page, "/dashboard");
+    await assistantButton(page).click();
+    await assistant(page).getByPlaceholder("Type a message...").fill("scan my game folders");
+    await assistant(page).getByPlaceholder("Type a message...").press("Enter");
+
+    const dialog = page.getByRole("dialog", { name: "Find games on this PC" });
+    await expect(dialog.getByRole("list", { name: "Games found" }).getByRole("listitem")).toHaveCount(3);
   });
 });

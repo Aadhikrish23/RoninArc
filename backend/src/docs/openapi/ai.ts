@@ -51,16 +51,21 @@ export const aiSchemas: Record<string, Schema> = {
       clientActions: {
         type: "array",
         description:
-          "Work only the app can do, present when non-empty. `launch_game`: start this library game with the app's normal launch flow (which starts and ends the play session). The server never starts games or play sessions itself.",
+          "Work only the app can do, present when non-empty. `launch_game`: start this library game with the app's normal launch flow (which starts and ends the play session). The server never starts games or play sessions itself. `scan_folders` (desktop app only): open \"Find games on this PC\" and scan the chosen game folders.",
         items: {
-          type: "object",
-          additionalProperties: false,
-          required: ["type", "gameId", "title"],
-          properties: {
-            type: { const: "launch_game" },
-            gameId: { ...objectId, description: "Library game id." },
-            title: { type: "string", example: "Hades" },
-          },
+          oneOf: [
+            {
+              type: "object",
+              additionalProperties: false,
+              required: ["type", "gameId", "title"],
+              properties: {
+                type: { const: "launch_game" },
+                gameId: { ...objectId, description: "Library game id." },
+                title: { type: "string", example: "Hades" },
+              },
+            },
+            { type: "object", additionalProperties: false, required: ["type"], properties: { type: { const: "scan_folders" } } },
+          ],
         },
       },
       metrics: { type: "object", description: "Per-layer timings in milliseconds.", additionalProperties: true },

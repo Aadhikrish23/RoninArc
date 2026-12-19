@@ -12,11 +12,10 @@ export interface AIClientCapabilities {
  * (starting a game process happens on the player's PC, not on the server).
  * Returned to the client as `clientActions` in the chat response.
  */
-export interface AIClientAction {
-  type: "launch_game";
-  gameId: string;
-  title: string;
-}
+export type AIClientAction =
+  | { type: "launch_game"; gameId: string; title: string }
+  /** Open "Find games on this PC" and scan the game folders. */
+  | { type: "scan_folders" };
 
 export interface AIToolContext {
   userId: string;

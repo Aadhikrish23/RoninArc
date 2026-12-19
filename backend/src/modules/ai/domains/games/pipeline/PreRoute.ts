@@ -32,6 +32,8 @@ import {
   trailingCommand,
   simpleAddTitle,
   unsupportedReply,
+  syncAsk,
+  folderScanAsk,
   withPageGame,
 } from "../conversation/FollowUps";
 import { editReview, runCollectionCommand } from "../conversation/DirectActions";
@@ -117,6 +119,26 @@ export async function preRoute({ userId, requestId, message, client, session, re
   if (reviewEdit && reviewGame) {
     forgetChange(userId);
     return reply(await editReview(userId, reviewGame, reviewEdit.text, reviewEdit.rating));
+  }
+
+  // "sync my steam library": the sync tools, no planner needed.
+  const stores = syncAsk(message);
+  if (stores) {
+    const intents = stores.map((name) => ({
+      type: IntentType.SyncLibrary,
+      targets: [{ type: IntentTargetType.Provider, name }],
+      parameters: [{ type: IntentParameterType.Provider, value: name }],
+    }));
+    return { kind: "plan", plan: { id: requestId, requestId, intents: intents as any[] } };
+  }
+
+  // Scanning the game folders happens in the PC app: it is asked to.
+  if (folderScanAsk(message)) {
+    return reply(
+      client.canLaunchGames
+        ? { success: true, message: "Opening Find games on this PC to scan your game folders. If you haven't added a folder yet, add it there.", clientActions: [{ type: "scan_folders" }] }
+        : { success: true, message: "Scanning your game folders needs the RoninArc PC app, so I can't do it from here." },
+    );
   }
 
   // Things there's no tool for yet ("remind me friday...", "nuke my library"): say so, change

@@ -3,11 +3,9 @@ import type { ConversationTurn, ClarificationRequest } from "../types/conversati
 import { canLaunchGames } from "../../../shared/utils/runtime";
 
 /** Work the backend hands back because only this app can do it. */
-export interface ClientAction {
-  type: "launch_game";
-  gameId: string;
-  title: string;
-}
+export type ClientAction =
+  | { type: "launch_game"; gameId: string; title: string }
+  | { type: "scan_folders" };
 
 export interface ChatResponse {
   success: boolean;

@@ -235,6 +235,16 @@ const metadata: ToolCapability[] = [
       { name: "localGames", type: "object", required: false },
     ],
   },
+  {
+    id: "sync_steam",
+    supportedIntent: "sync_steam",
+    supportedEntityTypes: ["Provider"],
+    executionPolicy: "SEQUENTIAL",
+    requiredParameters: [],
+    optionalParameters: [],
+    description: "Syncs Steam library",
+    parameters: [],
+  },
 ];
 
 function chooseTool(capabilityId: string, targetsOrInput?: any[] | Record<string, unknown>, queryOrIntentType?: string): string | undefined {
@@ -254,6 +264,13 @@ function chooseTool(capabilityId: string, targetsOrInput?: any[] | Record<string
       return "delete_review";
     }
     return "create_review";
+  }
+
+  // Epic unless the intent names Steam.
+  if (capabilityId === "sync-library") {
+    const intent = Array.isArray(targetsOrInput) ? { targets: targetsOrInput } : ((targetsOrInput ?? {}) as { targets?: any[]; parameters?: any[] });
+    const named = [...(intent.targets ?? []).map((t) => t?.name), ...(Array.isArray(intent.parameters) ? intent.parameters : []).map((p) => p?.value)];
+    return named.some((v) => String(v).toLowerCase() === "steam") ? "sync_steam" : "sync_epic";
   }
 
   if (capabilityId === "collection") {
@@ -453,6 +470,10 @@ function buildInput(step: ExecutionStep): Record<string, unknown> | undefined {
       return {};
     }
 
+    case "sync_steam": {
+      return {};
+    }
+
     case "sync_epic": {
       return {
         localGames: getParamValue("localGames", "Object") || [],
@@ -471,6 +492,7 @@ export const gameTools: DomainTools = {
   multiToolCapabilities: {
   "review-game": ["create_review", "delete_review"],
   "collection": ["create_collection", "add_to_collection", "remove_from_collection"],
+  "sync-library": ["sync_epic", "sync_steam"],
 },
   capabilityTools: {
   "complete-game": "update_status",

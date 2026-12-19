@@ -843,3 +843,29 @@ test.describe("AI chat API: round 15", () => {
     expect((await json(await api.get("/game"))).Data.map((g: any) => g.title)).toEqual(["Hades"]);
   });
 });
+
+test.describe("AI chat: store syncs and folder scans", () => {
+  for (const message of ["sync my steam library", "can you resync steam?", "import my steam games"]) {
+    test(`"${message}" without Steam connected points to Settings @negative`, async ({ api }) => {
+      const { body } = await chat(api, message, { canLaunchGames: true });
+      expect(body.message).toContain("no Steam account connected");
+      expect(body.message).toContain("Settings → Providers");
+    });
+  }
+
+  test("'sync steam and epic' with neither connected says so @negative", async ({ api }) => {
+    const { body } = await chat(api, "sync steam and epic");
+    expect(body.message).toContain("Steam account connected");
+  });
+
+  test("'scan my game folders' from the PC app asks the app to scan @positive", async ({ api }) => {
+    const { body } = await chat(api, "scan my game folders", { canLaunchGames: true });
+    expect(body).toMatchObject({ success: true, clientActions: [{ type: "scan_folders" }] });
+  });
+
+  test("'scan my game folders' on the web says it needs the PC app @negative", async ({ api }) => {
+    const { body } = await chat(api, "scan my game folders", { canLaunchGames: false });
+    expect(body.message).toContain("needs the RoninArc PC app");
+    expect(body.clientActions).toBeUndefined();
+  });
+});
