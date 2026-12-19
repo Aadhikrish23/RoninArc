@@ -153,9 +153,15 @@ export async function startFakeHina(config: Record<string, string> = {}) {
   await new Promise((resolve) => server.once("listening", resolve));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/m/roninarc`;
 
+  const roleDatabaseUrl = new URL(databaseUrl);
+  roleDatabaseUrl.username = role;
+
   return {
     module,
     failures,
+    /** The host's database as the module's role sees it (row-level security applies), and as the administrator. */
+    databaseUrl: roleDatabaseUrl.toString(),
+    adminDatabaseUrl: databaseUrl.toString(),
     /** Runs `fn` as the host would serve this person: their workspace set for the database. */
     as<T>(who: Person, fn: () => Promise<T>): Promise<T> {
       workspaces.add(who.workspaceId);

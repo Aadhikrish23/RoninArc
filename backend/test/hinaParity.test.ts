@@ -7,7 +7,7 @@ import { MIGRATIONS } from "../src/db/migrations.generated";
 
 /** Standalone-only: accounts, tokens, cloud sync and its bookkeeping. Hina has its own accounts and one database. */
 const NOT_IN_HINA = ["users", "workspaces", "refresh_tokens", "password_resets", "link_codes", "tombstones", "sync_links", "sync_intents", "meta", "daily_usages"];
-const HINA_ONLY = ["profile"];
+const HINA_ONLY = ["profile", "library_import"];
 const UUIDS = ["user_id", "workspace_id"];
 
 async function columns(sql: string[]) {
