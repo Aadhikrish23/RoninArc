@@ -116,7 +116,16 @@ async function connectOnce(env: NodeJS.ProcessEnv): Promise<Db> {
   return state.db;
 }
 
-/** The shared client. Throws if `initDb()` has not finished. */
+/**
+ * Installs a client built elsewhere (a host's own pool) as the shared one: no environment, no migrations. Whoever built
+ * it owns the schema; `closeDb()` disconnects it.
+ */
+export function useDb(base: PrismaClient): Db {
+  state = { db: withTombstones(base), base, pglite: null };
+  return state.db;
+}
+
+/** The shared client. Throws if neither `initDb()` has finished nor `useDb()` was called. */
 export function db(): Db {
   if (!state) throw new Error("Database not initialised: call initDb() first");
   return state.db;

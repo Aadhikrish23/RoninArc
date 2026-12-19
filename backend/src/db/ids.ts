@@ -11,3 +11,10 @@ export function newId(): string {
 export function isId(value: unknown): value is string {
   return typeof value === "string" && ID_PATTERN.test(value);
 }
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** A user id: this app's own 24-hex id, or the uuid a host with its own accounts uses. Row ids are always `isId`. */
+export function isUserId(value: unknown): value is string {
+  return isId(value) || (typeof value === "string" && UUID_PATTERN.test(value));
+}

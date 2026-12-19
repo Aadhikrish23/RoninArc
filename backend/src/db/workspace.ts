@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { db, onDbClose, type Db } from "./client";
 import { newId } from "./ids";
 
@@ -43,11 +44,33 @@ async function lookup(userId: string): Promise<string> {
   });
 }
 
+/** Says which workspace a user's new rows go to, for a host that owns the workspaces. */
+export type WorkspaceProvider = (userId: string) => string | Promise<string>;
+
+let provider: WorkspaceProvider | null = null;
+
+/** Replaces the `users` table lookup (and its cache); `null` goes back to it. */
+export function useWorkspaceProvider(next: WorkspaceProvider | null): void {
+  provider = next;
+}
+
+const context = new AsyncLocalStorage<string>();
+
+/** Runs `fn` (one request or one job) in this workspace; `contextWorkspaceProvider` answers with it. */
+export const runInWorkspace = <T>(workspaceId: string, fn: () => T): T => context.run(workspaceId, fn);
+
+export const contextWorkspaceProvider: WorkspaceProvider = () => {
+  const workspaceId = context.getStore();
+  if (!workspaceId) throw new Error("No workspace for this call: run it inside runInWorkspace()");
+  return workspaceId;
+};
+
 /**
  * The id of the user's personal workspace, which every row they own carries in `workspace_id`. Remembered per process, and
  * several callers asking at once share one lookup (and so one new workspace for an account that had none).
  */
 export function workspaceIdFor(userId: string): Promise<string> {
+  if (provider) return new Promise((resolve) => resolve(provider!(userId)));
   const known = cache.get(userId);
   if (known) return Promise.resolve(known);
   let pending = inFlight.get(userId);
