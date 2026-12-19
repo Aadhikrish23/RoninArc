@@ -80,6 +80,8 @@ The shell loads a built `plugin.js` that shares its React and router; styles mus
 
 **Owner decision (2026-12-19):** the person never exports a file or runs an import. It happens by itself. This replaces the earlier "export file, then import" proposal.
 
+**Owner decision, later the same day (matches `local-launch-plan.md`):** the launcher **asks once** ("Move your library to Hina?"). After a yes it moves silently in the background; after a no the person stays standalone. The importer itself is trigger-agnostic, and no launcher or prompt is built yet.
+
 **Who it applies to:** every account that switches to Hina, the owner's and any later one, using the same code. A person who starts directly in Hina has nothing to move. People who never switch are unaffected.
 
 **What the person does, and does not do.** They sign in with Hina once (they must, so Hina knows whose library this is; the standalone app uses Hina's "Sign in with Hina" flow, guide A8, already built on the Hina side). Everything after that is automatic and needs no action. I would keep one small status line in the app ("Moving your library to Hina... done") because a silent move that can fail must be able to tell the person; it asks for nothing. If you want even that line hidden, say so.
