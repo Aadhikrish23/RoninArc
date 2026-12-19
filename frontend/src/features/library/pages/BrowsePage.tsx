@@ -1,5 +1,4 @@
 import { GameGridSkeleton } from "../../../shared/components/Skeletons";
-import { isInstalled } from "../utils/launch";
 import {
   Box,
   Heading,
@@ -10,21 +9,13 @@ import {
   ButtonGroup,
   SimpleGrid,
   VStack,
-  HStack,
   Text,
   useColorModeValue,
   Button,
-  Popover,
-  PopoverTrigger,
-  PopoverContent,
-  PopoverBody,
-  PopoverArrow,
-  FormControl,
-  FormLabel,
 } from "@chakra-ui/react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useNavigationType, useSearchParams } from "react-router-dom";
-import { FiGrid, FiList } from "react-icons/fi";
+import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useNavigationType } from "react-router-dom";
+import { FiFilter, FiGrid, FiList } from "react-icons/fi";
 
 import GameCard from "../components/GameCard";
 import GameListRow from "../components/GameListRow";
@@ -35,7 +26,12 @@ import { useLibrary } from "../hooks/useLibrary";
 import { useReview } from "../../reviews/hooks/useReview";
 import { useCollection } from "../../collections/hooks/useCollections";
 import { useLaunchGame } from "../hooks/useLaunchGame";
-import { matchesTitle } from "../utils/titleSearch";
+import { useBrowseFilters } from "../hooks/useBrowseFilters";
+import { BUILT_IN_VIEWS, activeCount, filterLibrary, sameFilters } from "../utils/libraryFilters";
+import FilterPanel from "../components/FilterPanel";
+import SavedViews from "../components/SavedViews";
+import ActiveFilters from "../components/ActiveFilters";
+import { canLaunchGames } from "../../../shared/utils/runtime";
 import Crumbs from "../../../shared/components/Crumbs";
 import LoadError from "../../../shared/components/LoadError";
 
@@ -64,6 +60,7 @@ export default function BrowsePage() {
     refreshGame,
   } = useLibrary();
   const {
+    collections,
     fetchCollections,
     createCollection,
   } = useCollection();
@@ -71,14 +68,15 @@ export default function BrowsePage() {
   // View and sort are remembered between visits (per browser).
   const [viewMode, setViewMode] = useState<"grid" | "list">(() => (readPref("browse.view") === "list" ? "list" : "grid"));
 
-  // Filters State
   const [searchText, setSearchText] = useState("");
-  // The Dashboard links here with ?status=plan etc.
-  const [searchParams] = useSearchParams();
-  const [selectedProgress, setSelectedProgress] = useState(searchParams.get("status") || readPref("browse.progress") || "all");
-  useEffect(() => writePref("browse.progress", selectedProgress), [selectedProgress]);
-  const [selectedOwnership, setSelectedOwnership] = useState("all");
-  const [selectedInstallation, setSelectedInstallation] = useState("all");
+  const search = useDeferredValue(searchText);
+  const { filters: stored, setFilters, views, saveView, deleteView } = useBrowseFilters();
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
+  // Only the PC app knows what is on this PC: elsewhere those choices and views are not offered.
+  const onPc = canLaunchGames();
+  const filters = useMemo(() => (onPc ? stored : { ...stored, pc: [] }), [onPc, stored]);
+  const builtInViews = onPc ? BUILT_IN_VIEWS : BUILT_IN_VIEWS.filter((v) => v.filters.pc.length === 0);
+  const activeView = [...builtInViews, ...views].find((v) => sameFilters(v.filters, filters))?.name;
   const [sortBy, setSortBy] = useState(() => readPref("browse.sort") || "title-asc");
   useEffect(() => writePref("browse.view", viewMode), [viewMode]);
   useEffect(() => writePref("browse.sort", sortBy), [sortBy]);
@@ -143,42 +141,10 @@ export default function BrowsePage() {
     fetchCollections();
   }, [fetchLibrary, fetchCollections]);
 
-  // Filtered & Sorted Games list
-  const filteredGames = useMemo(() => {
-    return games.filter((game) => {
-      // 1. Progress Status
-      const matchProgress =
-        selectedProgress === "all" || game.progressStatus === selectedProgress;
-
-      // 2. Search Text
-      const matchSearch = matchesTitle(game.title, searchText);
-
-      // 3. Ownership
-      const isOwned = game.providers && Object.keys(game.providers).length > 0;
-      const matchOwnership =
-        selectedOwnership === "all" ||
-        (selectedOwnership === "steam" && !!game.providers?.steam) ||
-        (selectedOwnership === "epic" && !!game.providers?.epic) ||
-        (selectedOwnership === "manual" && !isOwned);
-
-      // 4. Installation
-      const installed = isInstalled(game);
-      const matchInstallation =
-        selectedInstallation === "all" ||
-        (selectedInstallation === "installed" && installed) ||
-        (selectedInstallation === "uninstalled" && !installed);
-
-      return (
-        matchProgress && matchSearch && matchOwnership && matchInstallation
-      );
-    });
-  }, [
-    games,
-    selectedProgress,
-    searchText,
-    selectedOwnership,
-    selectedInstallation,
-  ]);
+  const { matches: filteredGames, counts } = useMemo(
+    () => filterLibrary(games, filters, { search, collections }),
+    [games, filters, search, collections],
+  );
 
   const sortedGames = useMemo(() => {
     const result = [...filteredGames];
@@ -207,7 +173,8 @@ export default function BrowsePage() {
     }
     return result;
   }, [filteredGames, sortBy]);
-  const activeExtra = (selectedOwnership !== "all" ? 1 : 0) + (selectedInstallation !== "all" ? 1 : 0);
+  const filtersOn = activeCount(filters);
+  const fieldBg = useColorModeValue("white", "gray.800");
   const visibleGames = useMemo(
     () => sortedGames.slice(0, visibleCount),
     [sortedGames, visibleCount],
@@ -251,92 +218,52 @@ export default function BrowsePage() {
           )}
         </Flex>
 
-        {/* Filters Toolbar */}
-        <Flex justify="space-between" align="center" wrap="wrap" gap={4} mb={8}>
-          <HStack spacing={4} wrap="wrap" flex={1}>
-            <Input
-              placeholder="Search library..."
-              value={searchText}
-              onChange={(e) => setSearchText(e.target.value)}
-              maxW="200px"
-              bg={useColorModeValue("white", "gray.800")}
-            />
-            <Select
-              value={selectedProgress}
-              onChange={(e) => setSelectedProgress(e.target.value)}
-              w="auto"
-              minW="140px"
-              aria-label="Progress"
-              bg={useColorModeValue("white", "gray.800")}
-            >
-              <option value="all">All statuses</option>
-              <option value="none">No status</option>
-              <option value="plan">Plan to Play</option>
-              <option value="playing">Playing</option>
-              <option value="paused">Paused</option>
-              <option value="completed">Completed</option>
-              <option value="dropped">Dropped</option>
-            </Select>
-            <Popover placement="bottom-start">
-              <PopoverTrigger>
-                <Button variant="outline" aria-label={activeExtra ? `More filters (${activeExtra} on)` : "More filters"}>
-                  More filters{activeExtra ? ` (${activeExtra})` : ""}
-                </Button>
-              </PopoverTrigger>
-              <PopoverContent w="260px">
-                <PopoverArrow />
-                <PopoverBody>
-                  <VStack spacing={3} align="stretch">
-                <FormControl>
-                  <FormLabel fontSize="sm">Source</FormLabel>
-            <Select
-                  value={selectedOwnership}
-                  onChange={(e) => setSelectedOwnership(e.target.value)}
-                  aria-label="Ownership"
-                  bg={useColorModeValue("white", "gray.800")}
-                >
-                  <option value="all">All sources</option>
-                  <option value="steam">From Steam</option>
-                  <option value="epic">From Epic</option>
-                  <option value="manual">Added by me</option>
-                </Select>
-                </FormControl>
-                <FormControl>
-                  <FormLabel fontSize="sm">Installed</FormLabel>
-            <Select
-                  value={selectedInstallation}
-                  onChange={(e) => setSelectedInstallation(e.target.value)}
-                  aria-label="Installation"
-                  bg={useColorModeValue("white", "gray.800")}
-                >
-                  <option value="all">Installed or not</option>
-                  <option value="installed">Installed</option>
-                  <option value="uninstalled">Not installed</option>
-                </Select>
-                </FormControl>
-                  </VStack>
-                </PopoverBody>
-              </PopoverContent>
-            </Popover>
-            <Select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value)}
-              w="auto"
-              minW="170px"
-              aria-label="Sort by"
-              bg={useColorModeValue("white", "gray.800")}
-            >
-              <option value="title-asc">Title (A-Z)</option>
-              <option value="title-desc">Title (Z-A)</option>
-              <option value="date-desc">Date added (newest)</option>
-              <option value="date-asc">Date added (oldest)</option>
-              <option value="rating-desc">Rating (Highest)</option>
-              <option value="rating-asc">Rating (Lowest)</option>
-            </Select>
-          </HStack>
+        <SavedViews
+          builtIn={builtInViews}
+          own={views}
+          active={activeView}
+          onPick={(view) => setFilters(view.filters)}
+          onDelete={deleteView}
+        />
+
+        {/* Search, filters and sort */}
+        <Flex align="center" wrap="wrap" gap={3} mb={filtersOn ? 3 : 8}>
+          <Input
+            placeholder="Search library..."
+            value={searchText}
+            onChange={(e) => setSearchText(e.target.value)}
+            w={{ base: "100%", sm: "240px" }}
+            bg={fieldBg}
+          />
+          <Button
+            variant="outline"
+            leftIcon={<Box as={FiFilter} display={{ base: "none", sm: "block" }} />}
+            iconSpacing={{ base: 0, sm: 2 }}
+            aria-label={filtersOn ? `Filters (${filtersOn} on)` : "Filters"}
+            onClick={() => setIsFiltersOpen(true)}
+          >
+            {filtersOn ? `Filters (${filtersOn})` : "Filters"}
+          </Button>
+          <Select
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value)}
+            w="auto"
+            flex={{ base: 1, sm: "none" }}
+            minW={{ base: "130px", sm: "170px" }}
+            fontSize={{ base: "sm", sm: "md" }}
+            aria-label="Sort by"
+            bg={fieldBg}
+          >
+            <option value="title-asc">Title (A-Z)</option>
+            <option value="title-desc">Title (Z-A)</option>
+            <option value="date-desc">Date added (newest)</option>
+            <option value="date-asc">Date added (oldest)</option>
+            <option value="rating-desc">Rating (Highest)</option>
+            <option value="rating-asc">Rating (Lowest)</option>
+          </Select>
 
           {/* Grid/List layout toggle */}
-          <ButtonGroup isAttached variant="outline" size="md">
+          <ButtonGroup isAttached variant="outline" size="md" ml="auto">
             <IconButton
               icon={<FiGrid />}
               aria-label="Grid View"
@@ -351,6 +278,23 @@ export default function BrowsePage() {
             />
           </ButtonGroup>
         </Flex>
+
+        <ActiveFilters
+          filters={filters}
+          collections={collections}
+          onChange={setFilters}
+          onSave={activeView ? undefined : (name) => saveView(name, filters)}
+        />
+        <FilterPanel
+          isOpen={isFiltersOpen}
+          onClose={() => setIsFiltersOpen(false)}
+          filters={filters}
+          onChange={setFilters}
+          counts={counts}
+          total={filteredGames.length}
+          collections={collections}
+          showPc={onPc}
+        />
 
         {loading ? (
           <GameGridSkeleton />

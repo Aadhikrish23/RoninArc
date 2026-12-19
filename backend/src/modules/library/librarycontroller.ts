@@ -110,7 +110,7 @@ const getGameById = async (req: Request, res: Response, next: NextFunction) => {
     if (!data) {
       return next(new AppError("no value found", 404));
     }
-    return res.status(200).json({ Status: "Success", Data: data });
+    return res.status(200).json({ Status: "Success", Data: { ...data, ...(await libraryServices.libraryFacts(userId, gameid)) } });
   } catch (error) {
     next(error);
   }
@@ -208,7 +208,7 @@ const updateGame = async (req: Request, res: Response, next: NextFunction) => {
     if (!data) {
       return next(new AppError("no value found", 404));
     }
-    return res.status(200).json({ Status: "Success", Data: data });
+    return res.status(200).json({ Status: "Success", Data: { ...data, ...(await libraryServices.libraryFacts(userId, gameid as string)) } });
   } catch (error) {
     next(error);
   }

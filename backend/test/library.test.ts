@@ -568,3 +568,19 @@ test("moving an account to another id takes its games, play sessions, notes, rev
     assert.equal(await db().game.count({ where: { userId: from } }), 0);
     assert.equal(await workspaceIdFor(to), workspaceId);
   }));
+
+test("the library says how long each game has been played: sessions, hours typed in and the store's own total", () =>
+  withDb(async () => {
+    const userId = await makeUser();
+    await makeGame(userId, { title: "Never" });
+    const played = await makeGame(userId, { title: "Sessions", priorMinutes: 60 });
+    await makeSession(userId, played.id, { durationMinutes: 25 });
+    await makeSession(userId, played.id, { durationMinutes: 5 });
+    await makeGame(userId, { title: "Store", providers: { steam: { providerGameId: "1", playtimeMinutes: 900 } } });
+    // Another account's sessions are never counted.
+    const other = await makeUser();
+    await makeSession(other, played.id, { durationMinutes: 500 });
+
+    const library = await libraryServices.getUserLibrary(userId);
+    assert.deepEqual(Object.fromEntries(library.map((g) => [g.title, g.playedMinutes])), { Never: 0, Sessions: 90, Store: 900 });
+  }));
