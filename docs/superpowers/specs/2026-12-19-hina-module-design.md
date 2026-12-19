@@ -1,8 +1,8 @@
 # RoninArc as a Hina module: design (draft for the owner's review)
 
-Status: draft, 2026-12-19, branch `feat/hina-module` (off `main` 33091afa). Nothing is built. Written from `E:\Hina\docs\module-contract.md`,
-`conformance-kit.md`, the "Hina module guide: RoninArc" (Part A shared rules, Part B RoninArc) and a read of RoninArc 3.0.3.
-Sections marked **Proposed** are my calls, not decisions; section 9 lists what only the owner can decide.
+Status: draft v2, 2026-12-19, branch `feat/hina-module` (off `main` 33091afa). Nothing is built. Written from `E:\Hina\docs\module-contract.md`,
+`conformance-kit.md`, `E:\Hina\docs\module-guides\roninarc.md` (Part A shared rules, Part B RoninArc, including its tasks 4 and 4b added 2026-12-19) and a read of RoninArc 3.0.3.
+**Owner decisions of 2026-12-19 are applied:** separate uuid migration set (4.1), reuse every screen (4.3), phone follows later (5.9). Section 9 lists what is still open.
 
 ## 1. Intent and why
 
@@ -16,13 +16,13 @@ to have RoninArc's screens inside the Hina shell. Moving in is **opt-in** ("Use 
 **Goals**
 1. RoninArc passes the Hina conformance kit (C1 to C28 for the server; C29 to C32 for standalone and frontend) as module id `roninarc`.
 2. Standalone RoninArc (desktop, phone, cloud) is unchanged for users: same login, own database, own sync. Its e2e suite (about 1,020 specs) stays green.
-3. An owner who opts in can move an existing library into Hina once, with nothing lost and the standalone data left untouched.
+3. **Any** person who opts in, today's accounts (including the owner's) and any account made later, can move their existing library into Hina once, with nothing lost and the standalone data left untouched (4.4).
 4. Eight tools declared and implemented, with propose / confirm / undo for writes.
 
 **Non-goals (this design)**
 - Sync between standalone and Hina. In Hina mode there is one database; the sync engine is standalone-only.
-- The Android app in Hina mode (stays standalone, cloud only).
-- Desktop-only abilities inside Hina (launching games, "scan this PC", Steam/Epic sign-in windows) until Hina offers a `desktop` capability. `launch_game` is declared with `requires: ["desktop"]` and is simply hidden.
+- The Android app in Hina mode in the first release (decided 2026-12-19: the phone will later talk to Hina directly as a client of the one database, never through a second sync engine; see 5.9).
+- Desktop-only abilities inside Hina (launching games, "scan this PC", Steam/Epic sign-in windows) until Hina offers a `desktop` capability. `launch_game` is declared with `requires: ["desktop"]` and is simply hidden. The screens that hold these buttons are still reused; the buttons are hidden where there is no desktop.
 - Moving the AI assistant to Hina's Python service. RoninArc's own Node assistant stays inside the module first.
 - Sign in with Hina for standalone clients (guide section A8): optional, later.
 
@@ -56,7 +56,7 @@ The kit needs `workspace_id uuid not null`. Hina's `userId` is a uuid too.
 | B. Change standalone to uuid too | Convert 24-hex ids and workspace ids to uuid in the standalone databases (PC, cloud, phone sync). | Touches every installed database and the sync format. Rejected: too much risk for no user benefit. |
 | C. Separate Prisma schema and client for Hina | Hina's own `schema.prisma`. | Duplicates every service query or forks the code. Rejected: breaks the "one copy of logic" anti-goal. |
 
-**Proposed: A**, after a half-day spike that proves the Prisma/uuid point on the real Hina scratch database. If the spike fails, fall back to generating the Hina client from a second schema file that differs only in native types (still one service layer).
+**Decided (owner, 2026-12-19): A, separate uuid columns in a separate Hina migration set**, after a half-day spike that proves the Prisma/uuid point on the real Hina scratch database. If the spike fails, fall back to generating the Hina client from a second schema file that differs only in native types (still one service layer).
 
 ### 4.2 Where the user's profile and store connections live
 
@@ -74,19 +74,21 @@ The shell loads a built `plugin.js` that shares its React and router; styles mus
 | B. New thin screens | A small new set of screens written for the plugin. | Fast to start, but a second UI to maintain and it looks different from RoninArc. |
 | C. iframe the standalone app | Embed the whole app. | Violates C31 (links, scoping, unmount) and double sign-in. Rejected. |
 
-**Proposed: A, in two steps:** first Library + Browse + Game page + Dashboard (read and edit), then Collections, Notes, Reviews, AI chat. The Hall Home, Settings (store sign-in) and PC scan stay standalone.
+**Decided (owner, 2026-12-19): A, reuse every screen:** Home (Hall), Library, Browse, Game page, Dashboard, Collections, Notes, Reviews, Recommendations and AI chat, Settings. Built in two steps so the first plugin loads early: (1) Library, Browse, Game page, Dashboard, Collections; (2) Home (Hall), Notes, Reviews, Recommendations, AI chat, Settings. Where a screen holds a desktop-only control (Launch, Scan PC games, store sign-in window, "installed on this PC" filtering) the control is hidden or disabled in Hina mode, and the screen explains why in one line; nothing is deleted from standalone. The Hall Home needs three.js inside the plugin (size cost, checked in the Phase-0 spike).
 
 ### 4.4 Moving an existing library into Hina
 
-The guide says the sync engine is not used in Hina mode; the owner's note says the library moves in once.
+The guide says the sync engine is not used in Hina mode, so a library needs its own one-time import (guide task 4: single transaction, counts and checksums verified, source never changed or deleted, refuses to run twice, `.exe` paths kept, rehearsed on a copy first).
+
+**Who it applies to:** every account that chooses to move, the owner's and any later one. It is per account, not a one-off for one person. A person who starts directly in Hina has nothing to import. People who never switch are unaffected.
 
 | Option | What | Trade-off |
 |---|---|---|
-| **A. Export file, then import into Hina** | The standalone backend gets an "Export my library" function (the sync format already serialises every row). A one-time importer (modelled on Akiba's `importUser`) reads the file and inserts into the `roninarc` schema for the signed-in Hina user: keeps ids, maps `user_id`/`workspace_id`, upserts by id (safe to run twice), `--dry-run`, row counts checked, nothing in the standalone database is changed. | Simple, offline, testable on a copy. One extra step for the person. |
+| **A. Export file, then import into Hina** | The standalone backend gets one "Export my library" function (the sync format already serialises every row, and the PC backend and the cloud backend are the same code, so it works from either source, which covers the guide's "PC's local Postgres or their cloud account"). A one-time importer (modelled on Akiba's `importUser`) reads the file and inserts into the `roninarc` schema for the signed-in Hina user: keeps ids and `.exe` paths, maps `user_id`/`workspace_id`, one transaction, `--dry-run`, counts and checksums compared with the file, refuses a second run for the same Hina workspace, nothing in the standalone database is changed. | Simple, offline, testable on a copy. One extra step for the person. For the owner the PC export is the better source (it has the `.exe` paths, which the cloud never receives). |
 | B. Standalone talks to Hina directly | A "Use Hina" button that pushes rows over HTTP. | Needs Sign in with Hina on the client (not built); more moving parts. Later, on top of A. |
 | C. Reuse the sync engine | Treat Hina as a sync target. | The guide says no; it would keep two copies live. Rejected. |
 
-**Proposed: A.** B can be added once "Sign in with Hina for standalone clients" is in use.
+**Decided (owner, 2026-12-19: "ok"): A.** B can be added once "Sign in with Hina for standalone clients" is in use.
 
 ## 5. Design (with the proposals applied)
 
@@ -136,7 +138,7 @@ Each has at least 3 `examples`. The library lookup uses the tolerant title match
 
 ### 5.6 Jobs and the library move
 - Steam/Epic resync becomes a `ctx.jobs` handler (`roninarc.provider-resync`, per workspace through `forEachWorkspace`, safe to run twice) and `POST /provider/:id/resync` enqueues it in Hina mode. **Sign-in to a store needs a desktop window**, so the first release lets Hina mode resync only stores already connected (connection data arrives with the import) and leaves connecting to the standalone app.
-- `importer`: `backend/src/hina/importUser.ts` + CLI. Input: the export file; output: rows in the Hina schema for the signed-in user's workspace, ids kept, run in one transaction, upsert by id, `--dry-run`, counts compared to the file, report printed. The standalone data is read-only to it.
+- `importer`: `backend/src/hina/importUser.ts` + CLI. Input: the export file (from the PC or the cloud); output: rows in the Hina schema for the signed-in user's workspace, ids and `.exe` paths kept, run in one transaction, `--dry-run`, counts and checksums compared to the file, refuses to run twice for the same workspace, report printed. The standalone data is read-only to it. It is general: the owner's account and any later account use the same command.
 
 ### 5.7 Frontend plugin
 Built to `web/dist/plugin.js` + `plugin.css` (Vite config as in `modules-dev/dummy/web/vite.config.ts`), exporting `nav`, `routes`, `createApiClient(baseUrl, fetcher)`. Chakra is bundled in the plugin, its provider mounted under `#roninarc-root`, all CSS scoped to that id. Links come from `useAppPath()`. The API client uses `api.baseUrl` and `api.fetch` (the host adds the auth header); the standalone app keeps its own token flow behind the same client interface.
@@ -147,9 +149,13 @@ Built to `web/dist/plugin.js` + `plugin.css` (Vite config as in `modules-dev/dum
 2. **Module:** `hina.module.json`, `createModule`, router, Hina migrations, `standalone.ts`, health; kit C1 to C16, C26 to C28 green.
 3. **Tools:** eight tools, fixture, kit C17 to C25 green.
 4. **Importer and export:** export button/endpoint in standalone, importer with dry run, rehearsed on a copy of the owner's real data (never the live databases).
-5. **Plugin screens:** Library, Browse, Game page, Dashboard first; then Collections, Notes, Reviews, AI chat.
+5. **Plugin screens:** every screen, in the two steps of 4.3.
 6. **Jobs:** provider resync on `ctx.jobs`.
 7. **Report:** `docs/hina-conformance.md` (command, output, manual items C9, C22, C23, C31, C32), questions for Hina.
+8. **Phone (later, after 1 to 7 work on the PC; needs a host the phone can reach):** see 5.9.
+
+### 5.9 The phone (guide task 4b, owner decision 2026-12-19)
+After a person switches, the Android app should talk to Hina's host instead of the cloud: Sign in with Hina (OAuth code + PKCE, `packages/standalone-auth`) and the module's routes at `/m/roninarc`. The phone then becomes a client of the one database; **no second sync engine**. It needs a Hina host the phone can reach (a cloud Hina or a tunnel), so it follows the PC path and is not part of the first release. Until then a switched person's phone library will not follow, and the app says so on sign-in. Work for later: the mobile client's base URL and sign-in swap behind the existing API-client interface, and registering the app's redirect URI with the Hina owner (`HINA_OAUTH_CLIENTS`). The phone keeps working standalone for everyone who has not switched.
 
 ## 6. Testing
 
@@ -178,12 +184,18 @@ Built to `web/dist/plugin.js` + `plugin.css` (Vite config as in `modules-dev/dum
 4. Does the host expose the request's workspace to code that runs below the router (services use an async context)? Or must every call receive `auth`?
 5. Is there a plan for a `desktop` capability (launch game, PC scan, store sign-in window)?
 
-## 9. Decisions needed from the owner
-1. **Ids (4.1):** proceed with two migration sets (A), conditional on the spike?
-2. **Screens (4.3):** reuse the existing pages in two steps (A), landing on Library, with the 3D Home and Settings staying standalone?
-3. **Library move (4.4):** export file plus one-time importer (A)?
-4. **Scope of the first mount:** is "Library, Browse, Game page, Dashboard plus the eight tools" enough for the first release into Hina, with Steam/Epic sign-in and PC scan left standalone?
-5. **Order:** the guide says RoninArc mounts fifth, after Akiba proves the contract. Akiba passes the kit (21 passed, 0 failed) and runs in the real host, so I propose starting with phase 0 and 1 now (they change nothing for users), and holding phase 2 onward for your go.
+## 9. Decisions
+
+**Settled by the owner on 2026-12-19:**
+1. Ids: separate uuid migration set (4.1).
+2. Screens: reuse every screen (4.3).
+3. Library move: export file plus one-time importer, for any account that moves (4.4).
+4. First-release scope: the library screens plus the eight tools; Steam/Epic sign-in and PC scan stay standalone.
+5. Order: spikes and no-behaviour-change prep now; module work after the owner's go.
+
+**Still open:**
+- Which host the phone will reach (a cloud Hina or a tunnel) before 5.9 can start.
+- Whether the Hall Home may grow the plugin by the size of three.js, or should use a lighter variant in Hina mode (decided by the Phase-0 size check).
 
 ## 10. Left to the builder
 File-by-file mechanics of the seams; the exact tool input schemas and example phrases; the parity test; the plugin build config; the export format details (reuse the sync serialiser); the final shape of `useAppPath()`.
