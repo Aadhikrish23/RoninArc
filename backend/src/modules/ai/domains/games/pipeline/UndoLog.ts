@@ -1,4 +1,4 @@
-import { scopedKey } from "../../../../../db/workspace";
+import { scopedKey } from "../../../../../shared/workspaceContext";
 import { db } from "../../../../../db/client";
 import { touch } from "../../../../../db/touch";
 import { findGameRow, insertGames, updateGameRow, withMongoId, type GameInsert } from "../../../../library/gameStore";

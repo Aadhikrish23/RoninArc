@@ -1,4 +1,5 @@
 import { get } from "../../../shared/config";
+import { overridable } from "../../../shared/overridable";
 
 // Every value is read when it is used, so whoever starts the backend can set the configuration source first. Nothing here
 // throws: an installation with no AI provider configured at all (e.g. a fresh packaged install before the user has set
@@ -30,7 +31,7 @@ export function warnIfAIConfigIncomplete(): void {
   }
 }
 
-export const AIConfig = {
+export const AIConfig = overridable({
   get aiProvider() {
     return aiProvider() as "ollama" | "nvidia";
   },
@@ -75,6 +76,6 @@ export const AIConfig = {
   get nvidiaPrimaryTimeout() {
     return milliseconds("NVIDIA_PRIMARY_TIMEOUT", 6000);
   },
-};
+});
 
 export default AIConfig;

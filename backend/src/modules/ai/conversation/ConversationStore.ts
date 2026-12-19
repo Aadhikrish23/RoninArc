@@ -1,4 +1,4 @@
-import { scopedKey } from "../../../db/workspace";
+import { scopedKey } from "../../../shared/workspaceContext";
 import { ConversationSession } from "./ConversationSession";
 import { ConversationStatus } from "./ConversationStatus";
 

@@ -1,4 +1,4 @@
-import { scopedKey } from "../../../db/workspace";
+import { scopedKey } from "../../../shared/workspaceContext";
 
 /**
  * The last few things the user said and what the assistant answered, for the

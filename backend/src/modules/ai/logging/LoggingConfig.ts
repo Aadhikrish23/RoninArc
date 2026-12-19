@@ -1,8 +1,9 @@
 import path from "path";
 import { get } from "../../../shared/config";
 import { logDir } from "../../../shared/logging/logger";
+import { overridable } from "../../../shared/overridable";
 
-export const LoggingConfig = {
+export const LoggingConfig = overridable({
   // Next to the app's own logs (LOG_DIR): in the packaged app that's the user's app-data folder,
   // which survives reinstalling and is what a problem report collects. Before 1.0.2 these lived
   // in the install folder, so an update wiped them.
@@ -23,4 +24,4 @@ export const LoggingConfig = {
 
   // Keep console tracing concise
   CONSOLE_CONCISE: true,
-};
+});

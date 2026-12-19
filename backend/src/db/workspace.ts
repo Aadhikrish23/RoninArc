@@ -1,6 +1,8 @@
-import { AsyncLocalStorage } from "node:async_hooks";
 import { db, onDbClose, type Db } from "./client";
 import { newId } from "./ids";
+import { currentWorkspace } from "../shared/workspaceContext";
+
+export { runInWorkspace, scopedKey } from "../shared/workspaceContext";
 
 /** A Prisma client or the transaction client of `db().$transaction(async (tx) => ...)`. */
 type Tx = Pick<Db, "workspace" | "user">;
@@ -54,22 +56,8 @@ export function useWorkspaceProvider(next: WorkspaceProvider | null): void {
   provider = next;
 }
 
-const context = new AsyncLocalStorage<string>();
-
-/** Runs `fn` (one request or one job) in this workspace; `contextWorkspaceProvider` answers with it. */
-export const runInWorkspace = <T>(workspaceId: string, fn: () => T): T => context.run(workspaceId, fn);
-
-/**
- * The key for something remembered in memory about a person (a conversation, an undo history). Inside `runInWorkspace`
- * it carries the workspace too, so what was said in one workspace never shows in another. Standalone: the user id.
- */
-export const scopedKey = (userId: string): string => {
-  const workspaceId = context.getStore();
-  return workspaceId ? `${workspaceId}:${userId}` : userId;
-};
-
 export const contextWorkspaceProvider: WorkspaceProvider = () => {
-  const workspaceId = context.getStore();
+  const workspaceId = currentWorkspace();
   if (!workspaceId) throw new Error("No workspace for this call: run it inside runInWorkspace()");
   return workspaceId;
 };

@@ -1,4 +1,4 @@
-import { scopedKey } from "../../../db/workspace";
+import { scopedKey } from "../../../shared/workspaceContext";
 import { MemoryEntry } from "./MemoryEntry";
 import { MemoryType } from "./MemoryType";
 
