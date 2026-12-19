@@ -59,7 +59,6 @@ const WHOLE_LIBRARY =
 
 /** Steam and Epic connect through their own sign-in pages, which only the Providers settings can open. */
 const ACCOUNT_ACTION = /\b(connect|link|hook up|log ?in(?: to)?|sign ?in(?: to)?|disconnect|unlink|log ?out(?: of)?|sign ?out(?: of)?)\b[^.?!]*\b(steam|epic(?: games)?)\b/i;
-const STEAM_SYNC = /\b(sync|resync|re-sync|import|refresh)\b[^.?!]*\bsteam\b/i;
 const providerName = (word: string) => (/steam/i.test(word) ? "Steam" : "Epic Games");
 
 export function unsupportedReply(message: string): string | undefined {
@@ -69,9 +68,6 @@ export function unsupportedReply(message: string): string | undefined {
     const provider = providerName(account[2]);
     const verb = /^(dis|un|log ?out|sign ?out)/i.test(account[1]) ? "Disconnecting" : "Connecting";
     return `${verb} ${provider} happens in RoninArc on your PC: open Settings → Providers and choose ${provider}. I can't do that from chat, so nothing changed.`;
-  }
-  if (STEAM_SYNC.test(message)) {
-    return "Steam syncs from RoninArc on your PC: open Settings → Providers and press Resync on Steam. I can't start it from chat.";
   }
   // "remind me friday ... and also buy silksong": answer every part it can't do, not just the first.
   // (A plain "buy X" goes to the model, whose reply offers to add X instead.)
@@ -90,6 +86,39 @@ export function unsupportedReply(message: string): string | undefined {
   }
   return undefined;
 }
+
+// ---- Store syncs and folder scans. ----
+// Only a message that asks for nothing else: "how do i sync steam" or "sync steam and rate hades" go on to the planner.
+const ASK_START = /^(?:(?:hey|ok|okay|so|yo|also|now)[,!]?\s+)*(?:(?:can|could|would|will) (?:you|u)\s+|i (?:want|need)(?: you)? to\s+|i'?d like (?:you )?to\s+|let'?s\s+|go(?: and)?\s+)?(?:(?:please|pls|plz|just)\s+)*/i;
+const ASK_END = /(?:[\s,]+(?:please|pls|plz|now|again|for me|thanks))*\s*[.!?]*$/i;
+const asked = (message: string) => message.trim().replace(ASK_START, "").replace(ASK_END, "");
+
+const STORES = String.raw`(?:(?:my|the)\s+)?(?:steam|epic(?: games)?)(?:\s+and\s+(?:(?:my|the)\s+)?(?:steam|epic(?: games)?))?`;
+const THINGS = String.raw`(?:library|libraries|games|accounts?)`;
+const SYNC_ASKS = [
+  String.raw`(?:re-?sync|sync|refresh|import)(?:\s+up)?\s+${STORES}(?:\s+${THINGS})?`,
+  String.raw`(?:re-?sync|sync|refresh|import|update|pull|fetch|get)\s+(?:(?:my|the)\s+)?(?:games|library)\s+(?:from|with|on)\s+${STORES}(?:\s+${THINGS})?`,
+  String.raw`update\s+${STORES}\s+${THINGS}`,
+  String.raw`${STORES}(?:\s+${THINGS})?\s+(?:re-?sync|sync)`,
+].map((p) => new RegExp(`^${p}$`, "i"));
+
+/** The stores a message asks to sync, when Steam is one of them. */
+export function syncAsk(message: string): ("steam" | "epic")[] | undefined {
+  const text = asked(message);
+  if (!SYNC_ASKS.some((re) => re.test(text))) return undefined;
+  const stores = (text.toLowerCase().match(/\b(steam|epic)\b/g) ?? []) as ("steam" | "epic")[];
+  return stores.includes("steam") ? stores : undefined;
+}
+
+const SCAN_ASKS = [
+  /^(?:re-?scan|scan|check|search|look (?:in|through|at))\s+(?:(?:my|the|this)\s+)?(?:pc\s+)?(?:games?\s+)?folders?(?:\s+for\s+(?:new\s+)?games)?$/i,
+  /^(?:re-?scan|scan)\s+(?:for\s+)?(?:(?:my|the|this)\s+)?(?:pc|computer)(?:\s+for\s+(?:new\s+)?games?)?$/i,
+  /^(?:re-?scan|scan)\s+(?:for\s+)?(?:my\s+)?(?:new\s+|installed\s+|pc\s+)?games?(?:\s+(?:on|in)\s+(?:my|the|this)\s+(?:pc|computer|folders?))?$/i,
+  /^(?:find|look for|search for|detect)\s+(?:(?:new|installed|the|my)\s+)*games?\s+(?:installed\s+)?(?:on|in)\s+(?:my|the|this)\s+(?:pc|computer|(?:games?\s+)?folders?)$/i,
+];
+
+/** Does the message ask to look through the game folders on the PC? */
+export const folderScanAsk = (message: string): boolean => SCAN_ASKS.some((re) => re.test(asked(message)));
 
 // ---- Collection commands the planner has no tool for. ----
 export type CollectionCommand =

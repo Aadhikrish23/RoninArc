@@ -25,6 +25,7 @@ Collecting. Nothing is fixed yet; to be taken up after the Hina module work.
 - **Wanted:** asking in chat starts a Steam sync or a scan of the game folders (PC app only), like the Epic sync it already has.
 - **Today:** Steam: it points to Settings → Providers → Resync. Folders: it has no tool.
 - **Goes with:** 1 (run in the background) and 2 (set the location on owned games).
+- **Fixed** (branch `fix/scan-and-ai-sync`): asking in chat syncs Steam (points to Settings when it isn't connected) and, in the PC app, opens the scan popup, which scans the chosen folders; on the web it says the PC app is needed. A Steam sync from chat updates what you own, like Settings does, but doesn't re-check what is installed on the PC. The wording is recognised without the model when the message asks for nothing else. Verified only by automated tests (no live AI provider, no real Steam account; a connected sync only with a stand-in).
 
 ## 4. Library filters feel complex and incomplete
 - **Seen:** All Games has a status list plus "More filters" with only Source and Installed.
