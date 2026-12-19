@@ -7,6 +7,10 @@ import { profiles } from "../../profile/profileStore";
 
 const METADATA_REQUESTS_AT_ONCE = 6;
 
+/** The columns of the unique index the upsert below names. A database that keeps one copy per workspace adds it. */
+let ownershipKey = "user_id, catalog_item_id";
+export const useOwnershipKey = (columns: "user_id, catalog_item_id" | "workspace_id, user_id, catalog_item_id") => void (ownershipKey = columns);
+
 /** Rows per INSERT: 8 parameters a row. */
 const OWNERSHIP_CHUNK = 500;
 
@@ -27,7 +31,7 @@ async function saveOwnership(userId: string, records: any[]): Promise<number> {
     await db().$executeRawUnsafe(
       `INSERT INTO roninarc.epic_ownerships (id, user_id, workspace_id, product_id, catalog_item_id, namespace, app_name, title, provider, owned, created_at, updated_at)
        VALUES ${tuples.join(", ")}
-       ON CONFLICT (user_id, catalog_item_id) DO UPDATE SET
+       ON CONFLICT (${ownershipKey}) DO UPDATE SET
          product_id = EXCLUDED.product_id, namespace = EXCLUDED.namespace, app_name = EXCLUDED.app_name,
          title = EXCLUDED.title, owned = true, provider = 'epic', updated_at = now()`,
       ...params,
