@@ -1,10 +1,10 @@
 import AppError from "../../../shared/errors/AppError";
-import { clearProvider, patchProvider, readProviders, setProvider } from "../../auth/userStore";
+import { profiles } from "../../profile/profileStore";
 import epicApiService from "./epicApiService";
 import { db } from "../../../db/client";
 
 const getStatus = async (userId: string) => {
-  const { epic } = await readProviders(userId);
+  const { epic } = await profiles().readProviders(userId);
   const count = epic
     ? await db().epicOwnership.count({ where: { userId, provider: "epic" } })
     : 0;
@@ -32,20 +32,20 @@ const connect = async (
     accessTokenExpiresAt?: Date;
   },
 ) => {
-  await setProvider(userId, "epic", {
+  await profiles().setProvider(userId, "epic", {
     ...provider,
     connectedAt: new Date(),
   });
 
-  return (await readProviders(userId)).epic;
+  return (await profiles().readProviders(userId)).epic;
 };
 
 const disconnect = async (userId: string) => {
-  await clearProvider(userId, "epic");
+  await profiles().clearProvider(userId, "epic");
 };
 
 const verifyConnection = async (userId: string) => {
-  const { epic } = await readProviders(userId);
+  const { epic } = await profiles().readProviders(userId);
 
   if (!epic) {
     return {
@@ -61,7 +61,7 @@ const verifyConnection = async (userId: string) => {
 };
 
 const verifyEpicToken = async (userId: string) => {
-  const { epic } = await readProviders(userId);
+  const { epic } = await profiles().readProviders(userId);
 
   if (!epic?.accessToken) {
     throw new Error("No Epic token found");
@@ -85,7 +85,7 @@ const getLoginUrl = () => {
   );
 };
 const getValidAccessToken = async (userId: string) => {
-  const { epic } = await readProviders(userId);
+  const { epic } = await profiles().readProviders(userId);
 
   if (!epic) {
     throw new AppError("Epic account is not connected. Please reconnect.", 400);
@@ -100,7 +100,7 @@ const getValidAccessToken = async (userId: string) => {
 
   const tokenData = await epicApiService.refreshAccessToken(epic.refreshToken);
 
-  await patchProvider(userId, "epic", {
+  await profiles().patchProvider(userId, "epic", {
     accessToken: tokenData.access_token,
 
     accessTokenExpiresAt: new Date(tokenData.expires_at),

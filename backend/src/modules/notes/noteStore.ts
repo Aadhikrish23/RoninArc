@@ -1,6 +1,6 @@
 import type { Note } from "../../generated/prisma/client";
 import { db } from "../../db/client";
-import { isId, newId } from "../../db/ids";
+import { isId, isUserId, newId } from "../../db/ids";
 import { touch } from "../../db/touch";
 import { workspaceIdFor } from "../../db/workspace";
 
@@ -24,7 +24,7 @@ export function noteJson(row: NoteRow) {
 
 /** A game's notes, newest first (ties: the later id first). */
 export function gameNoteRows(userId: string, gameId: string): Promise<NoteRow[]> {
-  if (!isId(userId) || !isId(gameId)) return Promise.resolve([]);
+  if (!isUserId(userId) || !isId(gameId)) return Promise.resolve([]);
   return db().note.findMany({ where: { userId, gameId }, orderBy: [{ createdAt: "desc" }, { id: "desc" }] });
 }
 

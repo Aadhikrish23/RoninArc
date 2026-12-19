@@ -4,7 +4,7 @@ import epicAuthService from "./epicAuthService";
 import { exchangeAuthorizationCode } from "./epicOAuthService";
 import epicLibraryService from "./epicLibraryService";
 import syncService from "../syncService";
-import { patchProvider } from "../../auth/userStore";
+import { profiles } from "../../profile/profileStore";
 
 class EpicProvider implements GameProvider {
   async getStatus(userId: string) {
@@ -35,7 +35,7 @@ class EpicProvider implements GameProvider {
     const metadataResult = await epicLibraryService.syncMetadata(userId);
     await syncService.syncEpicGames(userId, localGames, await epicLibraryService.getPlaytimeMinutes(userId));
 
-    await patchProvider(userId, "epic", { lastSyncAt: new Date() });
+    await profiles().patchProvider(userId, "epic", { lastSyncAt: new Date() });
 
     return {
       connected: true,
@@ -55,7 +55,7 @@ class EpicProvider implements GameProvider {
     const metadataResult = await epicLibraryService.syncMetadata(userId);
     await syncService.syncEpicGames(userId, localGames, await epicLibraryService.getPlaytimeMinutes(userId));
 
-    await patchProvider(userId, "epic", { lastSyncAt: new Date() });
+    await profiles().patchProvider(userId, "epic", { lastSyncAt: new Date() });
 
     return {
       imported: libraryResult.imported,

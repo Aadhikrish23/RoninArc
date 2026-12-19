@@ -1,6 +1,6 @@
 import { GameProvider } from "../shared/GameProvider";
 import syncService from "../syncService";
-import { clearProvider, patchProvider, readProviders, setProvider } from "../../auth/userStore";
+import { profiles } from "../../profile/profileStore";
 import { db } from "../../../db/client";
 import steamOpenIdService from "./steamOpenIdService";
 import steamWebApiService, { SteamOwnedGame } from "./steamWebApiService";
@@ -81,7 +81,7 @@ const countSteamGames = async (userId: string): Promise<number> =>
 
 class SteamProvider implements GameProvider {
   async getStatus(userId: string) {
-    const { steam } = await readProviders(userId);
+    const { steam } = await profiles().readProviders(userId);
     const count = steam
       ? await countSteamGames(userId)
       : 0;
@@ -119,7 +119,7 @@ class SteamProvider implements GameProvider {
     const summary = await steamWebApiService.getPlayerSummary(steamId64).catch(() => null);
     const displayName = summary?.personaname || "Steam User";
 
-    await setProvider(userId, "steam", {
+    await profiles().setProvider(userId, "steam", {
       steamId64,
       displayName,
       connectedAt: new Date(),
@@ -143,7 +143,7 @@ class SteamProvider implements GameProvider {
   }
 
   async disconnect(userId: string) {
-    await clearProvider(userId, "steam");
+    await profiles().clearProvider(userId, "steam");
 
     await syncService.disconnectProviderGames(userId, "steam");
   }
@@ -151,7 +151,7 @@ class SteamProvider implements GameProvider {
   async resync(userId: string, body: any) {
     const { localGames = [], extraAppIds } = body;
 
-    const { steam } = await readProviders(userId);
+    const { steam } = await profiles().readProviders(userId);
     const steamId64 = steam?.steamId64;
     if (!steamId64) {
       throw new AppError("Steam account is not connected. Please reconnect.", 400);
@@ -164,7 +164,7 @@ class SteamProvider implements GameProvider {
       await syncService.syncInstallationsOnly(userId, "steam", formatLocalGames(localGames));
     }
 
-    await patchProvider(userId, "steam", {
+    await profiles().patchProvider(userId, "steam", {
       lastSyncAt: new Date(),
       ...(synced.extraAppIds ? { extraAppIds: synced.extraAppIds } : {}),
     });

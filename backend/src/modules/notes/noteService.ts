@@ -1,5 +1,5 @@
 import { db } from "../../db/client";
-import { isId } from "../../db/ids";
+import { isId, isUserId } from "../../db/ids";
 import { touch } from "../../db/touch";
 import activityService from "../activity/activityService";
 import { gameTitleOf } from "../library/gameStore";
@@ -43,7 +43,7 @@ const createNote = async (userId: string, gameId: string, content: string) => {
 
 const updateNote = async (userId: string, noteId: string, content: string) => {
   const text = cleanContent(content);
-  if (!isId(noteId) || !isId(userId)) return null;
+  if (!isId(noteId) || !isUserId(userId)) return null;
   const { count } = await db().note.updateMany({ where: { id: noteId, userId }, data: touch({ content: text }) });
   if (count === 0) return null;
   const note = await db().note.findFirst({ where: { id: noteId, userId } });
@@ -51,7 +51,7 @@ const updateNote = async (userId: string, noteId: string, content: string) => {
 };
 
 const deleteNote = async (userId: string, noteId: string) => {
-  if (!isId(noteId) || !isId(userId)) return null;
+  if (!isId(noteId) || !isUserId(userId)) return null;
   const found = await db().note.findFirst({ where: { id: noteId, userId } });
   if (!found) return null;
   // The sync tombstone is written in the same transaction as the delete. Someone else may have deleted it first.
