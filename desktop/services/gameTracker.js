@@ -39,10 +39,15 @@ const folderOf = (p) => {
   return withSep;
 };
 
+/** Crash reporters can stay behind after the game has gone, from its own folder. */
+const HELPER = /crash[-_ ]?(handler|report|pad|upload|send|dump)|^crs-(handler|uploader)|^werfault/i;
+/** A list that never comes back would stop every later check. */
+const LIST_TIMEOUT_MS = 20_000;
+
 /** Every running program as { name, path } (lowercase; path is "" when Windows won't say, e.g. elevated ones). */
-function listProcesses() {
+function listProcesses(run = execFile) {
   return new Promise((resolve) => {
-    execFile(
+    run(
       "powershell.exe",
       [
         "-NoProfile",
@@ -50,7 +55,7 @@ function listProcesses() {
         "-Command",
         "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.Name)|$($_.ExecutablePath)\" }",
       ],
-      { windowsHide: true, maxBuffer: 16 * 1024 * 1024 },
+      { windowsHide: true, maxBuffer: 16 * 1024 * 1024, timeout: LIST_TIMEOUT_MS },
       (error, stdout) => {
         if (error) return resolve(null); // unknown: never treated as "the game closed"
         resolve(
@@ -95,10 +100,13 @@ function findStoreFolder(tracking, processes) {
 }
 
 const belongsToGame = (tracking, proc) =>
-  (tracking.gameDir && proc.path && proc.path.startsWith(tracking.gameDir)) ||
+  (tracking.gameDir && proc.path && proc.path.startsWith(tracking.gameDir) && (proc.name === tracking.exeName || !HELPER.test(proc.name))) ||
   // Windows hides the path of programs running as administrator, and a game with no usable folder
   // (see folderOf) has only its name: the exe name still identifies the game.
   (tracking.exeName && proc.name === tracking.exeName && (!proc.path || !tracking.gameDir));
+
+/** The names of the running programs that count as the game. */
+const matching = (tracking, processes) => [...new Set(processes.filter((p) => belongsToGame(tracking, p)).map((p) => p.name))].sort();
 
 /**
  * One check. Returns "running", "waiting" (not seen yet, or missed once) or "closed".
@@ -121,4 +129,4 @@ function check(tracking, processes, now = Date.now()) {
   return now - tracking.startedAt >= NEVER_SEEN_MS ? "closed" : "waiting";
 }
 
-module.exports = { listProcesses, createTracking, check, MISSES_TO_CLOSE, NEVER_SEEN_MS };
+module.exports = { listProcesses, createTracking, check, matching, MISSES_TO_CLOSE, NEVER_SEEN_MS };

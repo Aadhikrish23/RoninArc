@@ -3,9 +3,8 @@ const { app, BrowserWindow, ipcMain, dialog, shell, session, net, Menu } = requi
 const path = require("node:path");
 const fs = require("node:fs");
 const { spawn, exec } = require("node:child_process");
-/** gameId -> tracking state from services/gameTracker.js, for games launched from RoninArc. */
-const activeGames = new Map();
 const gameTracker = require("./services/gameTracker");
+const { createSessionWatch } = require("./services/sessionWatch");
 const { scanEpicGames } = require("./services/epicScanner");
 const { scanSteamGames } = require("./services/steamScanner");
 const { openGamePage } = require("./services/gamePage");
@@ -694,7 +693,7 @@ handleTrusted("launch-game", async (_event, gameId, exePath) => {
     }
 
     const tracking = gameTracker.createTracking(exePath, before);
-    activeGames.set(gameId, tracking);
+    sessionWatch().start(gameId, tracking);
     debugLog(`[game-tracker] launched ${gameId} pid=${pid ?? "(link)"} watching ${tracking.gameDir || "(store game folder, found once it starts)"}`);
 
     return true;
@@ -869,25 +868,30 @@ app.on("will-quit", () => {
   stopChildProcesses();
 });
 
-// Every 5s while a launched game is being watched: is it still running? (see services/gameTracker.js)
+// The launched games whose play session is still to be ended, kept on disk (see services/sessionWatch.js).
+let watch;
+const sessionWatch = () => (watch ??= createSessionWatch({ file: path.join(app.getPath("userData"), "watched-games.json"), log: debugLog }));
+
+const sendGameExited = ({ gameId, endedAt }) => BrowserWindow.getAllWindows()[0]?.webContents.send("game-exited", gameId, endedAt);
+
+handleTrusted("sessions:status", () => sessionWatch().status());
+handleTrusted("sessions:saved", (_event, gameId, endedAt) => {
+  if (ipcGuards.validateGameId(gameId) && typeof endedAt === "string") sessionWatch().saved(gameId, endedAt);
+});
+handleTrusted("sessions:finish", (_event, gameId) => {
+  const end = ipcGuards.validateGameId(gameId) ? sessionWatch().finish(gameId) : null;
+  if (end) sendGameExited(end);
+  return Boolean(end);
+});
+
+// Every 5s while there is a session to end: is the game still running, and was its end saved?
 let trackerBusy = false;
 setInterval(async () => {
-  if (activeGames.size === 0 || trackerBusy) return;
+  if (!app.isReady() || trackerBusy || sessionWatch().size === 0) return;
   trackerBusy = true;
   try {
-    const processes = await gameTracker.listProcesses();
-    const now = Date.now();
-    for (const [gameId, tracking] of activeGames) {
-      const wasFolder = tracking.gameDir;
-      const state = gameTracker.check(tracking, processes, now);
-      if (tracking.gameDir && tracking.gameDir !== wasFolder) debugLog(`[game-tracker] ${gameId} found its folder: ${tracking.gameDir}`);
-      if (state !== "closed") continue;
-      activeGames.delete(gameId);
-      // The session ends when the game was last seen, not when this check noticed it was gone.
-      const endedAt = new Date(tracking.lastSeen).toISOString();
-      debugLog(`[game-tracker] ${gameId} closed; ${tracking.seen ? `last seen ${endedAt}` : "never seen running"}`);
-      BrowserWindow.getAllWindows()[0]?.webContents.send("game-exited", gameId, endedAt);
-    }
+    const processes = sessionWatch().needsProcessList() ? await gameTracker.listProcesses() : null;
+    sessionWatch().check(processes).forEach(sendGameExited);
   } finally {
     trackerBusy = false;
   }

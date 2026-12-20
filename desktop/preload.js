@@ -36,6 +36,13 @@ contextBridge.exposeInMainWorld("electronAPI", {
     };
   },
 
+  /** { running: [gameId], ended: [{ gameId, endedAt }] }: launched games whose session isn't saved yet. */
+  getGameSessions: () => ipcRenderer.invoke("sessions:status"),
+  /** The end of this session is saved; stop sending it. */
+  gameEndSaved: (gameId, endedAt) => ipcRenderer.invoke("sessions:saved", gameId, endedAt),
+  /** "End session": the game is over even if it still looks like it is running. */
+  finishGameSession: (gameId) => ipcRenderer.invoke("sessions:finish", gameId),
+
   scanEpicGames: async () => {
     return await ipcRenderer.invoke("epic:scan");
   },

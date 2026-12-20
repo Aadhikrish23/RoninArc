@@ -39,6 +39,8 @@ interface LaunchContextValue {
   /** Launches a library game by id (the assistant): same rules as the Launch button. */
   launchById: (gameId: string) => Promise<void>;
   runningGames: Set<string>;
+  /** Ends a running game's play session by hand, for when the app didn't notice it closed. */
+  endRunning?: (gameId: string) => void;
 }
 
 const LaunchContext = createContext<LaunchContextValue | undefined>(undefined);
@@ -68,22 +70,45 @@ export function LaunchProvider({ children }: { children: ReactNode }) {
       return next;
     });
 
-  useEffect(() => {
-    if (!window.electronAPI?.onGameExited) return;
+  const saving = useRef(new Map<string, Promise<void>>());
 
-    const unsubscribe = window.electronAPI.onGameExited(async (gameId, endedAt) => {
-      try {
-        await endSession(gameId, endedAt);
+  /** Saves a closed game's session. The app keeps sending it until told it was saved. */
+  const finishSession = useCallback(
+    (gameId: string, endedAt?: string) => {
+      const busy = saving.current.get(gameId);
+      if (busy) return busy;
+      const run = (async () => {
         setRunning(gameId, false);
-        toast({ title: "Play session ended", status: "success" });
-        eventBus.publish("dashboard.updated");
-      } catch (err) {
-        console.error(err);
-      }
-    });
+        try {
+          await endSession(gameId, endedAt);
+          toast({ title: "Play session ended", status: "success" });
+          eventBus.publish("dashboard.updated");
+        } catch (err) {
+          // 404: there is no open session, so there is nothing left to save.
+          if ((err as { response?: { status?: number } }).response?.status !== 404) {
+            console.error(err);
+            return;
+          }
+        }
+        if (endedAt) await window.electronAPI?.gameEndSaved?.(gameId, endedAt);
+      })().finally(() => saving.current.delete(gameId));
+      saving.current.set(gameId, run);
+      return run;
+    },
+    [endSession, toast],
+  );
 
-    return () => unsubscribe();
-  }, [endSession, toast]);
+  useEffect(() => window.electronAPI?.onGameExited?.((gameId, endedAt) => void finishSession(gameId, endedAt)), [finishSession]);
+
+  // What the app was watching before this page loaded (RoninArc was closed or reloaded).
+  useEffect(() => {
+    void window.electronAPI?.getGameSessions?.().then(({ running, ended }) => {
+      running.forEach((id) => setRunning(id, true));
+      ended.forEach((e) => void finishSession(e.gameId, e.endedAt));
+    });
+  }, [finishSession]);
+
+  const endRunning = useCallback((gameId: string) => void window.electronAPI?.finishGameSession?.(gameId), []);
 
   const closeLaunchModal = () => {
     setGame(null);
@@ -101,6 +126,9 @@ export function LaunchProvider({ children }: { children: ReactNode }) {
   /** Starts the session, asks Electron to run the executable, and undoes the session if that fails. */
   const startLaunch = useCallback(
     async (target: Game, path: string) => {
+      // An end still waiting to be saved goes first, or this launch would carry on the old session.
+      const waiting = (await window.electronAPI?.getGameSessions?.())?.ended.find((e) => e.gameId === target._id);
+      if (waiting) await finishSession(waiting.gameId, waiting.endedAt);
       await startSession(target._id);
       setRunning(target._id, true);
       try {
@@ -119,7 +147,7 @@ export function LaunchProvider({ children }: { children: ReactNode }) {
       toast({ title: `Launching ${target.title}`, status: "success" });
       eventBus.publish("dashboard.updated");
     },
-    [startSession, endSession, toast],
+    [startSession, endSession, finishSession, toast],
   );
 
   const launchGame = useCallback(
@@ -243,7 +271,7 @@ export function LaunchProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <LaunchContext.Provider value={{ launchGame, openLaunchModal, launchById, runningGames }}>
+    <LaunchContext.Provider value={{ launchGame, openLaunchModal, launchById, runningGames, endRunning: window.electronAPI?.finishGameSession ? endRunning : undefined }}>
       {children}
       <LaunchModal
         game={game}
