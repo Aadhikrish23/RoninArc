@@ -276,3 +276,15 @@ test.describe("Library API (/game)", () => {
     });
   });
 });
+
+test.describe("Library facts the filters use", () => {
+  test("the list, one game and a change all say its rating and time played @positive", async ({ api }) => {
+    const game = await api.addGame(byName("Hades"));
+    expect((await api.put(`/review/${game._id}`, { rating: 8.5 })).status()).toBe(200);
+    expect((await api.patch(`/game/${game._id}`, { priorMinutes: 90 })).status()).toBe(200);
+    const facts = { rating: 8.5, playedMinutes: 90 };
+    expect((await json(await api.get("/game"))).Data[0]).toMatchObject(facts);
+    expect((await json(await api.get(`/game/${game._id}`))).Data).toMatchObject(facts);
+    expect((await json(await api.patch(`/game/${game._id}`, { progressStatus: "dropped" }))).Data).toMatchObject(facts);
+  });
+});

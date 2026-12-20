@@ -17,6 +17,8 @@ export interface Game {
   progressStatus: Status;
   tags: string[];
   rating?: number | null;
+  /** Minutes played, from sessions, typed-in hours or the store. Only in the library list. */
+  playedMinutes?: number;
   provider?: "manual" | "epic" | "steam" | "gog" | "ea" | "ubisoft" | "xbox";
   providerGameId?: string;
   providerTitle?: string;

@@ -21,18 +21,16 @@ import {
 import { FiX } from "react-icons/fi";
 import { useLibrary } from "../hooks/useLibrary";
 import libraryApi from "../api/libraryApi";
-import type { PcScanCandidate } from "../../../shared/types/electron";
+import type { Game } from "../types/library";
+import { placeCandidate, type Found } from "../utils/scanMatch";
 import { getErrorMessage } from "../../../shared/utils/error";
 import { useProvider } from "../../providers/context/ProviderContext";
 
 type StoreLine = { name: string; text: string; tone: "work" | "ok" | "warn" };
 
-type Found = PcScanCandidate & { match: { igdbId: number; name: string; imageURL?: string } | null };
-
-const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "");
-/** Finds games on this PC that aren't in the library, in the game folders you point at. */
+/** Finds games in the game folders you point at: ones to add, and ones you have that don't know where they are. */
 export default function FindGamesDialog({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
-  const { games, fetchLibrary } = useLibrary();
+  const { games, fetchLibrary, updateGame } = useLibrary();
   const toast = useToast();
   const api = window.electronAPI;
   const [folders, setFolders] = useState<string[]>([]);
@@ -46,48 +44,47 @@ export default function FindGamesDialog({ isOpen, onClose }: { isOpen: boolean; 
   const stores = useRef({ steam, epic });
   stores.current = { steam, epic };
   const [storeLines, setStoreLines] = useState<StoreLine[]>([]);
-  const [storesDone, setStoresDone] = useState(false);
   const [foldersRead, setFoldersRead] = useState(false);
+  const syncing = useRef(false);
 
-  // First step each time the dialog opens: what is installed on this PC, then the connected Steam and Epic accounts are synced,
-  // so new games from them arrive here, not only through Settings. The folder scan follows once they are in the library.
+  // Opening the popup also syncs the connected Steam and Epic accounts, in the background: nothing here waits for it,
+  // and it carries on if the popup is closed. Opened again while it runs, the same lines are shown, not a second sync.
   useEffect(() => {
-    if (!isOpen) return;
-    let live = true;
-    setStoresDone(false);
+    if (!isOpen || syncing.current) return;
+    syncing.current = true;
     setStoreLines([]);
     void (async () => {
       const { steam: st, epic: ep } = stores.current;
       const lines: StoreLine[] = [];
-      const show = () => live && setStoreLines([...lines]);
+      const show = () => setStoreLines(lines.map((l) => ({ ...l })));
       try {
-        await st.refreshInstallations();
-      } catch {
-        /* the accounts are still synced below */
-      }
-      for (const [name, p] of [["Steam", st], ["Epic", ep]] as const) {
-        const line: StoreLine = { name, text: "Not connected. Connect it in Settings to bring its games in.", tone: "warn" };
-        lines.push(line);
-        if (!p.provider.connected) {
-          show();
-          continue;
-        }
-        Object.assign(line, { text: "Syncing your games...", tone: "work" });
-        show();
         try {
-          await p.resync();
-          Object.assign(line, { text: "Synced.", tone: "ok" });
-        } catch (error) {
-          Object.assign(line, { text: `Couldn't sync: ${getErrorMessage(error)}`, tone: "warn" });
+          await st.refreshInstallations();
+        } catch {
+          /* the accounts are still synced below */
         }
-        show();
+        for (const [name, p] of [["Steam", st], ["Epic", ep]] as const) {
+          const line: StoreLine = { name, text: "Not connected. Connect it in Settings to bring its games in.", tone: "warn" };
+          lines.push(line);
+          if (!p.provider.connected) {
+            show();
+            continue;
+          }
+          Object.assign(line, { text: "Syncing your games...", tone: "work" });
+          show();
+          try {
+            await p.resync();
+            Object.assign(line, { text: "Synced.", tone: "ok" });
+          } catch (error) {
+            Object.assign(line, { text: `Couldn't sync: ${getErrorMessage(error)}`, tone: "warn" });
+          }
+          show();
+        }
+        await fetchLibrary(true);
+      } finally {
+        syncing.current = false;
       }
-      await fetchLibrary(true);
-      if (live) setStoresDone(true);
     })();
-    return () => {
-      live = false;
-    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
 
@@ -119,25 +116,23 @@ export default function FindGamesDialog({ isOpen, onClose }: { isOpen: boolean; 
   };
   const removeFolder = async (folder: string) => setFolders((await api?.pcScanRemoveFolder?.(folder)) ?? folders);
 
-  // With folders already chosen, the scan starts by itself once the accounts are synced.
+  // With folders already chosen, the scan starts by itself.
   useEffect(() => {
-    if (isOpen && storesDone && foldersRead && folders.length > 0) void scan();
+    if (isOpen && foldersRead && folders.length > 0) void scan();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, storesDone, foldersRead]);
+  }, [isOpen, foldersRead]);
 
   const scan = async () => {
     if (!api?.pcScanRun || scanning) return;
     setScanning(true);
     try {
-      const owned = new Set(games.map((g) => plain(g.title)));
-      const ownedPaths = new Set(games.map((g) => g.exePath?.toLowerCase()).filter(Boolean));
-      const candidates = (await api.pcScanRun()).filter((c) => !owned.has(plain(c.title)) && !(c.exePath && ownedPaths.has(c.exePath.toLowerCase())));
+      // Read afresh: the popup can be opened before any page has loaded the library.
+      const [library] = await Promise.all([libraryApi.getUserLibrary(), fetchLibrary(true)]);
+      const candidates = (await api.pcScanRun()).filter((c) => placeCandidate({ ...c, match: null }, library).kind !== "known");
       // Only the names of folders inside the ones you picked are looked up in the game database.
       const matches = candidates.length ? await libraryApi.matchTitles(candidates.map((c) => c.title).slice(0, 60)) : [];
       const byTitle = new Map(matches.map((m) => [m.title, m.match]));
-      const list = candidates
-        .map((c) => ({ ...c, match: byTitle.get(c.title) ?? null }))
-        .filter((c) => !c.match || !owned.has(plain(c.match.name)));
+      const list = candidates.map((c) => ({ ...c, match: byTitle.get(c.title) ?? null }));
       setFound(list);
       setPicked(new Set(list.map((c) => c.folder)));
     } catch (error) {
@@ -147,11 +142,26 @@ export default function FindGamesDialog({ isOpen, onClose }: { isOpen: boolean; 
     }
   };
 
+  // Worked out from the library as it is now: a store sync may bring games in after the scan.
+  const placed = (found ?? []).map((c) => ({ c, at: placeCandidate(c, games) }));
+  const fresh = placed.filter((p) => p.at.kind === "new").map((p) => p.c);
+  const owned = placed.flatMap((p) => (p.at.kind === "locate" || p.at.kind === "unsure" ? [{ c: p.c, at: p.at }] : []));
+  const chosen = fresh.filter((c) => picked.has(c.folder));
+
+  const setLocation = async (game: Game, exePath: string) => {
+    try {
+      await updateGame(game._id, { exePath });
+      toast({ title: `Location set for ${game.title}`, status: "success" });
+    } catch (error) {
+      toast({ title: "Couldn't set the location", description: getErrorMessage(error), status: "error" });
+    }
+  };
+
   const addPicked = async () => {
-    if (!found || adding) return;
+    if (adding) return;
     setAdding(true);
     let added = 0;
-    for (const c of found.filter((f) => picked.has(f.folder))) {
+    for (const c of chosen) {
       try {
         await libraryApi.addGame({
           ...(c.match ? { igdbId: c.match.igdbId } : { custom: true }),
@@ -170,7 +180,7 @@ export default function FindGamesDialog({ isOpen, onClose }: { isOpen: boolean; 
     await fetchLibrary(true);
     setAdding(false);
     toast({ title: added ? `Added ${added} ${added === 1 ? "game" : "games"}` : "Nothing was added", status: added ? "success" : "info" });
-    close();
+    if (owned.length === 0) close();
   };
 
   const toggle = (folder: string) =>
@@ -231,26 +241,61 @@ export default function FindGamesDialog({ isOpen, onClose }: { isOpen: boolean; 
 
           {found && (
             <Box>
-              <Text fontSize="sm" fontWeight="semibold" mb={2}>
-                {found.length === 0 ? "Nothing new found." : `Found ${found.length} not in your library`}
-              </Text>
-              <VStack as="ul" aria-label="Games found" align="stretch" spacing={1} listStyleType="none">
-                {found.map((c) => (
-                  <Box as="li" key={c.folder} borderWidth="1px" borderRadius="md" px={3} py={2}>
-                    <Checkbox isChecked={picked.has(c.folder)} onChange={() => toggle(c.folder)}>
-                      <Text fontSize="sm" fontWeight="semibold">
-                        {c.match?.name ?? c.title}
-                      </Text>
-                    </Checkbox>
-                    <HStack ml={6} spacing={2} wrap="wrap">
-                      <Text fontSize="xs" color="ink.mute" noOfLines={1} title={c.folder}>
-                        Installed: {c.exePath.split(/[\\/]/).pop()}
-                      </Text>
-                      {!c.match && <Badge fontSize="0.65rem">Not in the database: added as your own game</Badge>}
-                    </HStack>
-                  </Box>
-                ))}
-              </VStack>
+              {(fresh.length > 0 || owned.length === 0) && (
+                <Text fontSize="sm" fontWeight="semibold" mb={2}>
+                  {fresh.length === 0 ? "Nothing new found." : `Found ${fresh.length} not in your library`}
+                </Text>
+              )}
+              {fresh.length > 0 && (
+                <VStack as="ul" aria-label="Games found" align="stretch" spacing={1} mb={4} listStyleType="none">
+                  {fresh.map((c) => (
+                    <Box as="li" key={c.folder} borderWidth="1px" borderRadius="md" px={3} py={2}>
+                      <Checkbox isChecked={picked.has(c.folder)} onChange={() => toggle(c.folder)}>
+                        <Text fontSize="sm" fontWeight="semibold">
+                          {c.match?.name ?? c.title}
+                        </Text>
+                      </Checkbox>
+                      <HStack ml={6} spacing={2} wrap="wrap">
+                        <Text fontSize="xs" color="ink.mute" noOfLines={1} title={c.folder}>
+                          Installed: {c.exePath.split(/[\\/]/).pop()}
+                        </Text>
+                        {!c.match && <Badge fontSize="0.65rem">Not in the database: added as your own game</Badge>}
+                      </HStack>
+                    </Box>
+                  ))}
+                </VStack>
+              )}
+              {owned.length > 0 && (
+                <>
+                  <Text fontSize="sm" fontWeight="semibold" mb={2}>
+                    In your library, with no location set
+                  </Text>
+                  <VStack as="ul" aria-label="Games without a location" align="stretch" spacing={1} listStyleType="none">
+                    {owned.map(({ c, at }) => (
+                      <Flex as="li" key={c.folder} borderWidth="1px" borderRadius="md" px={3} py={2} gap={3} align="center" justify="space-between">
+                        <Box minW={0}>
+                          <Text fontSize="sm" fontWeight="semibold">
+                            {at.game.title}
+                          </Text>
+                          <Text fontSize="xs" color="ink.mute" title={c.exePath}>
+                            {c.folder.split(/[\\/]/).pop()}: {c.exePath.split(/[\\/]/).pop()}
+                          </Text>
+                          {at.kind === "unsure" && (
+                            <Text fontSize="xs" color="orange.300">
+                              This folder may be a different version, so it wasn't attached. If it is the same game, set the location from its page.
+                            </Text>
+                          )}
+                        </Box>
+                        {at.kind === "locate" && (
+                          <Button size="sm" variant="outline" flexShrink={0} onClick={() => void setLocation(at.game, c.exePath)}>
+                            Set location
+                          </Button>
+                        )}
+                      </Flex>
+                    ))}
+                  </VStack>
+                </>
+              )}
             </Box>
           )}
         </ModalBody>
@@ -258,12 +303,12 @@ export default function FindGamesDialog({ isOpen, onClose }: { isOpen: boolean; 
           <Button variant="ghost" onClick={close}>
             Close
           </Button>
-          {found && found.length > 0 ? (
-            <Button colorScheme="purple" isDisabled={picked.size === 0} isLoading={adding} onClick={() => void addPicked()}>
-              Add {picked.size} to library
+          {fresh.length > 0 ? (
+            <Button colorScheme="purple" isDisabled={chosen.length === 0} isLoading={adding} onClick={() => void addPicked()}>
+              Add {chosen.length} to library
             </Button>
           ) : (
-            <Button colorScheme="purple" isLoading={scanning} loadingText="Looking..." isDisabled={!storesDone} onClick={() => void scan()}>
+            <Button colorScheme="purple" isLoading={scanning} loadingText="Looking..." onClick={() => void scan()}>
               {found ? "Scan again" : "Scan this PC"}
             </Button>
           )}

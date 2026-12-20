@@ -13,6 +13,7 @@ import aiApi from "../api/aiApi";
 import { useAuth } from "../../auth/context/AuthContext";
 import { eventBus } from "../../../shared/events/EventBus";
 import { AI_LAUNCH_EVENT } from "../../library/context/LaunchContext";
+import { OPEN_SCAN_EVENT } from "../../library/utils/scanEvents";
 
 export interface AISettings {
   systemPersona: "default" | "technical" | "gamer";
@@ -144,9 +145,10 @@ export function AIProvider({ children }: { children: ReactNode }) {
 
       setMessages((prev) => [...prev, assistantMessage]);
 
-      // The backend can't start games on this PC; it asks us to (see LaunchProvider).
+      // The backend can't start games or look through folders on this PC; it asks us to (see LaunchProvider, ScanGamesHost).
       for (const action of response.clientActions ?? []) {
         if (action.type === "launch_game") eventBus.publish(AI_LAUNCH_EVENT, { gameId: action.gameId });
+        if (action.type === "scan_folders") eventBus.publish(OPEN_SCAN_EVENT);
       }
 
       // Publish completion events on the shared EventBus

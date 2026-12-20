@@ -6,6 +6,7 @@ import FirstLaunchModal from "../../features/settings/components/FirstLaunchModa
 import AddEmailPrompt from "../../features/auth/components/AddEmailPrompt";
 import { AIAssistantLauncherProvider } from "../../features/ai/components/AIAssistantLauncher";
 import { LaunchProvider } from "../../features/library/context/LaunchContext";
+import ScanGamesHost from "../../features/library/components/ScanGamesHost";
 import ScrollToTop from "./ScrollToTop";
 import { useKeyboardShortcuts } from "../../shared/hooks/useKeyboardShortcuts";
 import ShortcutsHelp from "../../shared/components/ShortcutsHelp";
@@ -24,6 +25,7 @@ export default function ProtectedLayout() {
         <ScrollToTop />
         <Navbar />
         {host.storeConnect && <FirstLaunchModal />}
+        <ScanGamesHost />
         {host.ownServer && <AddEmailPrompt />}
         <ShortcutsHelp isOpen={helpOpen} onClose={closeHelp} />
         <Box pb={onHome ? 0 : "88px"}>

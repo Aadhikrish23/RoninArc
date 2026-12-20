@@ -18,7 +18,7 @@ import { removeGameFromAllCollections } from "../collection/collectionStore";
 import activityService from "../activity/activityService";
 import metadataEnrichmentService from "./metadataEnrichmentService";
 import { normalizeTitle } from "../providers/shared/matcher/matcher";
-import { gameSessionRows } from "../playSession/playSessionStore";
+import { gameSessionRows, userSessionRows } from "../playSession/playSessionStore";
 import { lastPlayedAt, statusFromHours, totalPlayedMinutes } from "../playSession/playTotal";
 
 /** How long adding a game waits for its details before answering anyway. */
@@ -118,11 +118,28 @@ async function getUserLibrary(userId: string) {
     ])
   );
 
+  // For the library's "Time played" filter: one query for every session, grouped here.
+  const sessions = new Map<string, Awaited<ReturnType<typeof userSessionRows>>>();
+  for (const session of await userSessionRows(userId)) {
+    const list = sessions.get(session.gameId);
+    if (list) list.push(session);
+    else sessions.set(session.gameId, [session]);
+  }
+
   return games.map((game) => ({
     ...gameJson(game),
     rating: reviewMap.get(game.id) || null,
+    playedMinutes: totalPlayedMinutes(game, sessions.get(game.id) ?? []),
   }));
 }
+/** A game's rating and minutes played, which the games table doesn't hold: sent with one game as with the list. */
+async function libraryFacts(userId: string, gameid: string) {
+  const row = await findGameRow(userId, gameid);
+  if (!row) return {};
+  const review = await db().review.findFirst({ where: { userId, gameId: row.id }, select: { rating: true } });
+  return { rating: review?.rating ?? null, playedMinutes: totalPlayedMinutes(row, await gameSessionRows(userId, row.id)) };
+}
+
 async function getGameById(userId: string, gameid: string) {
   const data = await findGameRow(userId, gameid);
 
@@ -265,6 +282,7 @@ async function deleteGame(
 export default {
   addGameToLibrary,
   getUserLibrary,
+  libraryFacts,
   getGameFilter,
   getGameById,
   updateGame,
