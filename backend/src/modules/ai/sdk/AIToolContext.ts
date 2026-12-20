@@ -15,7 +15,9 @@ export interface AIClientCapabilities {
 export type AIClientAction =
   | { type: "launch_game"; gameId: string; title: string }
   /** Open "Find games on this PC" and scan the game folders. */
-  | { type: "scan_folders" };
+  | { type: "scan_folders" }
+  /** A game named in the reply: the app turns that name into a link to its page. */
+  | { type: "game_link"; title: string; id: string };
 
 export interface AIToolContext {
   userId: string;

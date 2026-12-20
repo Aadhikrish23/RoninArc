@@ -63,4 +63,6 @@ export interface Message {
     layers: Record<string, number>;
   };
   assistantStatus?: string;
+  /** Games named in this reply that aren't necessarily in the library, and their page ids. */
+  gameLinks?: { title: string; id: string }[];
 }

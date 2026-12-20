@@ -1,7 +1,7 @@
 import { test, expect } from "../../fixtures/test";
 import { json } from "../../helpers/api";
 import { byName } from "../../fixtures/catalog.mjs";
-import { emulateDesktop, expectToast, open } from "../../helpers/ui";
+import { assistant, assistantButton, emulateDesktop, expectToast, open } from "../../helpers/ui";
 
 const GAME = "Fallout Shelter";
 const EXE = "C:\Games\FalloutShelter\FalloutShelter.exe";
@@ -136,6 +136,27 @@ test.describe("Sessions the app was still watching", () => {
     await emulateDesktop(page, { watched: { running: [], ended: [{ gameId: g._id, endedAt: new Date().toISOString() }] } });
     await open(page, `/library/game/${byName(GAME).id}`);
     await expect.poll(() => savedEnds(page)).toEqual([g._id]);
+  });
+});
+
+test.describe("Game links in the assistant", () => {
+  const reply = { success: true, status: "SUCCESS", message: "For something cozy:\n- **Fez**: cozy\n- Fallout Shelter (PC)\n\n**Status** is not a game.", clientActions: [{ type: "game_link", title: "Fez", id: "22" }] };
+  async function ask(page: any) {
+    await page.route("**/ai/chat", (route: any) => route.fulfill({ json: reply }));
+    await open(page, "/library");
+    await assistantButton(page).click();
+    await assistant(page).getByPlaceholder("Type a message...").fill("something cozy");
+    await assistant(page).getByPlaceholder("Type a message...").press("Enter");
+  }
+
+  test("names of games link to their page, owned or not, and the chat closes @positive", async ({ authedPage: page, api }) => {
+    await api.addGame(byName(GAME));
+    await ask(page);
+    await expect(assistant(page).getByRole("link", { name: "Fez" })).toHaveAttribute("href", /\/library\/game\/22$/);
+    await expect(assistant(page).getByRole("link")).toHaveCount(2);
+    await assistant(page).getByRole("link", { name: GAME }).click();
+    await expect(page).toHaveURL(new RegExp(`/library/game/${byName(GAME).id}$`));
+    await expect(assistant(page)).toBeHidden();
   });
 });
 
