@@ -35,6 +35,14 @@ export class RecommendGamesTool extends BaseTool<RecommendGamesInput, any> {
     const result = await recommendationToolService.recommend(context.userId, query);
 
     const parts: string[] = [];
+    // The names listed below, so the app can link each one to its page.
+    const link = (picks: Recommendation[]) => {
+      for (const r of picks) {
+        const id = r.igdbId ?? r.gameId;
+        if (id) context.clientActions?.push({ type: "game_link", title: r.title, id: String(id) });
+      }
+      return picks;
+    };
     const mood = result.mood;
     const moodWord = mood && !mood.replay ? mood.label.toLowerCase() : undefined;
     // Only claim "something you already have going" when a game really is in progress.
@@ -53,7 +61,7 @@ export class RecommendGamesTool extends BaseTool<RecommendGamesInput, any> {
       // The user's own history first: a mood is read against what they actually play.
       const lead = mood?.contrast ? `${mood.contrast}\n` : "";
       const moodHeading = moodWord && !session ? `From your library, for something ${moodWord}:` : heading;
-      parts.push(`${lead}${moodHeading}\n${backlog.slice(0, PICKS).map(describe).join("\n")}`);
+      parts.push(`${lead}${moodHeading}\n${link(backlog.slice(0, PICKS)).map(describe).join("\n")}`);
     } else if (moodWord) {
       // Nothing owned fits: say so instead of stretching a pick.
       parts.push(`${mood?.contrast ? `${mood.contrast} ` : ""}Nothing in your library looks ${moodWord} right now.`);
@@ -62,7 +70,7 @@ export class RecommendGamesTool extends BaseTool<RecommendGamesInput, any> {
     const ownOnly = !!query && (OWN_ONLY.test(query) || (SESSION.test(query) && result.backlog.length >= 2));
     if (result.discover.length > 0 && !(ownOnly && result.backlog.length > 0)) {
       const label = result.backlog.length === 0 && moodWord ? `Not in your library, but ${moodWord} games worth a look:` : "New to discover (not in your library):";
-      parts.push(`${label}\n${result.discover.slice(0, PICKS).map(describe).join("\n")}`);
+      parts.push(`${label}\n${link(result.discover.slice(0, PICKS)).map(describe).join("\n")}`);
     }
 
     if (parts.length === 0) {
