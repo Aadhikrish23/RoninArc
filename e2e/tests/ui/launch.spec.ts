@@ -85,6 +85,60 @@ test.describe("Launch button", () => {
   });
 });
 
+test.describe("Sessions the app was still watching", () => {
+  const savedEnds = (page: any) => page.evaluate(() => (window as any).__savedEnds);
+  const openSessions = async (api: any) => (await sessions(api)).filter((s: any) => !s.endedAt);
+  async function started(api: any) {
+    const g = await api.addGame(byName(GAME), { exePath: EXE });
+    await json(await api.post(`/play-session/start/${g._id}`));
+    return g;
+  }
+
+  test("a game that closed while RoninArc was shut is saved on the next start @positive", async ({ authedPage: page, api }) => {
+    const g = await started(api);
+    await emulateDesktop(page, { watched: { running: [], ended: [{ gameId: g._id, endedAt: new Date().toISOString() }] } });
+    await open(page, `/library/game/${byName(GAME).id}`);
+    await expect.poll(() => savedEnds(page)).toEqual([g._id]);
+    expect(await openSessions(api)).toEqual([]);
+  });
+
+  test("a game still running after a restart shows Running, and End session saves it @positive", async ({ authedPage: page, api }) => {
+    const g = await started(api);
+    await emulateDesktop(page, { watched: { running: [g._id], ended: [] } });
+    await open(page, `/library/game/${byName(GAME).id}`);
+    await expect(page.getByRole("button", { name: "Running" })).toBeDisabled();
+    await page.getByRole("button", { name: "End session" }).click();
+    await expect.poll(() => savedEnds(page)).toEqual([g._id]);
+    await expect(page.getByRole("button", { name: "Launch", exact: true })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "End session" })).toHaveCount(0);
+    expect(await openSessions(api)).toEqual([]);
+  });
+
+  test("an end that fails to save is not acknowledged, and the next try saves it @negative", async ({ authedPage: page, api }) => {
+    const g = await started(api);
+    await emulateDesktop(page);
+    let fail = true;
+    await page.route("**/play-session/end/**", (route) => (fail ? route.fulfill({ status: 500, body: "{}" }) : route.fallback()));
+    await open(page, `/library/game/${byName(GAME).id}`);
+    const exit = () => page.evaluate((id) => (window as any).__exitGame(id, new Date().toISOString()), g._id);
+    const failed = page.waitForResponse((r) => r.url().includes("/play-session/end/") && r.status() === 500);
+    await exit();
+    await failed;
+    expect(await savedEnds(page)).toEqual([]);
+    fail = false;
+    await exit();
+    await expect.poll(() => savedEnds(page)).toEqual([g._id]);
+    expect(await openSessions(api)).toEqual([]);
+  });
+
+  test("an end with no open session is dropped @negative", async ({ authedPage: page, api }) => {
+    const g = await api.addGame(byName(GAME), { exePath: EXE });
+    await emulateDesktop(page, { watched: { running: [], ended: [{ gameId: g._id, endedAt: new Date().toISOString() }] } });
+    await open(page, `/library/game/${byName(GAME).id}`);
+    await expect.poll(() => savedEnds(page)).toEqual([g._id]);
+  });
+});
+
 test.describe("Picking a game's folder", () => {
   test("offers the programs found and saves the one you choose @positive", async ({ authedPage: page, api }) => {
     const celeste = byName("Celeste");
