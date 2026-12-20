@@ -94,7 +94,7 @@ type Phase = "idle" | "loading" | "playing" | "ejecting";
  */
 export default function HallHome() {
   const { games, loading, error, fetchLibrary } = useLibrary();
-  const { launchGame, runningGames } = useLaunchGame();
+  const { launchGame, runningGames, endRunning } = useLaunchGame();
   const navigate = useNavigate();
 
   const stage = useRef<HTMLDivElement>(null);
@@ -558,6 +558,11 @@ export default function HallHome() {
             <Button variant="outline" borderColor="var(--line)" color="white" _hover={{ bg: "whiteAlpha.200" }} onClick={() => void openDetails(hero)}>
               Game details
             </Button>
+            {endRunning && runningGames.has(hero._id) && (
+              <Button variant="ghost" color="var(--mute)" _hover={{ bg: "whiteAlpha.200" }} onClick={() => endRunning(hero._id)}>
+                End session
+              </Button>
+            )}
           </HStack>
         </Box>
       )}

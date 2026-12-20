@@ -6,7 +6,8 @@ import { host } from "../../../shared/runtime/host";
 /** Work the backend hands back because only this app can do it. */
 export type ClientAction =
   | { type: "launch_game"; gameId: string; title: string }
-  | { type: "scan_folders" };
+  | { type: "scan_folders" }
+  | { type: "game_link"; title: string; id: string };
 
 export interface ChatResponse {
   success: boolean;

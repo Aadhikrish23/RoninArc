@@ -1,12 +1,39 @@
-import { Box, Text, Code, UnorderedList, ListItem } from "@chakra-ui/react";
+import { Box, Text, Code, UnorderedList, ListItem, Link } from "@chakra-ui/react";
+import { Link as RouterLink } from "react-router-dom";
 import type { JSX } from "react";
 
 interface MarkdownRendererProps {
   content: string;
+  /** Page of the game with this name, if the reply can link to it. */
+  gamePath?: (title: string) => string | undefined;
+  onOpenGame?: () => void;
 }
 
-export default function MarkdownRenderer({ content }: MarkdownRendererProps): JSX.Element {
+export default function MarkdownRenderer({ content, gamePath, onOpenGame }: MarkdownRendererProps): JSX.Element {
   if (!content) return <></>;
+
+  const gameLink = (title: string, key?: number) => {
+    const to = gamePath?.(title);
+    if (!to) return null;
+    return (
+      <Link key={key} as={RouterLink} to={to} onClick={onOpenGame} fontWeight="extrabold" textDecoration="underline" textDecorationColor="#d62a26" textUnderlineOffset="3px">
+        {title}
+      </Link>
+    );
+  };
+  const format = (text: string) => renderFormattedText(text, gameLink);
+  /** A list line that starts with a game's name ("- Hades: why" or "- Hades (PC)"). */
+  const listItem = (text: string) => {
+    const name = text.match(/^(.+?)(?= \(|: | - |$)/)?.[1];
+    const link = name && !name.startsWith("**") ? gameLink(gamePath?.(text) ? text : name) : null;
+    if (!link) return format(text);
+    return (
+      <>
+        {link}
+        {format(text.slice(gamePath?.(text) ? text.length : name!.length))}
+      </>
+    );
+  };
 
   // Regex to split code blocks
   const parts = content.split(/(```[\s\S]*?```)/g);
@@ -79,7 +106,7 @@ export default function MarkdownRenderer({ content }: MarkdownRendererProps): JS
                 return (
                   <UnorderedList key={lineIdx} pl={4} my={1}>
                     <ListItem fontSize="md" lineHeight="tall">
-                      {renderFormattedText(trimmed.substring(2))}
+                      {listItem(trimmed.substring(2))}
                     </ListItem>
                   </UnorderedList>
                 );
@@ -99,7 +126,7 @@ export default function MarkdownRenderer({ content }: MarkdownRendererProps): JS
                     mt={3}
                     mb={2}
                   >
-                    {renderFormattedText(text)}
+                    {format(text)}
                   </Text>
                 );
               }
@@ -107,7 +134,7 @@ export default function MarkdownRenderer({ content }: MarkdownRendererProps): JS
               // Default paragraph
               return (
                 <Text key={lineIdx} fontSize="md" mb={2} lineHeight="tall">
-                  {renderFormattedText(line)}
+                  {format(line)}
                 </Text>
               );
             })}
@@ -118,7 +145,7 @@ export default function MarkdownRenderer({ content }: MarkdownRendererProps): JS
   );
 }
 
-function renderFormattedText(text: string): JSX.Element {
+function renderFormattedText(text: string, gameLink: (title: string, key?: number) => JSX.Element | null): JSX.Element {
   // Regex to detect bold (**text**) and inline code (`code`)
   const tokens = text.split(/(\*\*.*?\*\*|`.*?`)/g);
 
@@ -126,7 +153,7 @@ function renderFormattedText(text: string): JSX.Element {
     <>
       {tokens.map((token, i) => {
         if (token.startsWith("**") && token.endsWith("**")) {
-          return (
+          return gameLink(token.slice(2, -2), i) ?? (
             <Box as="span" key={i} fontWeight="extrabold">
               {token.slice(2, -2)}
             </Box>

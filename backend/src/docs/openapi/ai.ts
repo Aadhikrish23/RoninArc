@@ -51,7 +51,7 @@ export const aiSchemas: Record<string, Schema> = {
       clientActions: {
         type: "array",
         description:
-          "Work only the app can do, present when non-empty. `launch_game`: start this library game with the app's normal launch flow (which starts and ends the play session). The server never starts games or play sessions itself. `scan_folders` (desktop app only): open \"Find games on this PC\" and scan the chosen game folders.",
+          "Work only the app can do, present when non-empty. `launch_game`: start this library game with the app's normal launch flow (which starts and ends the play session). The server never starts games or play sessions itself. `scan_folders` (desktop app only): open \"Find games on this PC\" and scan the chosen game folders. `game_link`: a game named in the reply, so the app can link the name to its page.",
         items: {
           oneOf: [
             {
@@ -65,6 +65,12 @@ export const aiSchemas: Record<string, Schema> = {
               },
             },
             { type: "object", additionalProperties: false, required: ["type"], properties: { type: { const: "scan_folders" } } },
+            {
+              type: "object",
+              additionalProperties: false,
+              required: ["type", "title", "id"],
+              properties: { type: { const: "game_link" }, title: { type: "string", example: "Hades" }, id: { type: "string", description: "Library or IGDB id of the game's page." } },
+            },
           ],
         },
       },

@@ -131,6 +131,8 @@ export default function AIChatPanel({ onClose }: AIChatPanelProps): JSX.Element 
           ) : (
             <MessageBubbles
               messages={messages}
+              games={games}
+              onOpenGame={onClose}
               onSelectClarification={(option) => sendMessage(option.label)}
               onRetry={(index) => {
                 const failedMsg = messages[index];

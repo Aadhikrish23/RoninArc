@@ -44,13 +44,15 @@ export const assistant = (page: Page) => page.getByRole("dialog", { name: "AI As
  */
 export async function emulateDesktop(
   page: Page,
-  opts: { exePath?: string | null; gamePageOpens?: boolean; /** saved paths whose file is gone */ missingPaths?: string[]; /** the app fails to start the game */ launchFails?: boolean } = {},
+  opts: { exePath?: string | null; gamePageOpens?: boolean; /** saved paths whose file is gone */ missingPaths?: string[]; /** the app fails to start the game */ launchFails?: boolean; /** what the app was still watching when the page loads */ watched?: { running: string[]; ended: { gameId: string; endedAt: string }[] } } = {},
 ) {
   const exePath = opts.exePath === undefined ? "C:\\Games\\Game.exe" : opts.exePath;
-  await page.addInitScript(([picked, gamePageOpens, missing, launchFails]) => {
+  await page.addInitScript(([picked, gamePageOpens, missing, launchFails, watched]) => {
     const w = window as any;
     w.__launched = [];
     w.__gamePages = [];
+    w.__savedEnds = [];
+    const sessions = watched as { running: string[]; ended: { gameId: string; endedAt: string }[] };
     w.electronAPI = {
       selectExePath: async () => picked,
       launchGame: async (gameId: string, path: string) => {
@@ -69,8 +71,17 @@ export async function emulateDesktop(
         w.__exitGame = cb;
         return () => {};
       },
+      getGameSessions: async () => sessions,
+      gameEndSaved: async (gameId: string) => {
+        w.__savedEnds.push(gameId);
+        sessions.ended = sessions.ended.filter((e) => e.gameId !== gameId);
+      },
+      finishGameSession: async (gameId: string) => {
+        sessions.running = sessions.running.filter((id) => id !== gameId);
+        w.__exitGame?.(gameId, new Date().toISOString());
+      },
       epicLogin: async () => null,
       steamLogin: async () => null,
     };
-  }, [exePath, opts.gamePageOpens ?? true, opts.missingPaths ?? [], opts.launchFails ?? false] as const);
+  }, [exePath, opts.gamePageOpens ?? true, opts.missingPaths ?? [], opts.launchFails ?? false, opts.watched ?? { running: [], ended: [] }] as const);
 }

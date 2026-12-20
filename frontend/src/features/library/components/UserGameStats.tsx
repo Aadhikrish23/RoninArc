@@ -24,6 +24,7 @@ import { ChevronDownIcon } from "@chakra-ui/icons";
 import { useState } from "react";
 import RatingText from "../../../shared/components/RatingText";
 import { getGamePages } from "../utils/launch";
+import { useLaunchGame } from "../hooks/useLaunchGame";
 import LaunchButton from "./LaunchButton";
 import PastPlay from "./PastPlay";
 import PriorHours from "./PriorHours";
@@ -109,6 +110,7 @@ export default function UserGameStats({
   isRunning
 }: Props) {
   const { createCollection } = useCollection();
+  const { endRunning } = useLaunchGame();
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const bg = useColorModeValue("white", "gray.800");
   // Your own words should be easy to read, not a faint italic.
@@ -343,6 +345,12 @@ export default function UserGameStats({
 
         {/* LAUNCH */}
        {canLaunchGames() && <LaunchButton game={game} isRunning={isRunning} onLaunch={onLaunch} />}
+
+        {isRunning && endRunning && (
+          <Button variant="link" size="xs" colorScheme="gray" alignSelf="flex-start" onClick={() => endRunning(game._id)}>
+            End session
+          </Button>
+        )}
 
         {canLaunchGames() && !getGamePages(game).length && onChangeLaunchPath && (
           <Button variant="link" size="xs" colorScheme="gray" alignSelf="flex-start" onClick={onChangeLaunchPath}>

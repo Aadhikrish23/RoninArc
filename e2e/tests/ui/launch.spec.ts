@@ -1,7 +1,7 @@
 import { test, expect } from "../../fixtures/test";
 import { json } from "../../helpers/api";
 import { byName } from "../../fixtures/catalog.mjs";
-import { emulateDesktop, expectToast, open } from "../../helpers/ui";
+import { assistant, assistantButton, emulateDesktop, expectToast, open } from "../../helpers/ui";
 
 const GAME = "Fallout Shelter";
 const EXE = "C:\Games\FalloutShelter\FalloutShelter.exe";
@@ -82,6 +82,81 @@ test.describe("Launch button", () => {
     await open(page, `/library/game/${byName(GAME).id}`);
     await expect(page.getByRole("button", { name: "Launch", exact: true })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Change launch path" })).toHaveCount(0);
+  });
+});
+
+test.describe("Sessions the app was still watching", () => {
+  const savedEnds = (page: any) => page.evaluate(() => (window as any).__savedEnds);
+  const openSessions = async (api: any) => (await sessions(api)).filter((s: any) => !s.endedAt);
+  async function started(api: any) {
+    const g = await api.addGame(byName(GAME), { exePath: EXE });
+    await json(await api.post(`/play-session/start/${g._id}`));
+    return g;
+  }
+
+  test("a game that closed while RoninArc was shut is saved on the next start @positive", async ({ authedPage: page, api }) => {
+    const g = await started(api);
+    await emulateDesktop(page, { watched: { running: [], ended: [{ gameId: g._id, endedAt: new Date().toISOString() }] } });
+    await open(page, `/library/game/${byName(GAME).id}`);
+    await expect.poll(() => savedEnds(page)).toEqual([g._id]);
+    expect(await openSessions(api)).toEqual([]);
+  });
+
+  test("a game still running after a restart shows Running, and End session saves it @positive", async ({ authedPage: page, api }) => {
+    const g = await started(api);
+    await emulateDesktop(page, { watched: { running: [g._id], ended: [] } });
+    await open(page, `/library/game/${byName(GAME).id}`);
+    await expect(page.getByRole("button", { name: "Running" })).toBeDisabled();
+    await page.getByRole("button", { name: "End session" }).click();
+    await expect.poll(() => savedEnds(page)).toEqual([g._id]);
+    await expect(page.getByRole("button", { name: "Launch", exact: true })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "End session" })).toHaveCount(0);
+    expect(await openSessions(api)).toEqual([]);
+  });
+
+  test("an end that fails to save is not acknowledged, and the next try saves it @negative", async ({ authedPage: page, api }) => {
+    const g = await started(api);
+    await emulateDesktop(page);
+    let fail = true;
+    await page.route("**/play-session/end/**", (route) => (fail ? route.fulfill({ status: 500, body: "{}" }) : route.fallback()));
+    await open(page, `/library/game/${byName(GAME).id}`);
+    const exit = () => page.evaluate((id) => (window as any).__exitGame(id, new Date().toISOString()), g._id);
+    const failed = page.waitForResponse((r) => r.url().includes("/play-session/end/") && r.status() === 500);
+    await exit();
+    await failed;
+    expect(await savedEnds(page)).toEqual([]);
+    fail = false;
+    await exit();
+    await expect.poll(() => savedEnds(page)).toEqual([g._id]);
+    expect(await openSessions(api)).toEqual([]);
+  });
+
+  test("an end with no open session is dropped @negative", async ({ authedPage: page, api }) => {
+    const g = await api.addGame(byName(GAME), { exePath: EXE });
+    await emulateDesktop(page, { watched: { running: [], ended: [{ gameId: g._id, endedAt: new Date().toISOString() }] } });
+    await open(page, `/library/game/${byName(GAME).id}`);
+    await expect.poll(() => savedEnds(page)).toEqual([g._id]);
+  });
+});
+
+test.describe("Game links in the assistant", () => {
+  const reply = { success: true, status: "SUCCESS", message: "For something cozy:\n- **Fez**: cozy\n- Fallout Shelter (PC)\n\n**Status** is not a game.", clientActions: [{ type: "game_link", title: "Fez", id: "22" }] };
+  async function ask(page: any) {
+    await page.route("**/ai/chat", (route: any) => route.fulfill({ json: reply }));
+    await open(page, "/library");
+    await assistantButton(page).click();
+    await assistant(page).getByPlaceholder("Type a message...").fill("something cozy");
+    await assistant(page).getByPlaceholder("Type a message...").press("Enter");
+  }
+
+  test("names of games link to their page, owned or not, and the chat closes @positive", async ({ authedPage: page, api }) => {
+    await api.addGame(byName(GAME));
+    await ask(page);
+    await expect(assistant(page).getByRole("link", { name: "Fez" })).toHaveAttribute("href", /\/library\/game\/22$/);
+    await expect(assistant(page).getByRole("link")).toHaveCount(2);
+    await assistant(page).getByRole("link", { name: GAME }).click();
+    await expect(page).toHaveURL(new RegExp(`/library/game/${byName(GAME).id}$`));
+    await expect(assistant(page)).toBeHidden();
   });
 });
 

@@ -3,6 +3,7 @@ import { Box, Flex, Text } from "@chakra-ui/react";
 import type { JSX } from "react";
 import type { Message, ClarificationOption } from "../types/conversation";
 import MarkdownRenderer from "./MarkdownRenderer";
+import type { Game } from "../../library/types/library";
 import ExecutionSummary from "./ExecutionSummary";
 import ClarificationCard from "./ClarificationCard";
 import ErrorCard from "./ErrorCard";
@@ -11,12 +12,28 @@ interface MessageBubblesProps {
   messages: Message[];
   onSelectClarification: (option: ClarificationOption) => void;
   onRetry: (index: number) => void;
+  /** The library, so names of owned games link to their page. */
+  games: Game[];
+  onOpenGame: () => void;
+}
+
+/** "Marvel's Spider-Man™" and "marvels spider man" are the same name. */
+const nameKey = (title: string) => title.toLowerCase().replace(/['’™®©]/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+function gamePaths(games: Game[], links: Message["gameLinks"] = []) {
+  const paths = new Map<string, string>();
+  for (const g of games) paths.set(nameKey(g.title), `/library/game/${g.igdbId ?? g._id}`);
+  // The reply's own links win: it knows which "God of War" it meant.
+  for (const l of links) paths.set(nameKey(l.title), `/library/game/${l.id}`);
+  return (title: string) => paths.get(nameKey(title));
 }
 
 export default function MessageBubbles({
   messages,
   onSelectClarification,
   onRetry,
+  games,
+  onOpenGame,
 }: MessageBubblesProps): JSX.Element {
   const { settings } = useAI();
   return (
@@ -60,7 +77,7 @@ export default function MessageBubbles({
               </Text>
             ) : (
               <>
-                <MarkdownRenderer content={message.text} />
+                <MarkdownRenderer content={message.text} gamePath={gamePaths(games, message.gameLinks)} onOpenGame={onOpenGame} />
                 {settings.showTechnicalDetails && message.status === "sent" && message.metrics && <ExecutionSummary metrics={message.metrics} />}
               </>
             )}

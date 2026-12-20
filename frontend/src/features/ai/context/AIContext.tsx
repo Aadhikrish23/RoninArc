@@ -141,6 +141,7 @@ export function AIProvider({ children }: { children: ReactNode }) {
         clarificationRequest: response.clarificationRequest || null,
         metrics: response.metrics || undefined,
         assistantStatus: response.status || (response.success ? "SUCCESS" : "FAILED"),
+        gameLinks: (response.clientActions ?? []).flatMap((a) => (a.type === "game_link" ? [{ title: a.title, id: a.id }] : [])),
       };
 
       setMessages((prev) => [...prev, assistantMessage]);
