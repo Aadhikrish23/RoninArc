@@ -45,5 +45,5 @@ Nothing in `E:\Hina` was changed. Every run used a throwaway Hina data folder, a
 A copy of the PC database (app closed), a fresh throwaway Hina (built app), the 3.0.5 package: `installed roninarc 3.0.5.`, then
 `Dry run passed, nothing written.` 319 games, 3 collections, 274 Epic ownerships, 17 play sessions, 2 reviews, 453 activities,
 3 recommendation feedbacks, 0 notes. Left behind by design: tombstones, cloud sync links, refresh tokens and the old workspace.
-The library has two accounts, so `--account` was needed. **The command the app shows does not include it**, so it would fail here.
+The library has two accounts, so `--account` was needed. The command the app showed did not include it; fixed the same day: it now names the account signed in to RoninArc (a placeholder when nobody is).
 The copy was deleted afterwards.

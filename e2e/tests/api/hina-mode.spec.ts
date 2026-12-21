@@ -104,6 +104,21 @@ test.describe("Choosing between Hina and RoninArc's own server", () => {
     expect(fs.existsSync(path.join(userData, "hina-import-source.json"))).toBe(false);
   });
 
+  test("the import command names the account signed in here, and only an address that is safe to paste @positive", async () => {
+    const { mode } = launcher(fake.dataDir);
+    // What the page holds after signing in, read by running the launcher's own script against it.
+    const page = (stored: string | null) => ({
+      executeJavaScript: async (script: string) => new Function("localStorage", "sessionStorage", `return ${script}`)({ getItem: () => stored }, { getItem: () => null }),
+    });
+    const email = await mode.signedInEmail(page(JSON.stringify({ name: "R", email: "ronin+1@example.com" })));
+    expect(email).toBe("ronin+1@example.com");
+    expect(mode.importCommand(email)).toContain('--account "ronin+1@example.com"');
+    for (const stored of [null, "not json", JSON.stringify({ name: "R" }), JSON.stringify({ email: 'a@b.c" & calc "' }), JSON.stringify({ email: "a$(x)@b.c" })]) {
+      expect(await mode.signedInEmail(page(stored))).toBeNull();
+    }
+    expect(mode.importCommand(null)).toContain("--account <your RoninArc email>");
+  });
+
   test("said no to the move: stays local without being asked again @negative", async () => {
     const { mode } = launcher(fake.dataDir);
     await mode.choose({ hasLibrary: true });

@@ -534,7 +534,7 @@ async function offerHinaMove(win, move) {
   }
   hinaMode.writeSource(postgresServer.url());
   if (move !== "ask") return;
-  const command = hinaMode.importCommand();
+  const command = hinaMode.importCommand(await hinaMode.signedInEmail(win.webContents));
   const { response } = await dialog.showMessageBox(win, {
     type: "info",
     title: "Move your library into Hina",

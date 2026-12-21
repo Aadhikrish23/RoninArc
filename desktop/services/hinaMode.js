@@ -131,9 +131,21 @@ function createHinaMode({ userData, signInWindow, cipher, log = () => {}, resolv
     fs.rmSync(sourceFile, { force: true });
   }
   const setChoice = (choice) => save({ choice });
-  const importCommand = () => `hina module import roninarc --source "${sourceFile}" --user <your Hina email>`;
+  /** The account signed in on RoninArc's own screens; null when nobody is, or the address is not safe to paste into a terminal. */
+  async function signedInEmail(webContents) {
+    try {
+      const stored = await webContents.executeJavaScript('localStorage.getItem("roninarc_user") || sessionStorage.getItem("roninarc_user")');
+      const { email } = JSON.parse(stored);
+      return /^[\w.+-]+@[\w.-]+$/.test(email) ? email : null;
+    } catch {
+      return null;
+    }
+  }
+  // --account: the PC database may hold more than one account, and the import refuses to guess.
+  const importCommand = (email) =>
+    `hina module import roninarc --source "${sourceFile}" --user <your Hina email> --account ${email ? `"${email}"` : "<your RoninArc email>"}`;
 
-  return { choose, writeSource, clearSource, setChoice, importCommand };
+  return { choose, writeSource, clearSource, setChoice, signedInEmail, importCommand };
 }
 
 module.exports = { createHinaMode, CLIENT_ID, REDIRECT_URI };
