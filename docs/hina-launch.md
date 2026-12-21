@@ -32,7 +32,7 @@ Nothing in `E:\Hina` was changed. Every run used a throwaway Hina data folder, a
 6. Closing the sign-in window, or "Keep it here", is remembered. To be asked again, delete `hina.json` in RoninArc's data folder.
 
 ## Not done or not checked
-- No dry run against a copy of real data (needs the owner's yes), and no real data imported.
+- No real data imported. A dry run on a copy of real data passed (below).
 - Waking a stopped Hina from the real app works. The Hina installer itself was not used.
 - "Hina unavailable, using the local library" (shown in the window title) is covered by tests only.
 
@@ -40,3 +40,10 @@ Nothing in `E:\Hina` was changed. Every run used a throwaway Hina data folder, a
 - **Launch helper:** the default wait is now 90 s, as in Hina's helper (a first start can take about 40 s; 30 s fell back to standalone).
 - **`displayName`:** added to our copy of `AuthInfo`. Nothing in RoninArc greets anyone with "there" or by name, so no wording changed.
 - **Extensions:** RoninArc's migrations create none, so it needs no extra Postgres extension.
+
+## Dry run on a copy of the owner's library (2026-12-21)
+A copy of the PC database (app closed), a fresh throwaway Hina (built app), the 3.0.5 package: `installed roninarc 3.0.5.`, then
+`Dry run passed, nothing written.` 319 games, 3 collections, 274 Epic ownerships, 17 play sessions, 2 reviews, 453 activities,
+3 recommendation feedbacks, 0 notes. Left behind by design: tombstones, cloud sync links, refresh tokens and the old workspace.
+The library has two accounts, so `--account` was needed. **The command the app shows does not include it**, so it would fail here.
+The copy was deleted afterwards.
