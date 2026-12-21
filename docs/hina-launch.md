@@ -1,6 +1,6 @@
 # RoninArc and the installed Hina (launch plan L5): report
 
-Date: 2026-12-20. Branch `feat/hina-module` (not pushed, not merged). Instruction: `E:\Hina\docs\module-guides\launch-integration.md`.
+Date: 2026-12-20, updated 2026-12-21. Branch `feat/hina-module` (not pushed, not merged). Instruction: `E:\Hina\docs\module-guides\launch-integration.md`.
 Nothing in `E:\Hina` was changed. Every run used a throwaway Hina data folder, a made-up library and test accounts.
 
 ## What was built
@@ -28,10 +28,15 @@ Nothing in `E:\Hina` was changed. Every run used a throwaway Hina data folder, a
 3. **No desktop features in Hina mode:** no game launching, play tracking, PC scan or store sign-in. Hina's window is loaded without
    RoninArc's preload, because every module's page would get those calls. Trusting it needs a design (only the RoninArc screen, narrow calls).
 4. **Updates:** they still download and install on quit, but the "update required" pop-up is part of RoninArc's own screens and is not shown.
-5. **`hina module import` crashes** ("unsettled top-level await", `main.ts:76`) when its input closes at the `y/N` question. For the Hina project.
+5. `hina module import` crashed when its input closed at the `y/N` question (reported; Hina says fixed 2026-12-21, not rechecked here).
 6. Closing the sign-in window, or "Keep it here", is remembered. To be asked again, delete `hina.json` in RoninArc's data folder.
 
 ## Not done or not checked
 - No dry run against a copy of real data (needs the owner's yes), and no real data imported.
 - Waking a stopped Hina from the real app works. The Hina installer itself was not used.
 - "Hina unavailable, using the local library" (shown in the window title) is covered by tests only.
+
+## Hina's check and Sprint 1 (2026-12-21)
+- **Launch helper:** the default wait is now 90 s, as in Hina's helper (a first start can take about 40 s; 30 s fell back to standalone).
+- **`displayName`:** added to our copy of `AuthInfo`. Nothing in RoninArc greets anyone with "there" or by name, so no wording changed.
+- **Extensions:** RoninArc's migrations create none, so it needs no extra Postgres extension.

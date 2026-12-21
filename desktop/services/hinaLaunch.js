@@ -1,7 +1,7 @@
 // desktop/services/hinaLaunch.js
 //
 // Is there a Hina on this PC that can serve RoninArc? A CommonJS copy of E:\Hina\packages\local-launch\src\index.ts
-// (2026-12-20): keep the two in step. It never hangs, and a PC without Hina is answered at once.
+// (2026-12-21): keep the two in step. It never hangs, and a PC without Hina is answered at once.
 
 const { spawn } = require("node:child_process");
 const { readFile } = require("node:fs/promises");
@@ -30,7 +30,7 @@ async function call(url, method, ms) {
  * { mode: "hina", baseUrl } or { mode: "standalone", reason: "not_installed" | "module_missing" | "unreachable" | "not_signed_in" }.
  * `signedIn(baseUrl)` says whether this person is signed in with Hina; false, or a throw, keeps the app standalone.
  */
-async function resolveMode({ moduleId, signedIn, dataDir, timeoutMs = 30_000, onWaking }) {
+async function resolveMode({ moduleId, signedIn, dataDir, timeoutMs = 90_000, onWaking }) {
   const standalone = (reason) => ({ mode: "standalone", reason });
   const dir = dataDir ?? hinaDir(process.env);
   const end = Date.now() + timeoutMs;
