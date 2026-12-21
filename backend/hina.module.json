@@ -3,7 +3,7 @@
   "id": "roninarc",
   "name": "RoninArc",
   "description": "Game tracker: your library, what you played, notes, ratings, collections and what to play next.",
-  "version": "3.0.3",
+  "version": "3.0.5",
   "kind": "module",
   "engines": {
     "hina": ">=0.1.0 <1.0.0"
@@ -11,6 +11,12 @@
   "server": {
     "entry": "src/hina.ts"
   },
+  "import": {
+    "entry": "src/hina/importEntry.ts"
+  },
+  "clients": [
+    { "id": "roninarc-desktop", "name": "RoninArc", "redirectUris": ["http://127.0.0.1:47615/hina/callback"] }
+  ],
   "database": {
     "schema": "roninarc",
     "migrations": "hina/migrations",

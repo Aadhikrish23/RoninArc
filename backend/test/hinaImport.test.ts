@@ -2,12 +2,13 @@ import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
-import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import pg from "pg";
 import { importLibrary, openSource, type ImportOptions, type ImportResult } from "../src/hina/importLibrary";
+import { importData } from "../src/hina/importEntry";
 import { HINA_TEST_DATABASE_URL, person, postgresAvailable, startFakeHina, type Person } from "./hinaHarness";
 import { ALICE, BOB, seedStandalone, SECRETS } from "./fixtures/standaloneLibrary";
 
@@ -254,4 +255,35 @@ t("the command line reports counts and never prints an address", async () => {
   const bad = await cli(args, { ...env, TARGET_DATABASE_URL: "postgres://u:sup3rsecretpw@127.0.0.1:1/x" });
   assert.equal(bad.code, 1, bad.out);
   for (const output of [dry.out, real.out, bad.out]) assert.ok(!/postgres(ql)?:\/\/|sup3rsecretpw/.test(output), output);
+});
+
+t("the Hina import entry takes a PGlite folder or a file naming the database, and reports table rows", async () => {
+  const own = await startFakeHina(); // its own database: ids are unique across the whole of Hina
+  const who = person();
+  const args = { account: "alice", targetUrl: own.databaseUrl, userId: who.userId, workspaceId: who.workspaceId };
+  const fromFolder = await importData({ ...args, source: folder, dryRun: true });
+  assert.equal(fromFolder.ok, true, fromFolder.message);
+  assert.deepEqual(fromFolder.tables!.find((row) => row.name === "games"), { name: "games", rows: 2 });
+
+  const file = path.join(folder, "..", `roninarc-source-${process.pid}.json`);
+  // Its own source: an earlier test leaves the shared one deliberately out of date.
+  const name = `import_entry_${process.pid}`;
+  await admin(HINA_TEST_DATABASE_URL, (c) => c.query(`create database ${name}`));
+  const url = new URL(HINA_TEST_DATABASE_URL);
+  url.pathname = `/${name}`;
+  await admin(url.toString(), (c) => seedStandalone((sql) => c.query(sql)));
+  writeFileSync(file, JSON.stringify({ url: url.toString() }));
+  try {
+    const real = await importData({ ...args, source: file, dryRun: false });
+    assert.equal(real.ok, true, real.message);
+    const again = await importData({ ...args, source: file, dryRun: false });
+    assert.equal(again.ok, true);
+    assert.match(again.message, /Already imported/);
+  } finally {
+    rmSync(file, { force: true });
+    await own.stop();
+    await admin(HINA_TEST_DATABASE_URL, (c) => c.query(`drop database ${name} with (force)`));
+  }
+  const missing = await importData({ ...args, source: `${file}.gone.json`, dryRun: true });
+  assert.equal(missing.ok, false);
 });

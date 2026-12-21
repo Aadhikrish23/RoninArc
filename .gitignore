@@ -22,3 +22,6 @@ backend/logs/
 
 # Release files staged for GitHub Releases (installer, APK)
 /release
+
+# Screens built for Hina (npm run build:hina)
+backend/web/
