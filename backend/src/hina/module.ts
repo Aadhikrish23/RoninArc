@@ -54,13 +54,17 @@ export async function createModule(ctx: ModuleContext): Promise<HinaModule> {
       next(error);
       return;
     }
-    req.user = { id: who.userId, name: "" };
+    req.user = { id: who.userId, name: who.displayName?.trim() ?? "" };
     runInWorkspace(who.workspaceId, next);
   });
   useDb(withoutBatching(new PrismaClient({ adapter: new PrismaPg(ctx.db.createPool(UtcPool), { schema: ctx.db.schema }) })));
 
   const router = express.Router();
   router.use(problemResponses, authMiddleware);
+  // The signed-in Hina person, for the top bar (the name Hina has for them; empty in development and test identities).
+  router.get("/me", (req, res) => {
+    res.json({ Status: "Success", Data: { name: req.user?.name ?? "" } });
+  });
   router.use("/game", library_router);
   router.use("/igdb", igdbRouter);
   router.use("/dashboard", dashboardRouter);

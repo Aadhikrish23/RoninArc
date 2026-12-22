@@ -72,6 +72,13 @@ t("every screen's list route answers, and only to a signed-in person", async (h)
   assert.match(anonymous.type, /problem\+json/);
 });
 
+t("the top bar's name is the one Hina has for the person, and empty when Hina has none", async (h) => {
+  const named = { ...person(), displayName: " Ada " } as Person;
+  assert.deepEqual((await h.call(named, "GET", "/me")).body.Data, { name: "Ada" });
+  assert.deepEqual((await h.call(alice, "GET", "/me")).body.Data, { name: "" });
+  assert.equal((await h.call(null, "GET", "/me")).status, 401);
+});
+
 t("rating a game twice keeps one review", async (h) => {
   const who = person();
   const added = await h.call(who, "POST", "/game/add", { title: "Rated Probe", tags: [], custom: true });
