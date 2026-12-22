@@ -194,6 +194,44 @@ t("the read tools answer from the library, and without the game database", async
   await assert.rejects(writeTool(who, "roninarc.set_status").propose({ game: "Nothing Like It", status: "playing" }), /not in your library/);
 });
 
+t("list_games lists the library with a status filter, a page limit and the total", async () => {
+  const who = person();
+  const add = writeTool(who, "roninarc.add_game");
+  for (const [title, status] of [["Beta Probe", "playing"], ["Alpha Probe", "plan"], ["Gamma Probe", "completed"], ["Delta Probe", "paused"], ["Epsilon Probe", "plan"]]) {
+    await add.run({ title, status });
+  }
+  const all = await readTool(who, "roninarc.list_games");
+  assert.deepEqual([all.total, all.libraryTotal, all.hasMore], [5, 5, false]);
+  assert.deepEqual(all.games.map((g: any) => g.title), ["Alpha Probe", "Beta Probe", "Delta Probe", "Epsilon Probe", "Gamma Probe"]);
+  assert.deepEqual(Object.keys(all.games[0]).sort(), ["gameId", "status", "title"]);
+
+  const planned = await readTool(who, "roninarc.list_games", { status: "plan" });
+  assert.deepEqual([planned.total, planned.libraryTotal, planned.games.map((g: any) => g.title)], [2, 5, ["Alpha Probe", "Epsilon Probe"]]);
+
+  // a page of the library: the total still counts every match
+  const first = await readTool(who, "roninarc.list_games", { limit: 2 });
+  assert.deepEqual([first.total, first.hasMore, first.games.map((g: any) => g.title)], [5, true, ["Alpha Probe", "Beta Probe"]]);
+  const last = await readTool(who, "roninarc.list_games", { limit: 2, offset: 4 });
+  assert.deepEqual([last.hasMore, last.games.map((g: any) => g.title)], [false, ["Gamma Probe"]]);
+
+  // the backlog is the app's own: planned and paused games, not the one being played or the finished one
+  const backlog = await readTool(who, "roninarc.list_games", { status: "backlog" });
+  assert.deepEqual(backlog.games.map((g: any) => g.title), ["Alpha Probe", "Delta Probe", "Epsilon Probe"]);
+  assert.equal(backlog.total, 3);
+
+  assert.deepEqual((await readTool(who, "roninarc.list_games", { status: "dropped" })).games, []);
+});
+
+t("list_games shows only the caller's own library", async () => {
+  const mine = person();
+  const theirs = person();
+  await writeTool(mine, "roninarc.add_game").run({ title: "Mine Probe" });
+  await writeTool(theirs, "roninarc.add_game").run({ title: "Theirs Probe" });
+  const listed = await readTool(mine, "roninarc.list_games");
+  assert.deepEqual([listed.total, listed.games.map((g: any) => g.title)], [1, ["Mine Probe"]]);
+  assert.equal((await readTool(person(), "roninarc.list_games")).total, 0);
+});
+
 t("a linked store resyncs as a job, and running it twice adds nothing twice", async (h) => {
   const who = person();
   assert.equal((await h.call(who, "POST", "/provider/steam/resync", {})).status, 400);

@@ -137,6 +137,26 @@
   ],
   "tools": [
     {
+      "name": "roninarc.list_games",
+      "description": "List the person's game library, optionally only one status (or their backlog), with the total count. Returns one page; ask again with offset for more.",
+      "effect": "read",
+      "risk": "auto",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": ["none", "plan", "playing", "paused", "completed", "dropped", "backlog"],
+            "description": "One status, or 'backlog' for games planned, paused or left alone while playing. Leave out for every game."
+          },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 50 },
+          "offset": { "type": "integer", "minimum": 0 }
+        }
+      },
+      "examples": ["what games are in my library", "show my backlog", "how many games do I have"]
+    },
+    {
       "name": "roninarc.search_games",
       "description": "Search for a game by name: the person's own library (with ids) and the game database.",
       "effect": "read",

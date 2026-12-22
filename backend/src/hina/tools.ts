@@ -3,6 +3,7 @@ import { isId } from "../db/ids";
 import { runInWorkspace } from "../db/workspace";
 import { matchLibraryTitle } from "../modules/ai/domains/games/context/matchLibraryTitle";
 import { closestTitle } from "../modules/ai/domains/games/conversation/TargetGrounding";
+import { isBacklog, lastTouched } from "../modules/library/backlog";
 import { recentActivityRows } from "../modules/activity/activityStore";
 import { addGameToCollections, removeGameFromAllCollections } from "../modules/collection/collectionStore";
 import igdbService from "../modules/igdb/igdbService";
@@ -95,6 +96,27 @@ export function createTools(ctx: Pick<ModuleContext, "clock">): Record<string, T
     return {
       data: { library: owned.slice(0, limit).map((g) => ({ gameId: g.id, title: g.title, status: g.progressStatus })), catalog, catalogAvailable },
       untrusted: ["library[].title", "catalog[].title", "catalog[].genres"],
+    };
+  });
+
+  const listGames = read(async (userId, { status, limit = 20, offset = 0 }) => {
+    const library = await userGameRows(userId);
+    // "backlog" is the app's own idea of it (planned, paused, or playing but left alone), not a stored status.
+    const touched = status === "backlog" ? await lastTouched(userId) : new Map<string, Date>();
+    const now = ctx.clock();
+    const matching = library
+      .filter((g) => (status === undefined ? true : status === "backlog" ? isBacklog({ ...g, _id: g.id }, touched, now) : g.progressStatus === status))
+      .sort((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
+    const page = matching.slice(offset, offset + limit);
+    return {
+      data: {
+        total: matching.length,
+        libraryTotal: library.length,
+        offset,
+        hasMore: offset + page.length < matching.length,
+        games: page.map((g) => ({ gameId: g.id, title: g.title, status: g.progressStatus })),
+      },
+      untrusted: ["games[].title"],
     };
   });
 
@@ -272,6 +294,7 @@ export function createTools(ctx: Pick<ModuleContext, "clock">): Record<string, T
   const launchGame: WriteTool = { effect: "write", propose: noDesktop, confirm: noDesktop };
 
   return {
+    "roninarc.list_games": listGames,
     "roninarc.search_games": searchGames,
     "roninarc.recent_activity": recentActivity,
     "roninarc.suggest_next": suggestNext,

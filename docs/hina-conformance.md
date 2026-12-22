@@ -12,7 +12,7 @@ Hina repo at `2dec4fa`, read only; nothing in `E:\Hina` was changed.
 | 3. `createModule(ctx)` | Done: `backend/src/hina.ts`, `backend/src/hina/`. Config through `ctx.config`. No Sentry DSN key: the host owns error reporting. |
 | 4. One-time import | Engine and developer CLI done (`backend/src/hina/importLibrary.ts`, `importCli.ts`). **No trigger yet**: the launcher will ask once, then run it in the background (owner's decision). |
 | 4b. Phone | Deferred: needs a cloud Hina the phone can reach. |
-| 5. Tools | Done: the eight tools. `launch_game` is declared desktop-only and only refuses. |
+| 5. Tools | Done: the nine tools (`list_games` added 2026-12-22). `launch_game` is declared desktop-only and only refuses. |
 | 6. Background work | Done: store resync is a `ctx.jobs` job per workspace. PC scan stays outside the router. |
 | 7. Frontend plugin and fixture | Done: every screen, built by `npm run build:hina` in `frontend/` into `backend/web/dist/` (not committed). |
 
