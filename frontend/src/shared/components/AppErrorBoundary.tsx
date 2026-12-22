@@ -1,6 +1,7 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { Box, Button, Code, Heading, HStack, Text, VStack } from "@chakra-ui/react";
 import { captureException } from "../logging/clientLogger";
+import { host } from "../runtime/host";
 
 interface State {
   error: Error | null;
@@ -37,7 +38,7 @@ export default class AppErrorBoundary extends Component<{ children: ReactNode },
             <Button
               variant="ghost"
               onClick={() => {
-                window.location.hash = "#/library";
+                host.openPath("/library");
                 this.setState({ error: null });
               }}
             >

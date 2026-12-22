@@ -1,3 +1,4 @@
+import { scopedKey } from "../../../shared/workspaceContext";
 import { IntentPlan } from "../intent/IntentPlan";
 
 interface PendingConfirmation {
@@ -23,18 +24,18 @@ class PendingConfirmationStore {
   private readonly pending = new Map<string, PendingConfirmation>();
 
   put(userId: string, value: Omit<PendingConfirmation, "expiresAt">) {
-    this.pending.set(userId, { ...value, expiresAt: Date.now() + TTL_MS });
+    this.pending.set(scopedKey(userId), { ...value, expiresAt: Date.now() + TTL_MS });
   }
 
   has(userId: string): boolean {
-    const value = this.pending.get(userId);
+    const value = this.pending.get(scopedKey(userId));
     return !!value && value.expiresAt > Date.now();
   }
 
   /** Returns and clears the pending action, if it hasn't expired. */
   take(userId: string): PendingConfirmation | null {
-    const value = this.pending.get(userId);
-    this.pending.delete(userId);
+    const value = this.pending.get(scopedKey(userId));
+    this.pending.delete(scopedKey(userId));
     return value && value.expiresAt > Date.now() ? value : null;
   }
 }

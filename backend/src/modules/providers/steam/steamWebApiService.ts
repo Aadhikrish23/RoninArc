@@ -1,8 +1,9 @@
 import axios from "axios";
 import AppError from "../../../shared/errors/AppError";
+import { get } from "../../../shared/config";
 
 // Overridable so the packaged app can go through the keygate proxy instead of holding a Steam key.
-const STEAM_API_BASE = (process.env.STEAM_API_BASE || "https://api.steampowered.com").replace(/\/+$/, "");
+const steamApiBase = () => (get("STEAM_API_BASE") || "https://api.steampowered.com").replace(/\/+$/, "");
 
 export interface SteamOwnedGame {
   appid: number;
@@ -21,7 +22,7 @@ export interface SteamPlayerSummary {
 }
 
 function getApiKey(): string {
-  const key = process.env.STEAM_API_KEY;
+  const key = get("STEAM_API_KEY");
   if (!key) {
     throw new AppError(
       "Steam sync is not configured: STEAM_API_KEY is missing from the backend environment. Get a free key at https://steamcommunity.com/dev/apikey",
@@ -39,7 +40,7 @@ function getApiKey(): string {
  * a distinct, actionable error rather than "no games found."
  */
 const getOwnedGames = async (steamId64: string): Promise<SteamOwnedGame[]> => {
-  const response = await axios.get(`${STEAM_API_BASE}/IPlayerService/GetOwnedGames/v1/`, {
+  const response = await axios.get(`${steamApiBase()}/IPlayerService/GetOwnedGames/v1/`, {
     params: {
       key: getApiKey(),
       steamid: steamId64,
@@ -64,7 +65,7 @@ const getOwnedGames = async (steamId64: string): Promise<SteamOwnedGame[]> => {
 };
 
 const getPlayerSummary = async (steamId64: string): Promise<SteamPlayerSummary | null> => {
-  const response = await axios.get(`${STEAM_API_BASE}/ISteamUser/GetPlayerSummaries/v2/`, {
+  const response = await axios.get(`${steamApiBase()}/ISteamUser/GetPlayerSummaries/v2/`, {
     params: {
       key: getApiKey(),
       steamids: steamId64,

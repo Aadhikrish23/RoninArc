@@ -1,8 +1,8 @@
 import { db } from "../../db/client";
-import { isId, newId } from "../../db/ids";
+import { isId, isUserId, newId } from "../../db/ids";
 import { touch } from "../../db/touch";
 import { workspaceIdFor } from "../../db/workspace";
-import { isUniqueViolation } from "../auth/userStore";
+import { isUniqueViolation } from "../../db/errors";
 import activityService from "../activity/activityService";
 import { gameExists, gameTitleOf, withGameList } from "../library/gameStore";
 import {
@@ -211,7 +211,7 @@ const updateCollection = async (
     throw new Error(DUPLICATE_NAME);
   }
 
-  if (!isId(collectionId) || !isId(userId)) {
+  if (!isId(collectionId) || !isUserId(userId)) {
     throw new Error("Collection not found");
   }
 

@@ -14,7 +14,7 @@ import {
   Button,
 } from "@chakra-ui/react";
 import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useNavigationType } from "react-router-dom";
+import { useNavigationType } from "../../../shared/runtime/router";
 import { FiFilter, FiGrid, FiList } from "react-icons/fi";
 
 import GameCard from "../components/GameCard";

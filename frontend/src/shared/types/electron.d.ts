@@ -41,6 +41,10 @@ declare global {
       /** Pick a game's folder; `best` is its program when that's clear, else choose from `others`. */
       selectGameFolder?: (title: string) => Promise<{ best: string | null; others: string[] } | null>;
 
+      /** Hina asked for a game to start: one that came before this screen was ready (or null), then each one as it comes. Only on RoninArc's window on Hina. */
+      takeHinaLaunch?: () => Promise<string | null>;
+      onHinaLaunch?: (callback: (gameId: string) => void) => () => void;
+
       launchGame: (gameId: string, exePath: string) => Promise<boolean | "refused" | "cancelled">;
 
       /** Does the saved launch path still exist? (Launcher links count as existing.) */
@@ -58,6 +62,8 @@ declare global {
       getGameSessions?: () => Promise<{ running: string[]; ended: { gameId: string; endedAt: string }[] }>;
       gameEndSaved?: (gameId: string, endedAt: string) => Promise<void>;
       finishGameSession?: (gameId: string) => Promise<unknown>;
+      /** Is this game really still running? (Looks now; a game that has closed has its session ended.) Older desktop builds lack it. */
+      checkGameRunning?: (gameId: string) => Promise<boolean>;
 
       /** Every app id the signed-in Steam store session says the account owns ([] if not signed in). Older desktop builds lack it. */
       getSteamOwnedAppIds?: () => Promise<number[]>;

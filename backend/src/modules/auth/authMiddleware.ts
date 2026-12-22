@@ -1,9 +1,10 @@
-import type { Request, Response, NextFunction } from "express";
+import type { Request, Response, NextFunction, RequestHandler } from "express";
 import jwt from "jsonwebtoken";
 import AppError from "../../shared/errors/AppError";
 import { moduleLogger } from "../../shared/logging/logger";
 import { attachUserToRequestContext } from "../../shared/logging/requestLogger";
 import { isCloud } from "../../shared/runtimeMode";
+import { get } from "../../shared/config";
 import { tokensValidAfter } from "./tokenCutoff";
 
 const log = moduleLogger("auth");
@@ -13,7 +14,7 @@ interface JwtPayload {
   iat?: number;
 }
 
-const authMiddleware = (req: Request, res: Response, next: NextFunction) => {
+const ownTokens = (req: Request, res: Response, next: NextFunction) => {
   
 
   const authHeader = req.headers.authorization;
@@ -26,7 +27,7 @@ const authMiddleware = (req: Request, res: Response, next: NextFunction) => {
   const token = authHeader.split(" ")[1];
  
 
-  const JWT_SECRET = process.env.JWT_SECRET;
+  const JWT_SECRET = get("JWT_SECRET");
  
 
   if (!JWT_SECRET) {
@@ -53,5 +54,15 @@ const authMiddleware = (req: Request, res: Response, next: NextFunction) => {
     return next(new AppError("Invalid or expired token", 401));
   }
 };
+
+let authenticator: RequestHandler = ownTokens;
+
+/** A host that signs people in itself sets `req.user` with its own check; `null` goes back to this app's tokens. */
+export function useAuthenticator(next: RequestHandler | null): void {
+  authenticator = next ?? ownTokens;
+}
+
+/** What every route mounts: looks the check up per request, so it can be replaced after the routes are built. */
+const authMiddleware = (req: Request, res: Response, next: NextFunction) => authenticator(req, res, next);
 
 export default authMiddleware;

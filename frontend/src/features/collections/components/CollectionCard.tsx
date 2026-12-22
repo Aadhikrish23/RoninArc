@@ -1,5 +1,5 @@
 import { Box, Flex, Heading, Icon, Image, Text } from "@chakra-ui/react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate } from "../../../shared/runtime/router";
 import { FiLayers } from "react-icons/fi";
 
 import type { Collection } from "../types/collection";

@@ -1,5 +1,5 @@
 import { db } from "../../db/client";
-import { isId, newId } from "../../db/ids";
+import { isId, isUserId, newId } from "../../db/ids";
 import { touch } from "../../db/touch";
 import { workspaceIdFor } from "../../db/workspace";
 import { findGameRow, gamesByIds, withGame } from "../library/gameStore";
@@ -164,14 +164,14 @@ const addPastPlay = async (userId: string, gameId: string, minutes: number, when
 };
 
 const listPastPlay = async (userId: string, gameId: string) => {
-  if (!isId(userId) || !isId(gameId)) return [];
+  if (!isUserId(userId) || !isId(gameId)) return [];
   const rows = await db().playSession.findMany({ where: { userId, gameId, manual: true }, orderBy: [{ startedAt: "desc" }, { id: "desc" }] });
   return rows.map(sessionJson);
 };
 
 /** True when the entry was there and is gone (its deletion is recorded for sync). */
 const deletePastPlay = async (userId: string, gameId: string, sessionId: string) => {
-  if (!isId(userId) || !isId(gameId) || !isId(sessionId)) return false;
+  if (!isUserId(userId) || !isId(gameId) || !isId(sessionId)) return false;
   const { count } = await db().playSession.deleteMany({ where: { id: sessionId, userId, gameId, manual: true } });
   return count > 0;
 };

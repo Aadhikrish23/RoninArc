@@ -25,8 +25,14 @@ reportRegistryConsistency(
   checkRegistryConsistency(capabilityRegistry, toolRegistry, toolMapper, toolMetadataRegistry),
 );
 
-const provider: AIProvider =
-  AIConfig.aiProvider === "nvidia" ? new NvidiaNimProvider() : new OllamaProvider();
+// Picked on each call, so the configured provider does not have to be known when this file is imported.
+const ollama = new OllamaProvider();
+const nvidia = new NvidiaNimProvider();
+const current = (): AIProvider => (AIConfig.aiProvider === "nvidia" ? nvidia : ollama);
+const provider: AIProvider = {
+  plan: (request, context, capabilities) => current().plan(request, context, capabilities),
+  answer: (question, context) => current().answer(question, context),
+};
 const executor = new ActionExecutor(toolRegistry);
 const contextBuilder = new ContextBuilder(contextRegistry);
 

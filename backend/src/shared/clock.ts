@@ -1,3 +1,4 @@
+import { get } from "./config";
 import { isCloud } from "./runtimeMode";
 
 /**
@@ -6,9 +7,10 @@ import { isCloud } from "./runtimeMode";
  * only when the process is neither RoninArc Cloud nor the packaged app (main.js starts the backend with ELECTRON_EMBEDDED=1), whatever
  * else is in the environment, like the other test hooks (see db/e2eHook.ts). A released app can never be skewed.
  */
-export function testClockOffsetMs(env: NodeJS.ProcessEnv = process.env): number {
-  if (env.CLOUD_MODE === "true" || env.ELECTRON_EMBEDDED === "1") return 0;
-  const raw = env.RONINARC_TEST_CLOCK_OFFSET_MS;
+export function testClockOffsetMs(env?: NodeJS.ProcessEnv): number {
+  const read = env ? (key: string) => env[key] : get;
+  if (read("CLOUD_MODE") === "true" || read("ELECTRON_EMBEDDED") === "1") return 0;
+  const raw = read("RONINARC_TEST_CLOCK_OFFSET_MS");
   if (raw === undefined || raw.trim() === "") return 0;
   const ms = Number(raw);
   return Number.isFinite(ms) ? Math.trunc(ms) : 0;

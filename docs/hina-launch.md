@@ -1,0 +1,64 @@
+# RoninArc and the installed Hina (launch plan L5): report
+
+Date: 2026-12-20, updated 2026-12-21. Branch `feat/hina-module` (not pushed, not merged). Instruction: `E:\Hina\docs\module-guides\launch-integration.md`.
+Nothing in `E:\Hina` was changed. Every run used a throwaway Hina data folder, a made-up library and test accounts.
+
+## What was built
+| Instruction | RoninArc |
+|---|---|
+| 1. Package | `node backend/scripts/pack-hina.mjs` stages `release/hina/roninarc`; then `hina module pack`. |
+| 2. Importer entry | `backend/src/hina/importEntry.ts` (`importData`), a wrapper over `importLibrary`. |
+| 3. Sign-in client | `roninarc-desktop`, redirect `http://127.0.0.1:47615/hina/callback` (nothing listens; the window is stopped there). |
+| 4. Launch in Hina mode | `desktop/services/hinaLaunch.js` (CommonJS copy of `local-launch`), `hinaMode.js`, wired in `desktop/main.js`. |
+| 5. First move | Asked once; then the command is shown, with "Copy the command". |
+
+## Results
+- **Package:** `roninarc-3.0.5.hinapkg`, 11.7 MB (36 MB unpacked: PGlite 27 MB, server 7.8 MB, screens 1.5 MB).
+- **Install** (built Hina, `dist\hina-win`): `installed roninarc 3.0.5. It loads at the next start.`; the host log shows 2 migrations and `module mounted`.
+- **Import dry run**, made-up library (PGlite folder): passed, 11 rows across 8 tables, nothing written. The real run imported them; a second run was refused.
+- **Packaged app** (`win-unpacked`, own data folder, offline): signs in once and opens `/app/roninarc` with no server or database of its own;
+  the next start needs no window. With an existing PC library and an empty Hina it asked, showed the command, the import ran from the
+  running app's Postgres, and the next start used Hina with the moved game.
+- **Hina conformance kit:** 21 passed, 0 failed, 11 skipped.
+
+## What did not fit
+1. **The source is a file, not an address.** The PC database has a password and a new port at each start, so the app writes
+   `hina-import-source.json` in its data folder (removed on quit) and `--source` points at it. RoninArc must stay open while the import runs.
+2. **The product cannot start the import.** The person has to run `hina stop` and the command. A `POST /hina/imports/<id>` would remove that.
+3. **No desktop features in Hina mode** (fixed in sprint 5, below): Hina's window used to load without RoninArc's preload, because every module's page would get those calls.
+4. **Updates:** they still download and install on quit, but the "update required" pop-up is part of RoninArc's own screens and is not shown.
+5. `hina module import` crashed when its input closed at the `y/N` question (reported; Hina says fixed 2026-12-21, not rechecked here).
+6. Closing the sign-in window, or "Keep it here", is remembered. To be asked again, delete `hina.json` in RoninArc's data folder.
+
+## Not done or not checked
+- No real data imported. A dry run on a copy of real data passed (below).
+- Waking a stopped Hina from the real app works. The Hina installer itself was not used.
+- "Hina unavailable, using the local library" (shown in the window title) is covered by tests only.
+
+## Hina's check and Sprint 1 (2026-12-21)
+- **Launch helper:** the default wait is now 90 s, as in Hina's helper (a first start can take about 40 s; 30 s fell back to standalone).
+- **`displayName`:** added to our copy of `AuthInfo`. Nothing in RoninArc greets anyone with "there" or by name, so no wording changed.
+- **Extensions:** RoninArc's migrations create none, so it needs no extra Postgres extension.
+
+## Dry run on a copy of the owner's library (2026-12-21)
+A copy of the PC database (app closed), a fresh throwaway Hina (built app), the 3.0.5 package: `installed roninarc 3.0.5.`, then
+`Dry run passed, nothing written.` 319 games, 3 collections, 274 Epic ownerships, 17 play sessions, 2 reviews, 453 activities,
+3 recommendation feedbacks, 0 notes. Left behind by design: tombstones, cloud sync links, refresh tokens and the old workspace.
+The library has two accounts, so `--account` was needed. The command the app showed did not include it; fixed the same day: it now names the account signed in to RoninArc (a placeholder when nobody is).
+The copy was deleted afterwards.
+
+## Open from Hina and start games (sprint 5, 2026-12-22)
+Guide: Hina's `open-and-launch` sprint (`E:\Hina\docs\superpowers\specs\2026-12-22-open-and-launch-design.md`). Branch `feat/hina-module`, not pushed.
+- **Registration:** at every start of the installed app, `services/hinaLaunch.js` `registerApp` writes `apps\roninarc.json` (`{ "exe": process.execPath }`) in Hina's data folder when `runtime.json` is there (`HINA_DATA_DIR` wins). Never in a development build.
+- **`--hina-launch=<gameId>`:** read on the first start and from `second-instance`. Only `^[A-Za-z0-9_-]{1,64}$` is acted on. On Hina the id goes to RoninArc's own screen (not fetched in the main process): the screen starts the game through the same path as the assistant's "launch", so the saved path and its checks, the "Run this program?" question and play tracking all run. A request that comes before the screen is ready waits until it asks (`hina:take-launch`). Not on Hina (local library, signed out): a message, nothing started.
+- **Module:** `roninarc.launch_game` is real. `ModuleContext.desktop` (optional) added to the contract copy. The proposal refuses with "Set its location in RoninArc first" (no path, no installed store program), "Open RoninArc once" (`desktop.ready()` false) or, with no `desktop` at all, "only from Hina on your own PC". "Start <title>". Confirm calls `desktop.open({ launch: gameId })` and says RoninArc was *asked*. No undo.
+- **Desktop features in Hina mode:** the Hina window now has the preload. It may show only `/app/roninarc` (`will-navigate`, `will-redirect` and in-page route changes are turned back), and every IPC request is checked against Hina's address **and** the path `/app/roninarc` or below (`ipcGuards.isHinaAppUrl`; `/app/akiba`, `/`, `/app/roninarcs`, `..` tricks and look-alike addresses are refused, tests in `desktop-ipc-guards.spec.ts`). In the screens `host.thisPc`, `storeConnect` and `hinaLaunch` are on only when the desktop bridge is there; in a browser nothing changed.
+- **Tried (unpacked build, throwaway Hina, made-up game, offline):** the entry is written with this build's path; the Hina window has the desktop bridge; a route change to `/app/akiba` is turned back; `RoninArc.exe --hina-launch=<id>` while running and as the first start both asked "Run this program?", launched the game, tracked it and logged "Launched"; on a PC without Hina the same request showed the message and started nothing.
+- **Not tried:** a real game; Steam or Epic sign-in and the PC scan inside Hina (the screens are on, the backend side is the standalone one, not run against real stores); "launch <game>" typed to Hina with a yes (Hina's half, not run here); the installed Hina on this PC.
+- **Still standalone-only:** cloud sync, the phone, the forced-update pop-up.
+
+### Fix: launch dropped on a cold start after an unfinished session (2026-12-22, found by Hina)
+Launch from Hina, quit RoninArc while the game runs, close the game, launch again from Hina: RoninArc saved the old session but the new game never started (a second try worked).
+- **Cause:** the app keeps a closed game as "running" for a few checks (and after a restart, until the first ones). The launch path trusted that list and answered "That game is already running", so the request was dropped.
+- **Fix:** before starting, the screen asks the app to look at the running programs now (`sessions:check-running`, `sessionWatch.releaseIfGone`). A game that is gone has its session ended at its last-seen time and the new start goes ahead; one that really runs, or was started a moment ago, still says "already running". The change is in the screens too, so it needs the rebuilt package.
+- **Tried (unpacked app, throwaway Hina, probe program):** start from Hina, quit the app, close the game, start again from Hina with a cold start: the old session ended, a new one opened and the game ran. With the old package the same steps reproduced the bug (no start, old session saved by the normal check).

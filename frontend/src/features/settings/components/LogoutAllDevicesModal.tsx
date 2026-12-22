@@ -5,7 +5,7 @@ import {
 } from "@chakra-ui/react";
 
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate } from "../../../shared/runtime/router";
 
 import settingsApi from "../api/settingsApi";
 import { useAuth } from "../../auth/context/AuthContext";

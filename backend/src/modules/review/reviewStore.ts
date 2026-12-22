@@ -1,6 +1,6 @@
 import type { Prisma, Review } from "../../generated/prisma/client";
 import { db } from "../../db/client";
-import { isId } from "../../db/ids";
+import { isId, isUserId } from "../../db/ids";
 import { withGame } from "../library/gameStore";
 
 /** One row of the reviews table, as Prisma returns it. */
@@ -21,13 +21,13 @@ export function reviewJson(row: ReviewRow) {
 
 /** The user's review of one game; null when there is none (or an id is not an id). */
 export function findReviewRow(userId: string, gameId: unknown): Promise<ReviewRow | null> {
-  if (!isId(userId) || !isId(gameId)) return Promise.resolve(null);
+  if (!isUserId(userId) || !isId(gameId)) return Promise.resolve(null);
   return db().review.findFirst({ where: { userId, gameId } });
 }
 
 /** Whether the user has reviewed this game. */
 export async function hasReview(userId: string, gameId: unknown): Promise<boolean> {
-  if (!isId(userId) || !isId(gameId)) return false;
+  if (!isUserId(userId) || !isId(gameId)) return false;
   return (await db().review.count({ where: { userId, gameId } })) > 0;
 }
 
@@ -36,7 +36,7 @@ export async function hasReview(userId: string, gameId: unknown): Promise<boolea
  * game is gone), the way a populated query gave them. Oldest first unless `orderBy` says otherwise.
  */
 export async function reviewsWithGame(userId: string, args: { orderBy?: Prisma.ReviewOrderByWithRelationInput[]; take?: number } = {}) {
-  if (!isId(userId)) return [];
+  if (!isUserId(userId)) return [];
   const rows = await db().review.findMany({
     where: { userId },
     orderBy: args.orderBy ?? [{ createdAt: "asc" }, { id: "asc" }],

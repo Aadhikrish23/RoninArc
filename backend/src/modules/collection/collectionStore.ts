@@ -1,6 +1,6 @@
 import type { Collection } from "../../generated/prisma/client";
 import { db, type Db } from "../../db/client";
-import { isId } from "../../db/ids";
+import { isId, isUserId } from "../../db/ids";
 import { pcNow } from "../../shared/clock";
 
 /** One row of the collections table, as Prisma returns it. */
@@ -30,19 +30,19 @@ export const withCollectionId = <T extends { id: string }>(row: T): T & { _id: s
 
 /** The user's collection with this id; null when there is none (or an id is not an id). */
 export function findCollectionRow(userId: string, collectionId: unknown): Promise<CollectionRow | null> {
-  if (!isId(userId) || !isId(collectionId)) return Promise.resolve(null);
+  if (!isUserId(userId) || !isId(collectionId)) return Promise.resolve(null);
   return db().collection.findFirst({ where: { id: collectionId, userId } });
 }
 
 /** The user's collection with exactly this name; null when there is none. */
 export function findCollectionByName(userId: string, name: string): Promise<CollectionRow | null> {
-  if (!isId(userId)) return Promise.resolve(null);
+  if (!isUserId(userId)) return Promise.resolve(null);
   return db().collection.findFirst({ where: { userId, name }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
 }
 
 /** Every collection of the user, oldest first, or newest first with `newestFirst`. */
 export function userCollectionRows(userId: string, newestFirst = false): Promise<CollectionRow[]> {
-  if (!isId(userId)) return Promise.resolve([]);
+  if (!isUserId(userId)) return Promise.resolve([]);
   const dir = newestFirst ? "desc" : "asc";
   return db().collection.findMany({ where: { userId }, orderBy: [{ createdAt: dir }, { id: dir }] });
 }
@@ -84,7 +84,7 @@ export async function removeGameFromAllCollections(userId: string, gameId: strin
 /** Adds `gameId` (at the end, if it is not there yet) to each of these collections of the user. */
 export async function addGameToCollections(userId: string, collectionIds: string[], gameId: string): Promise<void> {
   const ids = collectionIds.filter(isId);
-  if (ids.length === 0 || !isId(userId)) return;
+  if (ids.length === 0 || !isUserId(userId)) return;
   await db().collection.updateMany({
     where: { id: { in: ids }, userId, NOT: { gameIds: { has: gameId } } },
     data: { gameIds: { push: gameId }, updatedAt: pcNow() },

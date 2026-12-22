@@ -14,9 +14,9 @@ import { ArrowBackIcon } from "@chakra-ui/icons";
 import { Button } from "@chakra-ui/react";
 
 import Crumbs from "../../../shared/components/Crumbs";
-import { useNavigate } from "react-router-dom";
+import { useNavigate } from "../../../shared/runtime/router";
 
-import { useLocation, useParams } from "react-router-dom";
+import { useLocation, useParams } from "../../../shared/runtime/router";
 import { keyframes } from "@emotion/react";
 
 import { useGameDetails } from "../hooks/useGameDetails";

@@ -1,3 +1,4 @@
+import { scopedKey } from "../../../../../shared/workspaceContext";
 import { db } from "../../../../../db/client";
 import { touch } from "../../../../../db/touch";
 import { findGameRow, insertGames, updateGameRow, withMongoId, type GameInsert } from "../../../../library/gameStore";
@@ -138,9 +139,9 @@ const olderChanges = new Map<string, LastChange[]>();
 const HISTORY = 10;
 
 export function rememberChange(userId: string, change: LastChange) {
-  const previous = lastChanges.get(userId);
-  if (previous) olderChanges.set(userId, [previous, ...(olderChanges.get(userId) ?? [])].slice(0, HISTORY));
-  lastChanges.set(userId, change);
+  const previous = lastChanges.get(scopedKey(userId));
+  if (previous) olderChanges.set(scopedKey(userId), [previous, ...(olderChanges.get(scopedKey(userId)) ?? [])].slice(0, HISTORY));
+  lastChanges.set(scopedKey(userId), change);
 }
 
 const touches = (change: LastChange, pick: (title: string) => boolean) =>
@@ -153,8 +154,8 @@ const touches = (change: LastChange, pick: (title: string) => boolean) =>
  * the player would expect it to undo the newer thing.
  */
 export function forgetChange(userId: string) {
-  const change = lastChanges.get(userId);
-  if (change) lastChanges.set(userId, { ...change, untrackedAfter: true });
+  const change = lastChanges.get(scopedKey(userId));
+  if (change) lastChanges.set(scopedKey(userId), { ...change, untrackedAfter: true });
 }
 
 /** Does the plan change anything undo can't restore? */
@@ -176,7 +177,7 @@ export function changeBehindUntracked(userId: string): string[] {
 }
 
 function recentChange(userId: string): LastChange | undefined {
-  const change = lastChanges.get(userId);
+  const change = lastChanges.get(scopedKey(userId));
   return change && Date.now() - change.at.getTime() < UNDO_WINDOW_MS ? change : undefined;
 }
 
@@ -200,7 +201,7 @@ export async function undoLastChange(userId: string, only?: string): Promise<str
   // Naming the game reaches past later changes (and a later rename) to the one that touched it;
   // a plain "undo" is only ever the latest change.
   const latest = only ? recentChange(userId) : lastChange(userId);
-  const older = (olderChanges.get(userId) ?? []).filter((c) => Date.now() - c.at.getTime() < UNDO_WINDOW_MS);
+  const older = (olderChanges.get(scopedKey(userId)) ?? []).filter((c) => Date.now() - c.at.getTime() < UNDO_WINDOW_MS);
   let change = latest;
   if (only) {
     // "undo the minecraft change" after Minecraft was also put in a collection: that later change
@@ -229,10 +230,10 @@ export async function undoLastChange(userId: string, only?: string): Promise<str
     ? { ...change, games: keptGames, adding: keptAdding, collections: collectionsBefore ? undefined : change.collections }
     : undefined;
   if (isLatest) {
-    if (rest) lastChanges.set(userId, rest);
-    else lastChanges.delete(userId);
+    if (rest) lastChanges.set(scopedKey(userId), rest);
+    else lastChanges.delete(scopedKey(userId));
   } else {
-    olderChanges.set(userId, (olderChanges.get(userId) ?? []).flatMap((c) => (c === change ? (rest ? [rest] : []) : [c])));
+    olderChanges.set(scopedKey(userId), (olderChanges.get(scopedKey(userId)) ?? []).flatMap((c) => (c === change ? (rest ? [rest] : []) : [c])));
   }
   const done: string[] = [];
 

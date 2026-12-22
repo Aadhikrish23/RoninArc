@@ -1,21 +1,23 @@
 import path from "node:path";
 import util from "node:util";
 import pino from "pino";
+import { get } from "../config";
 import { DailyFileStream } from "./dailyFileStream";
 import { requestContext } from "./requestContext";
 
-const isProduction = process.env.NODE_ENV === "production";
-const level = process.env.LOG_LEVEL || (isProduction ? "info" : "debug");
-
 // backend/logs both from src/ (ts-node) and dist/ (compiled) -- the packaged
 // desktop app overrides this with a folder under the user's app-data dir.
-export const LOG_DIR = process.env.LOG_DIR || path.resolve(__dirname, "../../../logs");
+export const logDir = () => get("LOG_DIR") || path.resolve(__dirname, "../../../logs");
 
-export const appLogFile = new DailyFileStream(
-  LOG_DIR,
-  "app",
-  Number(process.env.LOG_RETENTION_DAYS) || 14,
-);
+// Built on first use (as is the logger below), so the configuration source is in place before anything is read or created.
+let file: DailyFileStream | null = null;
+const logFile = () => (file ??= new DailyFileStream(logDir(), "app", Number(get("LOG_RETENTION_DAYS")) || 14));
+
+export const appLogFile = {
+  write: (line: string) => logFile().write(line),
+  currentFile: () => logFile().currentFile(),
+  end: () => file?.end(),
+};
 
 const LEVEL_LABEL: Record<number, string> = { 10: "TRACE", 20: "DEBUG", 30: "INFO", 40: "WARN", 50: "ERROR", 60: "FATAL" };
 const OMIT_FROM_CONSOLE = new Set(["level", "time", "msg", "service", "pid", "hostname"]);
@@ -25,7 +27,7 @@ const OMIT_FROM_CONSOLE = new Set(["level", "time", "msg", "service", "pid", "ho
 // to detect "Server is up and running".
 const consoleStream = {
   write(line: string) {
-    if (process.env.LOG_FORMAT === "json") {
+    if (get("LOG_FORMAT") === "json") {
       process.stdout.write(line);
       return;
     }
@@ -100,22 +102,90 @@ export function scrubSecrets(text: string): string {
     .replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g, "[REDACTED-JWT]");
 }
 
-export const logger = pino(
-  {
-    level,
-    base: { service: "roninarc-backend" },
-    timestamp: pino.stdTimeFunctions.isoTime,
-    redact: { paths: REDACT_PATHS, censor: "[REDACTED]" },
-    mixin() {
-      const ctx = requestContext.getStore();
-      return ctx ? { requestId: ctx.requestId, ...(ctx.userId ? { userId: ctx.userId } : {}) } : {};
+function buildPino() {
+  const level = get("LOG_LEVEL") || (get("NODE_ENV") === "production" ? "info" : "debug");
+  return pino(
+    {
+      level,
+      base: { service: "roninarc-backend" },
+      timestamp: pino.stdTimeFunctions.isoTime,
+      redact: { paths: REDACT_PATHS, censor: "[REDACTED]" },
+      mixin() {
+        const ctx = requestContext.getStore();
+        return ctx ? { requestId: ctx.requestId, ...(ctx.userId ? { userId: ctx.userId } : {}) } : {};
+      },
     },
-  },
-  pino.multistream([
-    { level: level as pino.Level, stream: appLogFile },
-    { level: level as pino.Level, stream: consoleStream },
-  ]),
-);
+    pino.multistream([
+      { level: level as pino.Level, stream: appLogFile },
+      { level: level as pino.Level, stream: consoleStream },
+    ]),
+  );
+}
+
+const LEVELS = ["trace", "debug", "info", "warn", "error", "fatal"] as const;
+type Level = (typeof LEVELS)[number];
+type Sink = Record<Level, (...args: any[]) => void> & { child(bindings: Record<string, unknown>): Sink };
+export type AppLogger = Record<Level, pino.LogFn> & { child(bindings: Record<string, unknown>): AppLogger };
+
+/** The host's logger, as the Hina module contract gives it (message first, then fields). */
+export interface HostLogger {
+  info(message: string, fields?: Record<string, unknown>): void;
+  warn(message: string, fields?: Record<string, unknown>): void;
+  error(message: string, fields?: Record<string, unknown>): void;
+  child(fields: Record<string, unknown>): HostLogger;
+}
+
+/** pino-style calls (`(fields, message)` or `(message)`) on a host logger. Debug lines are dropped; messages are scrubbed. */
+function hostSink(host: HostLogger): Sink {
+  const forward = (method: "info" | "warn" | "error") => (first: unknown, second?: string) => {
+    if (typeof first === "string") return host[method](scrubSecrets(first));
+    const { err, ...fields } = (first ?? {}) as Record<string, unknown>;
+    if (err) fields.error = scrubSecrets(err instanceof Error ? err.message : String(err));
+    host[method](scrubSecrets(second ?? ""), fields);
+  };
+  const silent = () => undefined;
+  return {
+    trace: silent,
+    debug: silent,
+    info: forward("info"),
+    warn: forward("warn"),
+    error: forward("error"),
+    fatal: forward("error"),
+    child: (bindings) => hostSink(host.child(bindings)),
+  };
+}
+
+let root: Sink | null = null;
+const rootSink = () => (root ??= buildPino() as unknown as Sink);
+
+/** Sends everything the backend logs to the host's logger instead of this app's own files and console. */
+export function useHostLogger(host: HostLogger): void {
+  root = hostSink(host);
+}
+
+/** A logger that looks up where it writes when it is used, so loggers made at import time follow `useHostLogger`. */
+function lazyLogger(sink: () => Sink): AppLogger {
+  const facade = Object.fromEntries(
+    LEVELS.map((level) => [
+      level,
+      (...args: unknown[]) => {
+        const target = sink();
+        target[level](...args);
+      },
+    ]),
+  ) as unknown as AppLogger;
+  facade.child = (bindings) => {
+    let made: { from: Sink; child: Sink } | null = null;
+    return lazyLogger(() => {
+      const from = sink();
+      if (made?.from !== from) made = { from, child: from.child(bindings) };
+      return made.child;
+    });
+  };
+  return facade;
+}
+
+export const logger = lazyLogger(rootSink);
 
 export const moduleLogger = (module: string) => logger.child({ module });
 

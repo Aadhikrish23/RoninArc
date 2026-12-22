@@ -1,5 +1,6 @@
 import { db } from "../../db/client";
 import { isId } from "../../db/ids";
+import { isUniqueViolation } from "../../db/errors";
 import { forgetWorkspace } from "../../db/workspace";
 
 /** One account row, as Prisma returns it (`id` is the 24-hex id every other collection's `userId` refers to). */
@@ -30,8 +31,7 @@ export function findUserByUsername(username: string) {
   return db().user.findUnique({ where: { username: username.trim().toLowerCase() } });
 }
 
-/** Whether Prisma refused a write because a unique index already has the value. */
-export const isUniqueViolation = (error: unknown): boolean => (error as { code?: string } | null)?.code === "P2002";
+export { isUniqueViolation };
 
 /**
  * Removes the account's own rows: the account, its sign-in tokens and reset links, its personal workspace, and the data it
@@ -98,7 +98,12 @@ function reviveDates<T extends Record<string, unknown>>(value: T): T {
 /** The user's linked game accounts. A provider that is not linked is absent (never an empty object). */
 export async function readProviders(userId: string): Promise<Providers> {
   const user = await findUserById(userId);
-  const raw = (user?.providers ?? {}) as Record<string, Record<string, unknown> | null>;
+  return providersFromJson(user?.providers);
+}
+
+/** The stored JSON of linked accounts, as `readProviders` returns it. */
+export function providersFromJson(json: unknown): Providers {
+  const raw = (json ?? {}) as Record<string, Record<string, unknown> | null>;
   const out: Providers = {};
   if (raw.epic) out.epic = reviveDates(raw.epic) as unknown as EpicProvider;
   if (raw.steam) out.steam = reviveDates(raw.steam) as unknown as SteamProvider;

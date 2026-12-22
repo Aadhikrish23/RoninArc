@@ -16,12 +16,13 @@ import {
   useColorMode,
 } from "@chakra-ui/react";
 import { useRef, useState } from "react";
-import { FiMoon, FiSun } from "react-icons/fi";
-import { useLocation, useNavigate } from "react-router-dom";
+import { FiMoon, FiSettings, FiSun } from "react-icons/fi";
+import { useLocation, useNavigate } from "../runtime/router";
 
 import { useAuth } from "../../features/auth/context/AuthContext";
 import EditNameModal from "../../features/auth/components/EditNameModal";
 import GlobalSearch from "./GlobalSearch";
+import { host } from "../runtime/host";
 
 type Section = "home" | "library" | "dashboard";
 
@@ -66,7 +67,7 @@ function Navbar() {
       <Flex align="center" wrap="wrap" rowGap={2} gap={{ base: 2, md: 6 }} maxW="1400px" mx="auto" px={{ base: 3, md: 6 }}>
         <Heading as="button" size={{ base: "sm", md: "md" }} letterSpacing="-0.02em" cursor="pointer" aria-label="RoninArc home" onClick={() => navigate("/")} flexShrink={0} color="ink">
           <HStack spacing={2}>
-            <Image src="./logo-mark.png" alt="" boxSize={{ base: "28px", md: "34px" }} borderRadius="full" />
+            <Image src={host.asset("logo-mark.png")} alt="" boxSize={{ base: "28px", md: "34px" }} borderRadius="full" />
             <span>RoninArc</span>
           </HStack>
         </Heading>
@@ -82,18 +83,26 @@ function Navbar() {
         </Box>
 
         <Menu placement="bottom-end">
-          <MenuButton as={Button} ref={accountButton} variant="ghost" size="sm" ml="auto" px={2} color="ink" aria-label="Account menu" _hover={{ bg: "hover" }} _active={{ bg: "hover" }}>
-            <HStack spacing={2}>
-              <Avatar size="xs" name={displayName} bg="#d62a26" color="white" />
-              <Text fontSize="sm" display={{ base: "none", md: "block" }}>{displayName}</Text>
-            </HStack>
+          <MenuButton as={Button} ref={accountButton} variant="ghost" size="sm" ml="auto" px={2} color="ink" aria-label={host.ownServer ? "Account menu" : "Settings menu"} _hover={{ bg: "hover" }} _active={{ bg: "hover" }}>
+            {host.ownServer ? (
+              <HStack spacing={2}>
+                <Avatar size="xs" name={displayName} bg="#d62a26" color="white" />
+                <Text fontSize="sm" display={{ base: "none", md: "block" }}>{displayName}</Text>
+              </HStack>
+            ) : (
+              <FiSettings />
+            )}
           </MenuButton>
           <MenuList bg="surface" borderColor="line" minW="230px" py={2} shadow="xl">
-            <Box px={4} pb={2}>
-              <Text fontSize="sm" fontWeight={700} noOfLines={1}>{displayName}</Text>
-              {user?.email && <Text fontSize="xs" color="ink.mute" noOfLines={1}>{user.email}</Text>}
-            </Box>
-            <MenuDivider borderColor="line" />
+            {host.ownServer && (
+              <>
+                <Box px={4} pb={2}>
+                  <Text fontSize="sm" fontWeight={700} noOfLines={1}>{displayName}</Text>
+                  {user?.email && <Text fontSize="xs" color="ink.mute" noOfLines={1}>{user.email}</Text>}
+                </Box>
+                <MenuDivider borderColor="line" />
+              </>
+            )}
             <Box px={4} py={2} role="group" aria-label="Theme">
               <Text fontSize="11px" fontWeight={700} letterSpacing="0.12em" textTransform="uppercase" color="ink.mute" mb={2}>Theme</Text>
               <ButtonGroup isAttached size="sm" w="full" variant="outline">
@@ -106,9 +115,9 @@ function Navbar() {
               </ButtonGroup>
             </Box>
             <MenuDivider borderColor="line" />
-            <MenuItem bg="transparent" _hover={{ bg: "hover" }} onClick={() => setEditingName(true)}>Edit name</MenuItem>
+            {host.ownServer && <MenuItem bg="transparent" _hover={{ bg: "hover" }} onClick={() => setEditingName(true)}>Edit name</MenuItem>}
             <MenuItem bg="transparent" _hover={{ bg: "hover" }} onClick={() => navigate("/settings")}>Settings</MenuItem>
-            <MenuItem bg="transparent" _hover={{ bg: "hover" }} onClick={() => void logout()}>Log out</MenuItem>
+            {host.ownServer && <MenuItem bg="transparent" _hover={{ bg: "hover" }} onClick={() => void logout()}>Log out</MenuItem>}
           </MenuList>
         </Menu>
       </Flex>

@@ -1,6 +1,6 @@
 import { Button, Checkbox, FormControl, FormLabel, Input, InputGroup, Link, useToast } from "@chakra-ui/react";
 import { useRef, useState } from "react";
-import { Link as RouterLink, useNavigate } from "react-router-dom";
+import { Link as RouterLink, useNavigate } from "../../../shared/runtime/router";
 import authApi from "../api/authApi";
 // import { deleteCurrentUser } from "../utils/auth";
 import PasswordHint from "../components/PasswordHint";

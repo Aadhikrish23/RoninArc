@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Box, Text, useColorModeValue } from "@chakra-ui/react";
+import { host } from "../../../shared/runtime/host";
 
 /** The page footer: version and data credit. Updates and crash reports run by themselves (UpdateGate, Sentry). */
 export default function SupportSection() {
@@ -26,9 +27,11 @@ export default function SupportSection() {
         </Text>
         .
       </Text>
-      <Text mt={1}>
-        Your library is stored with PostgreSQL (PostgreSQL License). Its license texts are in the licenses folder inside the app's postgres-bin folder.
-      </Text>
+      {host.ownServer && (
+        <Text mt={1}>
+          Your library is stored with PostgreSQL (PostgreSQL License). Its license texts are in the licenses folder inside the app's postgres-bin folder.
+        </Text>
+      )}
     </Box>
   );
 }

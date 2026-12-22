@@ -132,4 +132,33 @@ test.describe("Watching a launched game", () => {
     expect(result).toBeNull();
     expect(options.timeout).toBeGreaterThan(0);
   });
+
+  test("starting a game again: one that closed while RoninArc was shut ends at once, one that runs is left alone @negative", () => {
+    const { clock, open, launch, tick } = setup();
+    let watch = open();
+    launch(watch);
+    tick(watch, running);
+    // RoninArc is closed; the next start reads the file back
+    clock.at += 600_000;
+    watch = open();
+    expect(watch.has("g1")).toBe(true);
+    expect(watch.releaseIfGone("g1", running)).toBeNull(); // still running: nothing changes
+    const lastSeen = clock.at; // ...and seen just now
+    clock.at += 60_000; // then the game is closed
+    expect(watch.releaseIfGone("g1", null)).toBeNull(); // list unreadable: nothing changes
+    expect(watch.status().running).toEqual(["g1"]);
+    expect(watch.releaseIfGone("g1", [])).toEqual({ gameId: "g1", endedAt: iso(lastSeen) });
+    expect(watch.status()).toEqual({ running: [], ended: [{ gameId: "g1", endedAt: iso(lastSeen) }] });
+    expect(watch.releaseIfGone("g1", [])).toBeNull(); // already ended
+    expect(watch.releaseIfGone("nope", [])).toBeNull();
+  });
+
+  test("a game started a moment ago and not yet seen is not released @negative", () => {
+    const { open, launch, tick } = setup();
+    const watch = open();
+    launch(watch);
+    tick(watch, [], 1);
+    expect(watch.releaseIfGone("g1", [])).toBeNull();
+    expect(watch.status().running).toEqual(["g1"]);
+  });
 });

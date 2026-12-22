@@ -1,4 +1,5 @@
 import { API_BASE_URL } from "../api/config";
+import { host } from "../runtime/host";
 
 export type LogLevel = "debug" | "info" | "warn" | "error";
 
@@ -106,6 +107,8 @@ export function log(
   message: string,
   extra: { stack?: string; context?: Record<string, unknown>; requestId?: string } = {},
 ) {
+  // The log files are the app's own server's; without it there is nowhere to send them.
+  if (!host.ownServer) return;
   const entry: ClientLogEntry = {
     level,
     message: clip(message, LIMITS.message) || "(empty message)",

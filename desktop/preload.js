@@ -25,6 +25,19 @@ contextBridge.exposeInMainWorld("electronAPI", {
   /** Opens a game's page in Steam or Epic; false if that didn't work. */
   openGamePage: (game) => ipcRenderer.invoke("open-game-page", game),
 
+  /**
+   * Hina asked for a game to be started (`--hina-launch=<gameId>`). `takeHinaLaunch` returns one that arrived before this screen
+   * was ready (or null), and from then on `onHinaLaunch` is called as they arrive. Both only answer on RoninArc's own page.
+   */
+  takeHinaLaunch: () => ipcRenderer.invoke("hina:take-launch"),
+  onHinaLaunch: (callback) => {
+    const listener = (_event, gameId) => callback(gameId);
+    ipcRenderer.on("hina-launch", listener);
+    return () => {
+      ipcRenderer.removeListener("hina-launch", listener);
+    };
+  },
+
   onGameExited: (callback) => {
     // endedAt: when the game was last seen running (ISO), so a slow check doesn't add minutes.
     const listener = (_event, gameId, endedAt) => callback(gameId, endedAt);
@@ -40,6 +53,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
   getGameSessions: () => ipcRenderer.invoke("sessions:status"),
   /** The end of this session is saved; stop sending it. */
   gameEndSaved: (gameId, endedAt) => ipcRenderer.invoke("sessions:saved", gameId, endedAt),
+  /** Before starting a game again: is it really still running? A game that has closed has its session ended now. */
+  checkGameRunning: (gameId) => ipcRenderer.invoke("sessions:check-running", gameId),
   /** "End session": the game is over even if it still looks like it is running. */
   finishGameSession: (gameId) => ipcRenderer.invoke("sessions:finish", gameId),
 

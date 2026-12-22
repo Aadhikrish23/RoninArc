@@ -1,0 +1,35 @@
+{
+  "readTool": {
+    "tool": "roninarc.search_games",
+    "input": {
+      "query": "Conformance"
+    },
+    "listKey": "library"
+  },
+  "writeTool": {
+    "tool": "roninarc.add_game",
+    "input": {
+      "title": "Conformance Probe Game"
+    },
+    "undoable": true
+  },
+  "listRoute": {
+    "path": "/game",
+    "listKey": "Data"
+  },
+  "writeRoute": {
+    "method": "POST",
+    "path": "/game/add",
+    "body": {
+      "title": "Conformance Route Game",
+      "tags": [],
+      "custom": true
+    }
+  },
+  "errorRoute": "/game/000000000000000000000000",
+  "config": {
+    "IGDB_BASE_URL": "http://127.0.0.1:9",
+    "IGDB_API_KEY": "conformance",
+    "IGDB_CALL_GAP_MS": "0"
+  }
+}

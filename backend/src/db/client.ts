@@ -1,5 +1,6 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../generated/prisma/client";
+import { processEnv } from "../shared/config";
 import { EMBEDDED_POOL_IDLE_MS, EMBEDDED_POOL_MAX, connectWaitMs, isUtcZone, normalizeConnectionString, poolOptions, retryTransient, timezoneStartupOption, type PoolSettings } from "./connection";
 import { runMigrations } from "./migrate";
 import { withTombstones } from "./tombstones";
@@ -27,7 +28,7 @@ export function onDbClose(hook: () => void): void {
  * `DATABASE_URL` (RoninArc Cloud, and the PC app's own bundled Postgres server) -> Postgres over `pg`; else `PGLITE_DIR`
  * -> PGlite in that folder (`memory://` for an in-memory one; unit tests and local e2e). Calling it again returns the same client.
  */
-export function initDb(env: NodeJS.ProcessEnv = process.env): Promise<Db> {
+export function initDb(env: NodeJS.ProcessEnv = processEnv()): Promise<Db> {
   if (state) return Promise.resolve(state.db);
   starting ??= connect(env).finally(() => {
     starting = null;
@@ -42,7 +43,7 @@ export function initDb(env: NodeJS.ProcessEnv = process.env): Promise<Db> {
  * the server's own zone at boot. `sslmode=require` in the URL is read as `verify-full` (see normalizeConnectionString).
  * `overrides` replace pool settings (the migration connection uses a pool of one).
  */
-export const pgAdapter = (connectionString: string, env: NodeJS.ProcessEnv = process.env, overrides: PoolSettings = {}) => {
+export const pgAdapter = (connectionString: string, env: NodeJS.ProcessEnv = processEnv(), overrides: PoolSettings = {}) => {
   const options = timezoneStartupOption(connectionString);
   return new PrismaPg({ connectionString: normalizeConnectionString(connectionString), ...(options ? { options } : {}), ...poolOptions(env), ...overrides });
 };
@@ -115,7 +116,16 @@ async function connectOnce(env: NodeJS.ProcessEnv): Promise<Db> {
   return state.db;
 }
 
-/** The shared client. Throws if `initDb()` has not finished. */
+/**
+ * Installs a client built elsewhere (a host's own pool) as the shared one: no environment, no migrations. Whoever built
+ * it owns the schema; `closeDb()` disconnects it.
+ */
+export function useDb(base: PrismaClient): Db {
+  state = { db: withTombstones(base), base, pglite: null };
+  return state.db;
+}
+
+/** The shared client. Throws if neither `initDb()` has finished nor `useDb()` was called. */
 export function db(): Db {
   if (!state) throw new Error("Database not initialised: call initDb() first");
   return state.db;

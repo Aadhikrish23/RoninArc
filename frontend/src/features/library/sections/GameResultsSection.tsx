@@ -15,7 +15,7 @@ import { ButtonGroup, Grid, IconButton } from "@chakra-ui/react";
 
 import { FiGrid, FiList } from "react-icons/fi";
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate } from "../../../shared/runtime/router";
 import { PLACEHOLDER_IMAGE } from "../../../shared/utils/placeholderImage";
 import RatingText from "../../../shared/components/RatingText";
 import LaunchButton from "../components/LaunchButton";

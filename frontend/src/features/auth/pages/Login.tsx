@@ -3,7 +3,7 @@ import { useRef, useState } from "react";
 
 import authApi from "../api/authApi";
 import EmailHint from "../components/EmailHint";
-import { Link as RouterLink, useNavigate } from "react-router-dom";
+import { Link as RouterLink, useNavigate } from "../../../shared/runtime/router";
 // import { deleteCurrentUser } from "../utils/auth";
 import { useAuth } from "../context/AuthContext";
 import { getErrorMessage } from "../../../shared/utils/error";

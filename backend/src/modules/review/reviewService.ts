@@ -1,7 +1,7 @@
 import { db } from "../../db/client";
 import { isId, newId } from "../../db/ids";
 import { touch } from "../../db/touch";
-import { isUniqueViolation } from "../auth/userStore";
+import { isUniqueViolation } from "../../db/errors";
 import { workspaceIdFor } from "../../db/workspace";
 import activityService from "../activity/activityService";
 import { gameTitleOf } from "../library/gameStore";

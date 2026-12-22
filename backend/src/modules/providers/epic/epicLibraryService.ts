@@ -3,9 +3,13 @@ import { db } from "../../../db/client";
 import { newId } from "../../../db/ids";
 import { workspaceIdFor } from "../../../db/workspace";
 import epicAuthService from "./epicAuthService";
-import { readProviders } from "../../auth/userStore";
+import { profiles } from "../../profile/profileStore";
 
 const METADATA_REQUESTS_AT_ONCE = 6;
+
+/** The columns of the unique index the upsert below names. A database that keeps one copy per workspace adds it. */
+let ownershipKey = "user_id, catalog_item_id";
+export const useOwnershipKey = (columns: "user_id, catalog_item_id" | "workspace_id, user_id, catalog_item_id") => void (ownershipKey = columns);
 
 /** Rows per INSERT: 8 parameters a row. */
 const OWNERSHIP_CHUNK = 500;
@@ -27,7 +31,7 @@ async function saveOwnership(userId: string, records: any[]): Promise<number> {
     await db().$executeRawUnsafe(
       `INSERT INTO roninarc.epic_ownerships (id, user_id, workspace_id, product_id, catalog_item_id, namespace, app_name, title, provider, owned, created_at, updated_at)
        VALUES ${tuples.join(", ")}
-       ON CONFLICT (user_id, catalog_item_id) DO UPDATE SET
+       ON CONFLICT (${ownershipKey}) DO UPDATE SET
          product_id = EXCLUDED.product_id, namespace = EXCLUDED.namespace, app_name = EXCLUDED.app_name,
          title = EXCLUDED.title, owned = true, provider = 'epic', updated_at = now()`,
       ...params,
@@ -154,7 +158,7 @@ const syncMetadata = async (userId: string) => {
 const getPlaytimeMinutes = async (userId: string): Promise<Map<string, number>> => {
   try {
     const accessToken = await epicAuthService.getValidAccessToken(userId);
-    const accountId = (await readProviders(userId)).epic?.epicAccountId;
+    const accountId = (await profiles().readProviders(userId)).epic?.epicAccountId;
     if (!accountId) return new Map();
     const rows = await epicApiService.getPlaytime(accessToken, accountId);
     return new Map(rows.filter((r) => r.totalTime > 0).map((r) => [r.artifactId, Math.round(r.totalTime / 60)]));

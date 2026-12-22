@@ -1,6 +1,6 @@
 import type { Game } from "../../generated/prisma/client";
 import { db, type Db } from "../../db/client";
-import { isId, newId } from "../../db/ids";
+import { isId, isUserId, newId } from "../../db/ids";
 import { gameToApi } from "../../db/shape";
 import { touch } from "../../db/touch";
 import { pcNow } from "../../shared/clock";
@@ -34,25 +34,25 @@ export function gameJson(row: GameRow) {
 
 /** The game with this id in this user's library; null when there is none (or the id is not an id). */
 export async function findGameRow(userId: string, gameId: unknown): Promise<GameRow | null> {
-  if (!isId(gameId) || !isId(userId)) return null;
+  if (!isId(gameId) || !isUserId(userId)) return null;
   return db().game.findFirst({ where: { id: gameId, userId } });
 }
 
 /** Whether the user has this game. */
 export async function gameExists(userId: string, gameId: unknown): Promise<boolean> {
-  if (!isId(gameId) || !isId(userId)) return false;
+  if (!isId(gameId) || !isUserId(userId)) return false;
   return (await db().game.count({ where: { id: gameId, userId } })) > 0;
 }
 
 /** The title of one of the user's games, or undefined. */
 export async function gameTitleOf(userId: string, gameId: unknown): Promise<string | undefined> {
-  if (!isId(gameId) || !isId(userId)) return undefined;
+  if (!isId(gameId) || !isUserId(userId)) return undefined;
   return (await db().game.findFirst({ where: { id: gameId, userId }, select: { title: true } }))?.title;
 }
 
 /** All of a user's games, oldest first (the order Mongo gave: insertion order). */
 export function userGameRows(userId: string): Promise<GameRow[]> {
-  if (!isId(userId)) return Promise.resolve([]);
+  if (!isUserId(userId)) return Promise.resolve([]);
   return db().game.findMany({ where: { userId }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
 }
 
@@ -61,7 +61,7 @@ export const withMongoId = <T extends { id: string }>(row: T): T & { _id: string
 
 /** One of the user's games by its exact title (the oldest, if two share it), with `_id` beside `id`; null when there is none. */
 export async function gameByTitle(userId: string, title: string) {
-  if (!isId(userId)) return null;
+  if (!isUserId(userId)) return null;
   const row = await db().game.findFirst({ where: { userId, title }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
   return row ? withMongoId(row) : null;
 }
@@ -83,7 +83,7 @@ export function idsOf(values: Iterable<unknown>): string[] {
  */
 export async function gamesByIds(userId: string, ids: Iterable<unknown>): Promise<Map<string, GameJson>> {
   const wanted = idsOf(ids);
-  if (wanted.length === 0 || !isId(userId)) return new Map();
+  if (wanted.length === 0 || !isUserId(userId)) return new Map();
   const rows = await db().game.findMany({ where: { userId, id: { in: wanted } } });
   return new Map(rows.map((row) => [row.id, gameJson(row)]));
 }
@@ -229,7 +229,7 @@ export async function insertGames(
 
 /** Writes a user edit to one game (stamps `updatedAt`). Returns the new row, or null if the user has no such game. */
 export async function updateGameRow(userId: string, gameId: string, data: Record<string, unknown>): Promise<GameRow | null> {
-  if (!isId(gameId) || !isId(userId)) return null;
+  if (!isId(gameId) || !isUserId(userId)) return null;
   const { count } = await db().game.updateMany({ where: { id: gameId, userId }, data: touch(data) as never });
   if (count === 0) return null;
   return db().game.findFirst({ where: { id: gameId, userId } });

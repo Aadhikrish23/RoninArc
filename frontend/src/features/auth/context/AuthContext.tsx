@@ -157,6 +157,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 }
 
+const noop = () => {};
+
+/** For an entry point whose host signs people in and adds that to every request: always signed in, nothing to manage here. */
+export function HostedAuthProvider({ children }: { children: ReactNode }) {
+  const [value] = useState<AuthContextType>(() => ({
+    user: { name: "" },
+    token: null,
+    refreshToken: null,
+    isAuthenticated: true,
+    isLoading: false,
+    login: noop,
+    updateTokens: noop,
+    updateUser: noop,
+    logout: noop,
+  }));
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+
 export function useAuth() {
   const context = useContext(AuthContext);
 

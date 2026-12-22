@@ -1,6 +1,7 @@
 import axios from "axios";
 import AIConfig from "../config/AIConfig";
 import { AIProviderUnavailableError, AIQuotaError, AI_DAILY_LIMIT_MESSAGE, AI_SHARED_LIMIT_MESSAGE, AI_NOT_ENABLED_MESSAGE, isUnreachable } from "../runtime/errors/AIProviderUnavailableError";
+import { get } from "../../../shared/config";
 
 /** How long a model that just timed out or failed is skipped. */
 const UNHEALTHY_FOR_MS = 5 * 60 * 1000;
@@ -12,15 +13,25 @@ const UNHEALTHY_FOR_MS = 5 * 60 * 1000;
  * A model that just failed is skipped for a while, so the next messages don't wait on it.
  */
 export class NvidiaNimClient {
-  private readonly baseUrl = AIConfig.nvidiaBaseUrl;
-  private readonly apiKey = AIConfig.nvidiaApiKey;
-  private readonly models = [AIConfig.nvidiaModel, ...AIConfig.nvidiaFallbackModels].filter(
-    (m, i, all): m is string => !!m && all.indexOf(m) === i,
-  );
+  private get baseUrl() {
+    return AIConfig.nvidiaBaseUrl;
+  }
+  private get apiKey() {
+    return AIConfig.nvidiaApiKey;
+  }
+  private get models() {
+    return [AIConfig.nvidiaModel, ...AIConfig.nvidiaFallbackModels].filter(
+      (m, i, all): m is string => !!m && all.indexOf(m) === i,
+    );
+  }
   /** Total time a call may take, across all models. */
-  private readonly timeout = AIConfig.nvidiaTimeout;
+  private get timeout() {
+    return AIConfig.nvidiaTimeout;
+  }
   /** Time the first model gets before the next one is tried. */
-  private readonly firstTryTimeout = AIConfig.nvidiaPrimaryTimeout;
+  private get firstTryTimeout() {
+    return AIConfig.nvidiaPrimaryTimeout;
+  }
   private readonly unhealthyUntil = new Map<string, number>();
   /** Models NVIDIA answered "gone" (404/410): retired, so they are not tried again until a restart. */
   private readonly retired = new Set<string>();
@@ -67,7 +78,7 @@ export class NvidiaNimClient {
   }
 
   private async call(model: string, prompt: string, timeout: number): Promise<string> {
-    const isDev = process.env.NODE_ENV !== "production";
+    const isDev = get("NODE_ENV") !== "production";
     const startTime = Date.now();
 
     try {

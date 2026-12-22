@@ -1,0 +1,51 @@
+/*
+ * What the standalone page gets from owning the document, for the plugin's root only. vite.plugin.config.ts puts
+ * every selector that doesn't name #roninarc-root under it: reset rules (this file, above the marker, and Tailwind's)
+ * get the weight of one element selector, so a host page's element rules lose to them and every component style wins.
+ *
+ * First part: Chakra's reset (its CSSReset component is global, so it cannot be used here).
+ */
+:where(*, *::before, *::after) { border-width: 0; border-style: solid; box-sizing: border-box; word-wrap: break-word; }
+a { background-color: transparent; color: inherit; text-decoration: inherit; }
+:where(b, strong) { font-weight: bold; }
+img { border-style: none; }
+:where(button, input, optgroup, select, textarea) { font-family: inherit; font-size: 100%; line-height: inherit; margin: 0; padding: 0; color: inherit; }
+button { background: transparent; padding: 0; }
+:where(button, [role="button"]) { cursor: pointer; }
+:where(blockquote, dl, dd, h1, h2, h3, h4, h5, h6, hr, figure, p, pre, ol, ul, fieldset) { margin: 0; padding: 0; }
+:where(h1, h2, h3, h4, h5, h6) { font-size: inherit; font-weight: inherit; line-height: inherit; letter-spacing: inherit; }
+textarea { resize: vertical; }
+table { border-collapse: collapse; }
+input[type="number"] { -moz-appearance: textfield; }
+input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none !important; }
+[hidden] { display: none !important; }
+
+/* Hina's shell styles bare elements; undo what the two resets don't already cover. */
+p { max-width: none; }
+a { color: inherit; }
+label { display: inline; font-weight: inherit; font-size: inherit; margin: 0; }
+input { display: inline-block; width: auto; margin: 0; background: transparent; border-radius: 0; font: inherit; }
+button { font-weight: inherit; border-width: 0; border-color: currentColor; border-radius: 0; }
+
+/* The page's own text and background (the theme's global styles, which are switched off). */
+#roninarc-root {
+  --chakra-vh: 100dvh;
+  min-height: 100vh;
+  background: var(--chakra-colors-surface);
+  color: var(--chakra-colors-ink);
+  font-family: var(--chakra-fonts-body);
+  font-size: 16px;
+  line-height: 1.5;
+  text-align: left;
+  -webkit-font-smoothing: antialiased;
+  /* The host lays its page out in a grid: a wide strip in here must scroll, not stretch the host's column. */
+  contain: inline-size;
+}
+.chakra-ui-dark #roninarc-root { color-scheme: dark; }
+.chakra-ui-light #roninarc-root { color-scheme: light; }
+:where(#roninarc-root) button:disabled { opacity: 1; cursor: default; }
+:where(#roninarc-root) input:focus-visible { outline: none; }
+:where(#roninarc-root) :is(a, button, select, [role="button"], [tabindex]):focus-visible { outline: 2px solid #ff5c55; outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  :where(#roninarc-root) *, :where(#roninarc-root) *::before, :where(#roninarc-root) *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}

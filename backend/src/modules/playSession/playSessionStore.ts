@@ -1,6 +1,6 @@
 import type { PlaySession } from "../../generated/prisma/client";
 import { db } from "../../db/client";
-import { isId } from "../../db/ids";
+import { isId, isUserId } from "../../db/ids";
 
 /** One row of the play_sessions table, as Prisma returns it. */
 export type SessionRow = PlaySession;
@@ -29,12 +29,12 @@ export function sessionJson(row: SessionRow) {
  * order), which the dashboard's ties (two games with the same minutes) have always followed.
  */
 export function userSessionRows(userId: string): Promise<SessionRow[]> {
-  if (!isId(userId)) return Promise.resolve([]);
+  if (!isUserId(userId)) return Promise.resolve([]);
   return db().playSession.findMany({ where: { userId }, orderBy: { id: "asc" } });
 }
 
 /** The sessions of one of the user's games, oldest id first. */
 export function gameSessionRows(userId: string, gameId: string): Promise<SessionRow[]> {
-  if (!isId(userId) || !isId(gameId)) return Promise.resolve([]);
+  if (!isUserId(userId) || !isId(gameId)) return Promise.resolve([]);
   return db().playSession.findMany({ where: { userId, gameId }, orderBy: { id: "asc" } });
 }

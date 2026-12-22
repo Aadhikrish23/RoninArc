@@ -1,22 +1,29 @@
 import axios from "axios";
 import AIConfig from "../config/AIConfig";
 import { AIProviderUnavailableError, isUnreachable } from "../runtime/errors/AIProviderUnavailableError";
+import { get } from "../../../shared/config";
 
 export class OllamaClient {
-  private readonly baseUrl = AIConfig.ollamaBaseUrl;
-  private readonly model = AIConfig.ollamaModel;
-  private readonly timeout = AIConfig.ollamaTimeout;
+  private get baseUrl() {
+    return AIConfig.ollamaBaseUrl;
+  }
+  private get model() {
+    return AIConfig.ollamaModel;
+  }
+  private get timeout() {
+    return AIConfig.ollamaTimeout;
+  }
 
   /**
    * Sends prompt to Ollama generate endpoint and returns the raw output string.
    */
   async generate(prompt: string): Promise<string> {
-    if (process.env.MOCK_LLM === "true" && prompt.startsWith("[[ANSWER MODE]]")) {
+    if (get("MOCK_LLM") === "true" && prompt.startsWith("[[ANSWER MODE]]")) {
       const question = (prompt.match(/\nQuestion: ([^\n]+)/) || [])[1] || "";
       return `Mock answer about: ${question}`;
     }
 
-    if (process.env.MOCK_LLM === "true") {
+    if (get("MOCK_LLM") === "true") {
       const match = prompt.match(/User Request:\s*\n([^\n]+)/);
       const query = match ? match[1].trim() : "";
       const queryLower = query.toLowerCase();
@@ -241,7 +248,7 @@ export class OllamaClient {
       console.warn(`[OllamaClient Mock] No match found for query "${query}", proceeding to live request...`);
     }
 
-    const isDev = process.env.NODE_ENV !== "production";
+    const isDev = get("NODE_ENV") !== "production";
     const startTime = Date.now();
 
     try {

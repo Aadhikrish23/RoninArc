@@ -1,7 +1,7 @@
 import { Box, Button, Flex, Heading, HStack, Text, Skeleton } from "@chakra-ui/react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate } from "../../shared/runtime/router";
 
 import { getDashboardOverview } from "../dashboard/api/dashboardApi";
 import libraryApi from "../library/api/libraryApi";
@@ -13,6 +13,7 @@ import type { Game } from "../library/types/library";
 import { canLaunchGames } from "../../shared/utils/runtime";
 import { bannerImage, coverImage, PLACEHOLDER_IMAGE } from "../../shared/utils/placeholderImage";
 import LoadError from "../../shared/components/LoadError";
+import { host } from "../../shared/runtime/host";
 import { OPEN_SCAN_EVENT } from "../library/utils/scanEvents";
 import { eventBus } from "../../shared/events/EventBus";
 import { watchPixelRatio } from "../../shared/utils/watchPixelRatio";
@@ -129,11 +130,11 @@ export default function HallHome() {
       .catch(() => undefined);
   }, [remoteTick]);
 
-  // Only games being played right now and installed on this PC, up to 7, by time played.
+  // Only games being played right now (and, where there is a PC to tell, installed on it), up to 7, by time played.
   const deck = useMemo(
     () =>
       games
-        .filter((g) => isInstalled(g) && g.progressStatus === "playing")
+        .filter((g) => (!host.thisPc || isInstalled(g)) && g.progressStatus === "playing")
         .sort(
           (a, b) =>
             STATUS_ORDER.indexOf(a.progressStatus || "none") - STATUS_ORDER.indexOf(b.progressStatus || "none") ||
@@ -467,7 +468,7 @@ export default function HallHome() {
       {!loading && !games.length && (
         <Flex position="absolute" inset={0} align="center" justify="center" direction="column" gap={3} textAlign="center" px={6} zIndex={60}>
           <Heading as="h1" size="lg">Your library is empty</Heading>
-          <Text color="var(--mute)">Add a game, or connect Steam or Epic in Settings.</Text>
+          <Text color="var(--mute)">{host.storeConnect ? "Add a game, or connect Steam or Epic in Settings." : "Add a game to start."}</Text>
           <Button bg={RED} color="white" _hover={{ bg: "#f04540" }} onClick={() => navigate("/library")}>
             Add games
           </Button>
@@ -478,7 +479,7 @@ export default function HallHome() {
         <Flex position="absolute" inset={0} align="center" justify="center" direction="column" gap={5} px={6} zIndex={60}>
           <Box textAlign="center">
             <Heading as="h1" size="lg">Nothing playing right now</Heading>
-            <Text mt={1} color="var(--mute)">Games you are playing that are installed on this PC show up here. Your library:</Text>
+            <Text mt={1} color="var(--mute)">{host.thisPc ? "Games you are playing that are installed on this PC show up here." : "Games you are playing show up here."} Your library:</Text>
           </Box>
           <Flex as="ul" listStyleType="none" direction="column" gap={2} w="full" maxW="460px">
             {games

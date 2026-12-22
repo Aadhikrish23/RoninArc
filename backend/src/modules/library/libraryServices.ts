@@ -8,7 +8,7 @@ const STATUS_LABELS: Record<string, string> = {
   dropped: "Dropped",
 };
 import { db } from "../../db/client";
-import { isId, newId } from "../../db/ids";
+import { isId, isUserId, newId } from "../../db/ids";
 import { touch } from "../../db/touch";
 import { workspaceIdFor } from "../../db/workspace";
 import { findGameRow, gameJson, updateGameRow, userGameRows } from "./gameStore";
@@ -109,7 +109,7 @@ async function addGameToLibrary(
 async function getUserLibrary(userId: string) {
   const games = await userGameRows(userId);
 
-  const reviews = isId(userId) ? await db().review.findMany({ where: { userId }, select: { gameId: true, rating: true } }) : [];
+  const reviews = isUserId(userId) ? await db().review.findMany({ where: { userId }, select: { gameId: true, rating: true } }) : [];
 
   const reviewMap = new Map(
     reviews.map((review) => [
@@ -174,7 +174,7 @@ async function getGameFilter(
   searchparam: string,
   searchvalue: string
 ) {
-  if (!isId(userId)) return [];
+  if (!isUserId(userId)) return [];
   const where = (() => {
     switch (searchparam) {
       case "title":

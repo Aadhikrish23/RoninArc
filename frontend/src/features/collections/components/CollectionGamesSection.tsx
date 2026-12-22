@@ -1,4 +1,4 @@
-import { useNavigate } from "react-router-dom";
+import { useNavigate } from "../../../shared/runtime/router";
 import { SimpleGrid, VStack, HStack, IconButton, Box, Button, ButtonGroup, Heading } from "@chakra-ui/react";
 
 import { useState } from "react";

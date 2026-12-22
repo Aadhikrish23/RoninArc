@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { PrismaClient } from "../generated/prisma/client";
 import { newId } from "./ids";
+import { syncHooks } from "./syncHooks";
 import { pcNow } from "../shared/clock";
 
 /** Prisma model (camelCase) -> the collection name the sync protocol uses for its tombstones. */
@@ -95,7 +96,7 @@ export function withTombstones(client: PrismaClient) {
       $allModels: {
         async delete({ model, args, query, __internalParams }: any) {
           const coll = (TOMBSTONED as Record<string, string>)[lowerFirst(model)];
-          if (!coll) return query(args);
+          if (!coll || !syncHooks.tombstones) return query(args);
           // The tombstone is made from the row the DELETE itself returns, so it always matches what was deleted.
           const { forced, args: wide } = withRowFields(args);
           if (__internalParams?.transaction) {
@@ -113,7 +114,7 @@ export function withTombstones(client: PrismaClient) {
         },
         async deleteMany({ model, args, query, __internalParams }: any) {
           const coll = (TOMBSTONED as Record<string, string>)[lowerFirst(model)];
-          if (!coll) return query(args);
+          if (!coll || !syncHooks.tombstones) return query(args);
           if (args?.limit !== undefined) throw new Error(LIMIT_ERROR);
           // The rows that match are found first, then removed with ONE statement, DELETE ... RETURNING, and the
           // tombstones are made from what it returns: the rows this call really deleted, even when another connection

@@ -1,6 +1,6 @@
 import type { Activity } from "../../generated/prisma/client";
 import { db } from "../../db/client";
-import { isId } from "../../db/ids";
+import { isUserId } from "../../db/ids";
 
 /** One row of the activities table, as Prisma returns it. */
 export type ActivityRow = Activity;
@@ -24,7 +24,7 @@ export function activityJson(row: ActivityRow) {
 
 /** The user's newest activities first (ties: the later id first). `limit` is optional. */
 export function recentActivityRows(userId: string, limit?: number): Promise<ActivityRow[]> {
-  if (!isId(userId)) return Promise.resolve([]);
+  if (!isUserId(userId)) return Promise.resolve([]);
   return db().activity.findMany({ where: { userId }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], ...(limit !== undefined ? { take: limit } : {}) });
 }
 
@@ -33,7 +33,7 @@ export function recentActivityRows(userId: string, limit?: number): Promise<Acti
  * backlog read the status a game was last set to from these), newest first. `labels` are the alternatives for `<label>`.
  */
 export function statusChangeRows(userId: string, labels: string[], since?: Date): Promise<ActivityRow[]> {
-  if (!isId(userId)) return Promise.resolve([]);
+  if (!isUserId(userId)) return Promise.resolve([]);
   return db().activity.findMany({
     where: {
       userId,
