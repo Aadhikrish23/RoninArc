@@ -16,6 +16,8 @@ export interface Host {
   thisPc: boolean;
   /** Hina can ask this window to start a game (RoninArc's own window on Hina, see desktop/main.js). */
   hinaLaunch: boolean;
+  /** RoninArc's own window on Hina: it can log out of Hina and sign in again (desktop/main.js). */
+  hinaAccount: boolean;
   /** The address of a file from `public/`. */
   asset: (name: string) => string;
   /** The app path of the page that is open. */
@@ -31,6 +33,7 @@ export const host: Host = {
   sync: true,
   thisPc: true,
   hinaLaunch: false,
+  hinaAccount: false,
   asset: (name) => `./${name}`,
   currentPath: () => window.location.hash.replace(/^#/, "").split("?")[0],
   openPath: (path) => {

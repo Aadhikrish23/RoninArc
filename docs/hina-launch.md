@@ -79,3 +79,33 @@ Hina's request: the top bar must look like standalone (avatar and name badge, no
 - **What still differs from standalone, on purpose:** the menu has no email line, Edit name or Log out; Settings shows a short "Account" note instead of the Account, Security and Danger zone cards, and has no PostgreSQL license line (no database of its own); no RoninArc sign-in or sign-up pages, no cloud sync or phone link; no "add an email" prompt.
 - **Same as standalone:** window, title, Home, Library, Dashboard, Settings (theme, game sources), assistant, search, launching, play tracking, PC scan and store sign-in flags, update pop-up code (not tried in this mode).
 - Checked in the unpacked app against a throwaway Hina (made-up person "Hina Tester"): the bar shows the avatar "HT" and the name, the menu lists the name, Theme, Settings. Not compared pixel by pixel with a standalone run.
+
+## Keys, name, log out and passwords on Hina (2026-12-22, 3.1.3)
+
+The owner's decisions from Hina's guide `roninarc-accounts.md`. Needs a Hina built after 2026-12-22.
+
+- **Keys (fixes "Couldn't reach the game database").** After signing in and at every start, `desktop/main.js` (`handKeysToHina`) sends
+  the settings RoninArc's own server would get from `keygateBackendEnv()` to `PUT <hina>/hina/modules/roninarc/settings`
+  (`hinaMode.putSettings`). 204 = applied and kept; 404 = an older Hina (carry on without); 400/403 are only logged as a number.
+  The values are never logged. Every key sent is declared under `config` in `backend/hina.module.json` (a test checks this against
+  `keygate.backendEnv`, because Hina refuses the whole request for one undeclared key). The module reads `ctx.config` when it uses
+  it (`shared/config.ts` `get`), so a change applies at once with no restart. Offline mode sends nothing. The wait at start is at most 5 s.
+- **Name.** The bar keeps the avatar and name badge. `GET /m/roninarc/me` answers the name chosen in RoninArc (kept in the module's
+  `profile` table) and, until the person edits it, the Hina name. **Edit name** (`PATCH /m/roninarc/me`, 1 to 60 characters)
+  changes it in RoninArc only, never in Hina.
+- **Log out.** Menu item **Log out** (only in RoninArc's own window on Hina): `hinaMode.logOut()` posts the refresh token to
+  `<hina>/hina/oauth/revoke`, forgets both tokens, then opens Hina's sign-in page. Closing that page leaves the app on Hina with a
+  "You're signed out of Hina" screen and a **Sign in with Hina** button; it never switches to the local library (`choice` is not
+  set). Signing in again hands over the keys again and reloads the window.
+- **Passwords.** No change or forgot password in RoninArc on Hina; Settings says "To change or reset your password, open Hina." When
+  Hina answers the renewal of the sign-in with a 4xx (it ended the sign-in, e.g. after a password change) the same signed-out screen
+  is shown (`onSignedOut`, event `hina-signed-out`); Hina not answering is not a sign-out.
+- **Store sync pop-up** (`roninarc-polish.md`): the "It runs in the background. Reload the page" pop-up is gone. When Hina answers a
+  resync with `queued`, the screen polls the store's status every 2.5 s until its last sync time changes (at most 5 minutes) and
+  then refreshes the library (`library.updated`). A message is shown only when the sync fails. Standalone also refreshes the library
+  after a resync.
+- **Tried (unpacked app, throwaway Hina, made-up person):** the keys reach a game database (a fake one saw `Bearer <key>`); the bar
+  shows "HT Hina Tester", Edit name changed it to "Ronin" while Hina's own name stayed "Hina Tester"; Log out opened Hina's sign-in
+  page and forgot the token; closing it showed the signed-out screen; signing in again showed the bar with "Ronin" and a new token.
+  **Not tried:** the keys through the real key gateway (the test app ran offline), a real password change ending the sign-in, a
+  queued resync with a real store, the screens in Hina's browser page.

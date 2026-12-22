@@ -10,13 +10,28 @@ const { resolveMode, registerApp, launchIdFromArgs } = require("../../../desktop
 
 /** The parts of Hina the launcher talks to. */
 async function fakeHina() {
-  const hina = { module: true, games: [] as unknown[], refresh: "r0", grants: [] as string[], libraryStatus: 200 };
+  const hina = { module: true, games: [] as unknown[], refresh: "r0", grants: [] as string[], libraryStatus: 200, revoked: [] as string[], settings: null as null | Record<string, string>, settingsStatus: 204, settingsCalls: 0 };
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url!, "http://x");
     const send = (status: number, body: unknown = {}) => res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
     if (url.pathname.startsWith("/hina/supervisor/")) return send(200);
     if (url.pathname === "/m/roninarc/_web/plugin.js") return send(hina.module ? 200 : 404);
     if (url.pathname === "/m/roninarc/game") return send(req.headers.authorization === "Bearer access" ? hina.libraryStatus : 401, { Data: hina.games });
+    if (url.pathname === "/hina/oauth/revoke") {
+      let raw = "";
+      for await (const chunk of req) raw += chunk;
+      hina.revoked.push(new URLSearchParams(raw).get("token")!);
+      return send(200);
+    }
+    if (url.pathname === "/hina/modules/roninarc/settings" && req.method === "PUT") {
+      let raw = "";
+      for await (const chunk of req) raw += chunk;
+      hina.settingsCalls++;
+      if (req.headers.authorization !== "Bearer access") return send(401);
+      if (hina.settingsStatus === 204) hina.settings = JSON.parse(raw).settings;
+      res.writeHead(hina.settingsStatus).end();
+      return;
+    }
     if (url.pathname === "/hina/oauth/token") {
       let raw = "";
       for await (const chunk of req) raw += chunk;
@@ -180,5 +195,95 @@ test.describe("Hina starting RoninArc and a game (registerApp, launchIdFromArgs)
     expect(launchIdFromArgs(["--hina-launch"])).toBeNull();
     expect(launchIdFromArgs(undefined)).toBeNull();
     expect(launchIdFromArgs("--hina-launch=abc")).toBeNull();
+  });
+});
+
+
+test.describe("Account actions on Hina (logOut, signInAgain, putSettings)", () => {
+  let fake: Awaited<ReturnType<typeof fakeHina>>;
+  test.beforeEach(async () => (fake = await fakeHina()));
+  test.afterEach(() => fake.stop());
+
+  const signedInMode = async (window?: (url: string) => Promise<string | null>, onSignedOut?: () => void) => {
+    const userData = fs.mkdtempSync(path.join(os.tmpdir(), "ra-user-"));
+    const opened: string[] = [];
+    const mode = createHinaMode({
+      userData,
+      signInWindow: (url: string) => (opened.push(url), (window ?? approve)(url)),
+      cipher: { encrypt: (t: string) => `enc:${t}`, decrypt: (t: string) => t.slice(4) },
+      resolve: (options: object) => resolveMode({ ...options, dataDir: fake.dataDir, timeoutMs: 3000 }),
+      onSignedOut,
+    });
+    await mode.choose({ hasLibrary: false });
+    return { mode, opened, state: () => JSON.parse(fs.readFileSync(path.join(userData, "hina.json"), "utf8")) };
+  };
+
+  test("log out tells Hina to end this sign-in, forgets both tokens and the app stays on Hina @positive", async () => {
+    const { mode, state } = await signedInMode();
+    const refresh = fake.hina.refresh;
+    await mode.logOut();
+    expect(fake.hina.revoked).toEqual([refresh]);
+    expect(state().refreshToken).toBeNull();
+    expect(state().choice).toBeUndefined(); // never "local"
+    expect(mode.isSignedOut()).toBe(true);
+    await expect(mode.token()).rejects.toThrow();
+  });
+
+  test("closing the sign-in window after a log out does not switch to the local library @negative", async () => {
+    let answer: string | null = "approve";
+    const { mode, opened, state } = await signedInMode(async (url) => (answer === "approve" ? approve(url) : answer));
+    answer = null;
+    await mode.logOut();
+    expect(await mode.signInAgain()).toBe(false);
+    expect(state().choice).toBeUndefined();
+    expect(mode.isSignedOut()).toBe(true);
+    answer = "approve";
+    expect(await mode.signInAgain()).toBe(true);
+    expect(mode.isSignedOut()).toBe(false);
+    expect(opened).toHaveLength(3); // the first sign-in, the closed one, the approved one
+    expect(await mode.token()).toBe("access");
+  });
+
+  test("a sign-in that Hina ended (a password change) is reported once, and the app asks again @positive", async () => {
+    let told = 0;
+    const { mode, state } = await signedInMode(undefined, () => told++);
+    fake.hina.refresh = "changed-password";
+    await expect(mode.renew()).rejects.toThrow(/invalid_grant/);
+    await expect(mode.renew()).rejects.toThrow();
+    expect(told).toBe(1);
+    expect(mode.isSignedOut()).toBe(true);
+    expect(state().refreshToken).toBeNull();
+  });
+
+  test("Hina not answering is not a sign-out @negative", async () => {
+    let told = 0;
+    const { mode } = await signedInMode(undefined, () => told++);
+    fake.stop();
+    await expect(mode.renew()).rejects.toThrow();
+    expect(told).toBe(0);
+    expect(mode.isSignedOut()).toBe(false);
+  });
+
+  test("the module's settings are handed to Hina, and an older Hina or a refusal is only reported @positive", async () => {
+    const { mode } = await signedInMode();
+    expect(await mode.putSettings({ IGDB_BASE_URL: "http://gate/igdb", IGDB_API_KEY: "k" })).toBe("applied");
+    expect(fake.hina.settings).toEqual({ IGDB_BASE_URL: "http://gate/igdb", IGDB_API_KEY: "k" });
+    fake.hina.settingsStatus = 404;
+    expect(await mode.putSettings({ IGDB_API_KEY: "k" })).toBe("old-hina");
+    fake.hina.settingsStatus = 400;
+    expect(await mode.putSettings({ NOT_DECLARED: "x" })).toBe("refused:400");
+    fake.hina.settingsStatus = 403;
+    expect(await mode.putSettings({ IGDB_API_KEY: "k" })).toBe("refused:403");
+  });
+
+  test("every setting the key gateway gives the app is declared by the module, or Hina refuses the whole request @positive", async () => {
+    const { backendEnv } = require("../../../desktop/services/keygate.js");
+    const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, "../../../backend/hina.module.json"), "utf8"));
+    const declared = new Set(manifest.config.map((entry: { key: string }) => entry.key));
+    const given = Object.keys(backendEnv({ url: "https://gate.example", project: "p" }, "token"));
+    expect(given.length).toBeGreaterThan(5);
+    expect(given.filter((key) => !declared.has(key))).toEqual([]);
+    // the tokens are secrets
+    for (const key of manifest.config.filter((entry: { key: string; secret: boolean }) => /API_KEY$/.test(entry.key))) expect(key.secret, key.key).toBe(true);
   });
 });

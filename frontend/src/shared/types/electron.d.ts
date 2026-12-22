@@ -45,6 +45,12 @@ declare global {
 
       /** Hina asked for a game to start: one that came before this screen was ready (or null), then each one as it comes. Only on RoninArc's window on Hina. */
       takeHinaLaunch?: () => Promise<string | null>;
+      /** Log out of Hina (this app only) and open Hina's sign-in page; { signedIn: false } when that page was closed. Only on RoninArc's window on Hina. */
+      hinaLogOut?: () => Promise<{ signedIn: boolean }>;
+      hinaSignIn?: () => Promise<{ signedIn: boolean }>;
+      hinaSignedOut?: () => Promise<boolean>;
+      /** Hina ended the sign-in itself (the password was changed there). */
+      onHinaSignedOut?: (callback: () => void) => () => void;
       onHinaLaunch?: (callback: (gameId: string) => void) => () => void;
 
       launchGame: (gameId: string, exePath: string) => Promise<boolean | "refused" | "cancelled">;

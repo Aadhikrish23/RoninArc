@@ -23,12 +23,13 @@ const UNAVAILABLE = "Hina unavailable, using the local library";
  *                      undefined when the app is quitting>
  * @param cipher        { encrypt(text) => string, decrypt(string) => text }
  */
-function createHinaMode({ userData, signInWindow, cipher, log = () => {}, resolve = resolveMode }) {
+function createHinaMode({ userData, signInWindow, cipher, log = () => {}, resolve = resolveMode, onSignedOut = () => {} }) {
   const stateFile = path.join(userData, "hina.json");
   const sourceFile = path.join(userData, "hina-import-source.json");
   let accessToken = null;
   let hinaBase = null; // where the tokens come from, for renewing them later
   let renewing = null;
+  let signedOut = false; // logged out here, or Hina ended the sign-in (a password change): the app stays on Hina and asks again
 
   const read = () => {
     try {
@@ -48,8 +49,12 @@ function createHinaMode({ userData, signInWindow, cipher, log = () => {}, resolv
       signal: AbortSignal.timeout(10_000),
     });
     const body = await res.json().catch(() => ({}));
-    if (!res.ok || !body.access_token || !body.refresh_token) throw new Error(`Hina sign-in failed: ${body.error ?? res.status}`);
+    if (!res.ok || !body.access_token || !body.refresh_token) {
+      // Hina answered and said no (4xx): the sign-in is over. No answer, or a 5xx, is only trouble reaching Hina.
+      throw Object.assign(new Error(`Hina sign-in failed: ${body.error ?? res.status}`), { rejected: res.status >= 400 && res.status < 500 });
+    }
     accessToken = body.access_token;
+    signedOut = false;
     // Refresh tokens rotate: the new one replaces the old one at once.
     save({ refreshToken: cipher.encrypt(body.refresh_token) });
   }
@@ -66,7 +71,13 @@ function createHinaMode({ userData, signInWindow, cipher, log = () => {}, resolv
     }
     // Said "keep my library on this PC", or closed the sign-in before: not asked again.
     if (read().choice === "local") return false;
+    const outcome = await authorize(baseUrl);
+    if (outcome === "closed") save({ choice: "local" });
+    return outcome === "ok";
+  }
 
+  /** The sign-in page of Hina: "ok" once the person has signed in, "closed" when they closed it, "quit" when RoninArc is closing. */
+  async function authorize(baseUrl) {
     const verifier = randomBytes(48).toString("base64url");
     const state = randomBytes(16).toString("base64url");
     const query = new URLSearchParams({
@@ -78,15 +89,45 @@ function createHinaMode({ userData, signInWindow, cipher, log = () => {}, resolv
       state,
     });
     const back = await signInWindow(`${baseUrl}/hina/oauth/authorize?${query}`, REDIRECT_URI);
-    if (back === undefined) return false;
+    if (back === undefined) return "quit";
     const params = back ? new URL(back).searchParams : null;
     const code = params && params.get("state") === state ? params.get("code") : null;
-    if (!code) {
-      save({ choice: "local" });
-      return false;
-    }
+    if (!code) return "closed";
     await tokens(baseUrl, { grant_type: "authorization_code", redirect_uri: REDIRECT_URI, code, code_verifier: verifier });
-    return true;
+    return "ok";
+  }
+
+  /** Forgets the sign-in on this PC: both tokens. */
+  function forget() {
+    accessToken = null;
+    save({ refreshToken: null });
+  }
+
+  /** Log out of this app only: Hina is told to end this sign-in (best effort), then both tokens are dropped. */
+  async function logOut() {
+    const { refreshToken } = read();
+    if (refreshToken && hinaBase) {
+      try {
+        const res = await fetch(`${hinaBase}/hina/oauth/revoke`, {
+          method: "POST",
+          headers: { "content-type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({ token: cipher.decrypt(refreshToken) }).toString(),
+          signal: AbortSignal.timeout(10_000),
+        });
+        if (!res.ok) log("hina: sign-out was not accepted:", res.status);
+      } catch (err) {
+        log("hina: could not tell Hina about the sign-out:", err.message);
+      }
+    }
+    forget();
+    signedOut = true;
+  }
+
+  /** The Hina sign-in page again, after a log out or after Hina ended the sign-in. true once signed in. Never switches the app to the local library. */
+  async function signInAgain() {
+    if (!hinaBase) throw new Error("not using Hina");
+    const outcome = await authorize(hinaBase);
+    return outcome === "ok";
   }
 
   /** Hina's access tokens last 10 minutes: a new one from the saved sign-in. Callers asking at the same time share one renewal. */
@@ -94,7 +135,19 @@ function createHinaMode({ userData, signInWindow, cipher, log = () => {}, resolv
     renewing ??= (async () => {
       const { refreshToken } = read();
       if (!refreshToken || !hinaBase) throw new Error("not signed in to Hina");
-      await tokens(hinaBase, { grant_type: "refresh_token", refresh_token: cipher.decrypt(refreshToken) });
+      try {
+        await tokens(hinaBase, { grant_type: "refresh_token", refresh_token: cipher.decrypt(refreshToken) });
+      } catch (err) {
+        if (err.rejected) {
+          // Hina ended this sign-in (for instance after the password was changed): ask again, stay on Hina.
+          forget();
+          if (!signedOut) {
+            signedOut = true;
+            onSignedOut();
+          }
+        }
+        throw err;
+      }
     })().finally(() => {
       renewing = null;
     });
@@ -112,6 +165,28 @@ function createHinaMode({ userData, signInWindow, cipher, log = () => {}, resolv
   async function token() {
     if (!accessToken || expiresSoon(accessToken)) await renew();
     return accessToken;
+  }
+
+  /**
+   * Hands Hina the settings its module needs (the game database, AI and Steam keys). The values are never logged.
+   * Resolves with what happened: "applied", "old-hina" (404: that Hina cannot take settings), or "refused:<status>".
+   */
+  async function putSettings(settings) {
+    const send = async () =>
+      fetch(`${hinaBase}/hina/modules/roninarc/settings`, {
+        method: "PUT",
+        headers: { "content-type": "application/json", authorization: `Bearer ${await token()}` },
+        body: JSON.stringify({ settings }),
+        signal: AbortSignal.timeout(10_000),
+      });
+    let res = await send();
+    if (res.status === 401) {
+      await renew();
+      res = await send();
+    }
+    if (res.status === 204 || res.ok) return "applied";
+    if (res.status === 404) return "old-hina";
+    return `refused:${res.status}`;
   }
 
   async function hinaLibraryIsEmpty(baseUrl) {
@@ -173,7 +248,8 @@ function createHinaMode({ userData, signInWindow, cipher, log = () => {}, resolv
   const importCommand = (email) =>
     `hina module import roninarc --source "${sourceFile}" --user <your Hina email> --account ${email ? `"${email}"` : "<your RoninArc email>"}`;
 
-  return { choose, writeSource, clearSource, setChoice, signedInEmail, importCommand, token, renew };
+  const isSignedOut = () => signedOut;
+  return { choose, writeSource, clearSource, setChoice, signedInEmail, importCommand, token, renew, logOut, signInAgain, isSignedOut, putSettings };
 }
 
 module.exports = { createHinaMode, CLIENT_ID, REDIRECT_URI };

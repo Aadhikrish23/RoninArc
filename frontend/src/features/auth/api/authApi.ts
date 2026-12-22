@@ -1,5 +1,6 @@
 import api from "../../../shared/api/axiosInstance";
 import type { LoginSuccess, RegisterSuccess } from "../types/auth";
+import { host } from "../../../shared/runtime/host";
 
 
 const userLogin = async (email: string, password: string): Promise<LoginSuccess> => {
@@ -24,9 +25,9 @@ const userSignup = async (displayName: string, email: string, password: string):
 const setEmail = async (email: string, password: string) =>
   (await api.patch<{ Status: string; Data: { name: string; displayName: string; email: string | null } }>("auth/email", { email: email.trim(), password })).data.Data;
 
-/** Change the name shown in the app. */
+/** Change the name shown in the app. On Hina this changes it in RoninArc only, never the Hina name. */
 const setName = async (name: string) =>
-  (await api.patch<{ Status: string; Data: { name: string; displayName: string; email: string | null } }>("auth/name", { name: name.trim() })).data.Data;
+  (await api.patch<{ Status: string; Data: { name: string; displayName: string; email: string | null } }>(host.ownServer ? "auth/name" : "me", { name: name.trim() })).data.Data;
 
 /** The signed-in account, including whether it still needs an email. */
 const me = async () =>
