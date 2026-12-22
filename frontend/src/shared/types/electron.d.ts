@@ -41,6 +41,10 @@ declare global {
       /** Pick a game's folder; `best` is its program when that's clear, else choose from `others`. */
       selectGameFolder?: (title: string) => Promise<{ best: string | null; others: string[] } | null>;
 
+      /** Hina asked for a game to start: one that came before this screen was ready (or null), then each one as it comes. Only on RoninArc's window on Hina. */
+      takeHinaLaunch?: () => Promise<string | null>;
+      onHinaLaunch?: (callback: (gameId: string) => void) => () => void;
+
       launchGame: (gameId: string, exePath: string) => Promise<boolean | "refused" | "cancelled">;
 
       /** Does the saved launch path still exist? (Launcher links count as existing.) */

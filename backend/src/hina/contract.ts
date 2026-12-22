@@ -163,6 +163,12 @@ export interface ModuleContext {
   readonly ai: AiApi;
   readonly clock: () => Date;
   readonly random: () => number;
+  /** Only on the owner's PC: start this module's own app with something to launch. Declare `requires: ['desktop']`. */
+  readonly desktop?: {
+    /** Has this app told Hina where it is? Check before proposing a launch. */
+    ready(): Promise<boolean>;
+    open(opts: { launch: string }): Promise<void>;
+  };
 }
 
 export interface ToolCall<I = unknown> {

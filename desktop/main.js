@@ -20,16 +20,22 @@ const postgres = require("./services/postgres");
 const offline = require("./services/offline");
 const mongoImport = require("./services/mongoImport");
 const { createHinaMode } = require("./services/hinaMode");
+const hinaLaunch = require("./services/hinaLaunch");
 const { startupFailureReport, startupFailureText } = require("./services/startupFailure");
 
 const DEV_SERVER_URL = "http://localhost:5173";
 const isDev = !app.isPackaged;
 // The only pages allowed to ask the main process for anything: the packaged UI's index.html,
 // or (in development) the Vite dev server. See services/ipcGuards.js.
-const TRUSTED_PAGES = {
+const BASE_TRUSTED_PAGES = {
   indexHtmlPath: path.join(__dirname, "frontend", "index.html"),
   devOrigin: isDev ? DEV_SERVER_URL : undefined,
 };
+// With Hina serving RoninArc, its screen is one more trusted page: Hina's address, and only the path /app/roninarc and below
+// (every app's screens share that one address, so the path is what keeps another app's page from asking for anything).
+const HINA_APP_PATH = "/app/roninarc";
+let hinaAppPages = null; // { origin, path }, set when the Hina window is made
+const trustedPages = () => (hinaAppPages ? { ...BASE_TRUSTED_PAGES, hina: hinaAppPages } : BASE_TRUSTED_PAGES);
 
 // ── Test overrides (all unset in normal use; defaults unchanged) ───────────
 // RONINARC_USER_DATA moves the whole data folder (database, logs, tokens). Electron's single-instance lock is
@@ -54,12 +60,14 @@ const gotSingleInstanceLock = app.requestSingleInstanceLock();
 if (!gotSingleInstanceLock) {
   app.quit();
 } else {
-  app.on("second-instance", () => {
+  app.on("second-instance", (_event, argv) => {
     const win = BrowserWindow.getAllWindows()[0];
     if (win) {
       if (win.isMinimized()) win.restore();
       win.focus();
     }
+    // Hina starting a game: `RoninArc.exe --hina-launch=<gameId>` (see requestHinaLaunch).
+    requestHinaLaunch(hinaLaunch.launchIdFromArgs(argv));
   });
 }
 
@@ -439,7 +447,7 @@ function createMainWindow() {
   });
   // The main window stays on the app's own page.
   const keepOnApp = (event, url) => {
-    if (ipcGuards.isAppNavigation(url, TRUSTED_PAGES)) return;
+    if (ipcGuards.isAppNavigation(url, trustedPages())) return;
     event.preventDefault();
     debugLog("navigation: refused", String(url).slice(0, 200));
     if (ipcGuards.isExternalLinkAllowed(url)) shell.openExternal(url).catch(() => {});
@@ -487,16 +495,22 @@ function hinaSignInWindow(url, redirectUri) {
   });
 }
 
-/** RoninArc as a screen on Hina. No preload: Hina's pages (every module's) get none of the desktop features. */
+/**
+ * RoninArc as a screen on Hina. It gets the desktop features (launching, play tracking, PC scan, store sign-in) only because
+ * the window can show nothing but `/app/roninarc`, and every request is checked against that path (see ipcGuards.isHinaAppUrl):
+ * Hina's other pages, and the other apps', share this address and must never be able to ask.
+ */
 function createHinaWindow(baseUrl) {
   const { workAreaSize } = require("electron").screen.getPrimaryDisplay();
+  hinaAppPages = { origin: baseUrl, path: HINA_APP_PATH };
+  const home = `${baseUrl}${HINA_APP_PATH}`;
   const win = new BrowserWindow({
     ...windowFit.windowSize(workAreaSize),
     title: "RoninArc",
     accentColor: "#e5322d",
     autoHideMenuBar: true,
     icon: path.join(__dirname, "build", "icon.ico"),
-    webPreferences: { contextIsolation: true, nodeIntegration: false },
+    webPreferences: { contextIsolation: true, nodeIntegration: false, preload: path.join(__dirname, "preload.js") },
   });
   windowFit.keepFitted(win);
   const open = (url) => {
@@ -506,15 +520,88 @@ function createHinaWindow(baseUrl) {
     open(url);
     return { action: "deny" };
   });
+  // Only RoninArc's own screen: any other address (Hina's home, another app, the web) is refused here...
   const stay = (event, url) => {
-    if (url.startsWith(`${baseUrl}/`)) return;
+    if (ipcGuards.isHinaAppUrl(url, hinaAppPages)) return;
     event.preventDefault();
+    debugLog("hina window: navigation refused", String(url).slice(0, 200));
     open(url);
   };
   win.webContents.on("will-navigate", stay);
   win.webContents.on("will-redirect", stay);
-  win.loadURL(`${baseUrl}/app/roninarc`);
+  // ...and so is a route change inside the page (Hina's side bar moves between apps without loading anything).
+  win.webContents.on("did-navigate-in-page", (_event, url) => {
+    if (ipcGuards.isHinaAppUrl(url, hinaAppPages)) return;
+    debugLog("hina window: in-page route refused", String(url).slice(0, 200));
+    win.loadURL(home).catch(() => {});
+  });
+  // A page that has just started loading has not asked for a pending launch yet.
+  win.webContents.on("did-start-loading", () => {
+    hinaScreenReady = false;
+  });
+  win.on("closed", () => {
+    if (hinaWindow === win) hinaWindow = null;
+  });
+  hinaWindow = win;
+  win.loadURL(home);
   return win;
+}
+
+// ── Started by Hina: `RoninArc.exe --hina-launch=<gameId>` ────────────────
+// Hina learns where this program is from apps/roninarc.json (registerHina below) and starts it with that one argument. The
+// game is then started the ordinary way, by RoninArc's own screen: its saved path, the checks on it, the question about an
+// unfamiliar program and play tracking all run as when the Launch button is pressed. Hina does not hear back.
+let hinaWindow = null;
+let hinaScreenReady = false; // the screen has asked for a waiting launch since it last loaded
+let pendingHinaLaunch = null; // asked for, not yet handed to the screen
+let wantedHinaLaunch = null; // asked for before start-up had decided between Hina and the local library
+let startupDecided = false;
+
+function deliverHinaLaunch() {
+  if (!pendingHinaLaunch || !hinaScreenReady || !hinaWindow || hinaWindow.isDestroyed()) return;
+  const id = pendingHinaLaunch;
+  pendingHinaLaunch = null;
+  hinaWindow.webContents.send("hina-launch", id);
+}
+
+/** `id` comes from `hinaLaunch.launchIdFromArgs`: null (nothing, or not a plain id) is ignored. */
+function requestHinaLaunch(id) {
+  if (!id) return;
+  if (!startupDecided) {
+    wantedHinaLaunch = id;
+    return;
+  }
+  if (!hinaWindow) {
+    debugLog("hina launch: not using Hina, nothing started");
+    dialog
+      .showMessageBox({
+        type: "info",
+        title: "RoninArc",
+        message: "RoninArc isn't using Hina right now, so it can't start that game for Hina.",
+        detail: "Start the game from RoninArc itself, or sign in with Hina so your library is kept there.",
+        buttons: ["OK"],
+      })
+      .catch(() => {});
+    return;
+  }
+  pendingHinaLaunch = id;
+  if (hinaWindow.isMinimized()) hinaWindow.restore();
+  hinaWindow.focus();
+  deliverHinaLaunch();
+}
+
+/** The start-up has chosen: a launch asked for while it ran is handled now. */
+function startupIsDecided() {
+  startupDecided = true;
+  const id = wantedHinaLaunch;
+  wantedHinaLaunch = null;
+  requestHinaLaunch(id);
+}
+
+/** Tells the installed Hina where this program is, at every start. Never in a development build. */
+function registerWithHina() {
+  if (isDev) return;
+  hinaLaunch.registerApp("roninarc", process.execPath).catch((err) => debugLog("hina: could not register:", err.message || String(err)));
 }
 
 /** The one question about moving the library into Hina, and the command that does it. */
@@ -552,7 +639,7 @@ async function offerHinaMove(win, move) {
 // nothing happens. Each handler then checks its own arguments (services/ipcGuards.js).
 function handleTrusted(channel, handler) {
   ipcMain.handle(channel, (event, ...args) => {
-    if (!ipcGuards.isTrustedSender(event, TRUSTED_PAGES)) {
+    if (!ipcGuards.isTrustedSender(event, trustedPages())) {
       debugLog(`ipc: refused ${channel} from`, event?.senderFrame?.url ?? "(unknown sender)");
       throw new Error("RoninArc refused this request: it didn't come from the app's own window.");
     }
@@ -562,6 +649,14 @@ function handleTrusted(channel, handler) {
 
 // ── Version and updates (the update pop-up in the UI) ──────────────────────────
 let updates = null;
+
+// The screen asks for a launch that Hina requested before it was ready; from then on one is pushed to it as it arrives.
+handleTrusted("hina:take-launch", () => {
+  hinaScreenReady = true;
+  const id = pendingHinaLaunch;
+  pendingHinaLaunch = null;
+  return id;
+});
 
 handleTrusted("app:info", async () => ({ version: app.getVersion(), packaged: app.isPackaged }));
 handleTrusted("updates:status", async () => (updates ? updates.status() : { state: "disabled", current: app.getVersion() }));
@@ -825,6 +920,8 @@ app.whenReady().then(async () => {
   debugLog("app.whenReady: isDev=", isDev, "resourcesPath=", process.resourcesPath, "__dirname=", __dirname);
   let splash = null;
   let hinaPlan = { mode: "standalone" };
+  wantedHinaLaunch ??= hinaLaunch.launchIdFromArgs(process.argv);
+  registerWithHina();
   if (!isDev) {
     splash = createSplashWindow();
     const userData = app.getPath("userData");
@@ -853,6 +950,7 @@ app.whenReady().then(async () => {
       if (hinaPlan.mode === "hina") {
         debugLog("app.whenReady: using the Hina on this PC, no server of our own");
         const win = createHinaWindow(hinaPlan.baseUrl);
+        startupIsDecided();
         // Closed only once the next window exists: with none left the app quits.
         win.webContents.once("did-finish-load", () => splash.destroy());
         win.webContents.once("did-fail-load", () => splash.destroy());
@@ -955,6 +1053,7 @@ app.whenReady().then(async () => {
   }
 
   const mainWindow = createMainWindow();
+  startupIsDecided();
   if (splash) mainWindow.webContents.once("did-finish-load", () => splash.destroy());
   if (hinaPlan.notice) {
     mainWindow.on("page-title-updated", (event) => event.preventDefault());

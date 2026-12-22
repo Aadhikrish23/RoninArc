@@ -12,6 +12,7 @@ import { useKeyboardShortcuts } from "../../shared/hooks/useKeyboardShortcuts";
 import ShortcutsHelp from "../../shared/components/ShortcutsHelp";
 import { useRemoteChangeWatch } from "../../shared/sync/useRemoteChange";
 import { host } from "../../shared/runtime/host";
+import HinaLaunchBridge from "../../hina/HinaLaunchBridge";
 
 export default function ProtectedLayout() {
   // Room under the page for the floating "Ask Ronin" button, so it never covers the last controls.
@@ -26,6 +27,7 @@ export default function ProtectedLayout() {
         <Navbar />
         {host.storeConnect && <FirstLaunchModal />}
         <ScanGamesHost />
+        {host.hinaLaunch && <HinaLaunchBridge />}
         {host.ownServer && <AddEmailPrompt />}
         <ShortcutsHelp isOpen={helpOpen} onClose={closeHelp} />
         <Box pb={onHome ? 0 : "88px"}>

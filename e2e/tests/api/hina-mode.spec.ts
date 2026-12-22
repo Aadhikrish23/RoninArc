@@ -6,7 +6,7 @@ import path from "node:path";
 
 // desktop/services/hinaLaunch.js + hinaMode.js: whether the app starts its own server or uses the Hina on this PC.
 const { createHinaMode, REDIRECT_URI } = require("../../../desktop/services/hinaMode.js");
-const { resolveMode } = require("../../../desktop/services/hinaLaunch.js");
+const { resolveMode, registerApp, launchIdFromArgs } = require("../../../desktop/services/hinaLaunch.js");
 
 /** The parts of Hina the launcher talks to. */
 async function fakeHina() {
@@ -133,5 +133,52 @@ test.describe("Choosing between Hina and RoninArc's own server", () => {
     fake.hina.module = true;
     fake.hina.libraryStatus = 500;
     expect(await launcher(fake.dataDir).mode.choose({ hasLibrary: true })).toEqual({ mode: "standalone", notice });
+  });
+});
+
+test.describe("Hina starting RoninArc and a game (registerApp, launchIdFromArgs)", () => {
+  test("RoninArc tells the installed Hina where its program is, every time @positive", async () => {
+    const f = await fakeHina();
+    try {
+      expect(await registerApp("roninarc", String.raw`D:\games\RoninArc\RoninArc.exe`, f.dataDir)).toBe(true);
+      const file = path.join(f.dataDir, "apps", "roninarc.json");
+      expect(JSON.parse(fs.readFileSync(file, "utf8"))).toEqual({ exe: String.raw`D:\games\RoninArc\RoninArc.exe` });
+      // a moved install is written over, not added to
+      expect(await registerApp("roninarc", String.raw`E:\new\RoninArc.exe`, f.dataDir)).toBe(true);
+      expect(JSON.parse(fs.readFileSync(file, "utf8"))).toEqual({ exe: String.raw`E:\new\RoninArc.exe` });
+      expect(fs.readdirSync(path.join(f.dataDir, "apps"))).toEqual(["roninarc.json"]);
+    } finally {
+      f.stop();
+    }
+  });
+
+  test("a PC without Hina is left alone @negative", async () => {
+    const empty = fs.mkdtempSync(path.join(os.tmpdir(), "ra-nohina-"));
+    expect(await registerApp("roninarc", String.raw`D:\x\RoninArc.exe`, empty)).toBe(false);
+    expect(fs.existsSync(path.join(empty, "apps"))).toBe(false);
+  });
+
+  test("only a plain game id in --hina-launch is acted on @positive @negative", () => {
+    expect(launchIdFromArgs(["RoninArc.exe", "--hina-launch=3f2b8c1e-1111-4222-8333-444455556666"])).toBe("3f2b8c1e-1111-4222-8333-444455556666");
+    expect(launchIdFromArgs(["--hina-launch=abc_DEF-123"])).toBe("abc_DEF-123");
+    expect(launchIdFromArgs(["--hina-launch=" + "a".repeat(64)])).toBe("a".repeat(64));
+    for (const bad of [
+      "--hina-launch=",
+      "--hina-launch=" + "a".repeat(65),
+      "--hina-launch=a b",
+      "--hina-launch=a;b",
+      "--hina-launch=../x",
+      "--hina-launch=C:\\x.exe",
+      "--hina-launch=a\nb",
+      "--hina-launch=%20",
+      "--hina-launch=a/b",
+      "--hina-launch=ü",
+    ]) {
+      expect(launchIdFromArgs(["RoninArc.exe", bad]), bad).toBeNull();
+    }
+    expect(launchIdFromArgs(["RoninArc.exe"])).toBeNull();
+    expect(launchIdFromArgs(["--hina-launch"])).toBeNull();
+    expect(launchIdFromArgs(undefined)).toBeNull();
+    expect(launchIdFromArgs("--hina-launch=abc")).toBeNull();
   });
 });

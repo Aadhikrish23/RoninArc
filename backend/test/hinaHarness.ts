@@ -100,6 +100,8 @@ export async function startFakeHina(config: Record<string, string> = {}) {
   const failures: unknown[] = [];
   const quiet = { info() {}, warn() {}, error() {}, child: () => quiet };
   const authOf = new WeakMap<object, AuthInfo>();
+  /** The `desktop` capability as the installed Hina gives it; `present: false` is a Hina without one (remote, or in development). */
+  const desktop = { present: true, ready: true, opened: [] as string[], failWith: undefined as Error | undefined };
 
   const ctx = {
     moduleId: "roninarc",
@@ -130,6 +132,16 @@ export async function startFakeHina(config: Record<string, string> = {}) {
     },
     clock: () => new Date(),
     random: Math.random,
+    get desktop() {
+      if (!desktop.present) return undefined;
+      return {
+        ready: async () => desktop.ready,
+        open: async ({ launch }: { launch: string }) => {
+          if (desktop.failWith) throw desktop.failWith;
+          desktop.opened.push(launch);
+        },
+      };
+    },
   } as unknown as ModuleContext;
 
   const module: HinaModule = await createModule(ctx);
@@ -173,6 +185,7 @@ export async function startFakeHina(config: Record<string, string> = {}) {
       const res = await fetch(base + route, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
       return { status: res.status, type: res.headers.get("content-type") ?? "", body: (await res.json().catch(() => undefined)) as any };
     },
+    desktop,
     /** Waits for queued jobs. */
     jobs: () => Promise.all(running),
     async stop() {

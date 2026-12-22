@@ -48,7 +48,12 @@ async function findGame(userId: string, said: string): Promise<GameRow> {
 const revive = <T>(row: Record<string, unknown>): T =>
   Object.fromEntries(Object.entries(row).map(([key, v]) => [key, key.endsWith("At") && typeof v === "string" ? new Date(v) : v])) as T;
 
-export function createTools(ctx: Pick<ModuleContext, "clock">): Record<string, ToolImplementation> {
+/** Where a game starts from, by the same rule as the Launch button: the person's own path, else an installed store's program. */
+export const hasLaunchLocation = (game: Pick<GameRow, "exePath" | "providers">): boolean =>
+  Boolean(game.exePath) ||
+  Object.values((game.providers ?? {}) as Record<string, { installed?: boolean; executable?: string } | null>).some((p) => p?.installed === true && Boolean(p.executable));
+
+export function createTools(ctx: Pick<ModuleContext, "clock" | "desktop">): Record<string, ToolImplementation> {
   /** Runs one tool step in the caller's workspace, with the services' errors turned into the host's. */
   const inWorkspace = async <T>(workspaceId: string, run: () => Promise<T>): Promise<T> => {
     try {
@@ -287,11 +292,34 @@ export function createTools(ctx: Pick<ModuleContext, "clock">): Record<string, T
     },
   });
 
-  /** Declared for the day Hina has a desktop: until then it only says why it cannot. */
-  const noDesktop = async (): Promise<never> => {
-    throw conflict("desktop_required", "Games can only be launched from the RoninArc app on your PC.");
+  /**
+   * Starts the game on the person's PC. Hina starts RoninArc's own program with the game's id and RoninArc starts it the way its
+   * Launch button does (the saved path and its checks, the question about an unfamiliar program, play tracking). Hina does not hear
+   * back, so the result says RoninArc was asked, never that the game started. Without the desktop capability (a remote or
+   * development Hina) there is nothing to ask.
+   */
+  const launchGame: WriteTool = {
+    effect: "write",
+    propose: ({ auth, input }) =>
+      inWorkspace(auth.workspaceId, async () => {
+        const desktop = ctx.desktop;
+        if (!desktop) throw conflict("desktop_required", "Games can only be started from Hina on your own PC.");
+        const found = await findGame(auth.userId, (input as { game: string }).game);
+        if (!hasLaunchLocation(found)) throw conflict("no_location", `${found.title} has no location yet. Set its location in RoninArc first.`);
+        if (!(await desktop.ready())) throw conflict("app_not_registered", "Open RoninArc once so Hina knows where it is, then ask again.");
+        return { description: `Start ${found.title}`, prepared: { gameId: found.id, title: found.title } };
+      }),
+    confirm: ({ prepared }) =>
+      (async () => {
+        const desktop = ctx.desktop;
+        if (!desktop) throw conflict("desktop_required", "Games can only be started from Hina on your own PC.");
+        const { gameId, title } = prepared as { gameId: string; title: string };
+        await desktop.open({ launch: gameId });
+        return { result: { gameId, title, asked: true, note: `RoninArc was asked to start ${title}. Hina can't tell whether it did.` } };
+      })().catch((error) => {
+        throw asProblem(error);
+      }),
   };
-  const launchGame: WriteTool = { effect: "write", propose: noDesktop, confirm: noDesktop };
 
   return {
     "roninarc.list_games": listGames,

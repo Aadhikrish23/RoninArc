@@ -76,12 +76,16 @@ function RoninArc({ api, basePath }: ModuleScreenProps) {
   useRestoreDocument();
   // Before any screen renders: what this installation has, and where its requests go.
   useMemo(() => {
+    const desktop = typeof window !== "undefined" && window.electronAPI !== undefined;
     configureHost({
       basePath,
       ownServer: false,
-      storeConnect: false,
+      // RoninArc's own window on Hina has the desktop's features (its main process only answers this screen's path, never
+      // another app's); in a browser, or in Hina's other windows, there is no desktop to ask.
+      storeConnect: desktop,
       sync: false,
-      thisPc: false,
+      thisPc: desktop,
+      hinaLaunch: desktop && window.electronAPI?.takeHinaLaunch !== undefined,
       asset: () => logo,
       currentPath: () => window.location.pathname.slice(basePath.length) || "/",
       openPath: (path) => {

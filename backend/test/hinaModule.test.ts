@@ -11,6 +11,7 @@ import { profiles } from "../src/modules/profile/profileStore";
 import epicLibraryService from "../src/modules/providers/epic/epicLibraryService";
 import steamWebApiService from "../src/modules/providers/steam/steamWebApiService";
 import type { ReadTool, WriteTool } from "../src/hina/contract";
+import { hasLaunchLocation } from "../src/hina/tools";
 
 let hina: Awaited<ReturnType<typeof startFakeHina>> | undefined;
 let steam: Server | undefined;
@@ -190,7 +191,7 @@ t("the read tools answer from the library, and without the game database", async
   assert.equal((await readTool(who, "roninarc.suggest_next")).picks[0].title, "Tunic Probe");
   const [latest] = (await readTool(who, "roninarc.recent_activity")).activity;
   assert.deepEqual([latest.title, latest.kind], ["Tunic Probe", "GAME_ADDED"]);
-  await assert.rejects(writeTool(who, "roninarc.launch_game").propose({ game: "Tunic Probe" }), /PC/);
+  await assert.rejects(writeTool(who, "roninarc.launch_game").propose({ game: "Tunic Probe" }), /location/);
   await assert.rejects(writeTool(who, "roninarc.set_status").propose({ game: "Nothing Like It", status: "playing" }), /not in your library/);
 });
 
@@ -230,6 +231,65 @@ t("list_games shows only the caller's own library", async () => {
   const listed = await readTool(mine, "roninarc.list_games");
   assert.deepEqual([listed.total, listed.games.map((g: any) => g.title)], [1, ["Mine Probe"]]);
   assert.equal((await readTool(person(), "roninarc.list_games")).total, 0);
+});
+
+test("a game has a location when it has its own path or an installed store program", () => {
+  assert.equal(hasLaunchLocation({ exePath: "D:\\g\\a.exe", providers: {} }), true);
+  assert.equal(hasLaunchLocation({ exePath: "", providers: { steam: { installed: true, executable: "steam://rungameid/10" } } }), true);
+  assert.equal(hasLaunchLocation({ exePath: "", providers: { steam: { installed: true } } }), false);
+  assert.equal(hasLaunchLocation({ exePath: "", providers: { epic: { installed: false, executable: "x" } } }), false);
+  assert.equal(hasLaunchLocation({ exePath: "", providers: {} }), false);
+  assert.equal(hasLaunchLocation({ exePath: "", providers: null as never }), false);
+});
+
+t("launch_game: proposing starts nothing, a yes asks RoninArc once, and it says only that it asked", async (h) => {
+  const who = person();
+  const launch = writeTool(who, "roninarc.launch_game");
+  await writeTool(who, "roninarc.add_game").run({ title: "Launch Probe" });
+  const gameId: string = (await h.call(who, "GET", "/game")).body.Data[0]._id;
+  const give = async (exePath: string) => assert.equal((await h.call(who, "PATCH", `/game/${gameId}`, { exePath })).status, 200);
+  Object.assign(h.desktop, { present: true, ready: true, failWith: undefined, opened: [] });
+
+  // no location: refused, with what to do
+  await assert.rejects(launch.propose({ game: "Launch Probe" }), /Set its location in RoninArc first/);
+
+  await give("D:\\Games\\Probe\\probe.exe");
+  const proposal = await launch.propose({ game: "Launch Probe" });
+  assert.equal(proposal.description, "Start Launch Probe");
+  assert.deepEqual(h.desktop.opened, [], "proposing must not start anything");
+
+  const done = await launch.run({ game: "Launch Probe" });
+  assert.deepEqual(h.desktop.opened, [gameId], "RoninArc is asked with the game's id and nothing else");
+  assert.equal(done.result.asked, true);
+  assert.match(done.result.note, /asked to start Launch Probe/);
+  assert.equal(done.undoToken, undefined, "a started game cannot be undone");
+
+  // RoninArc has never told Hina where it is
+  h.desktop.ready = false;
+  await assert.rejects(launch.propose({ game: "Launch Probe" }), /Open RoninArc once/);
+  h.desktop.ready = true;
+
+  // a game that is not there
+  await assert.rejects(launch.propose({ game: "Nothing Like It" }), /not in your library/);
+
+  // a Hina that is not the installed one has no desktop at all
+  h.desktop.present = false;
+  await assert.rejects(launch.propose({ game: "Launch Probe" }), /own PC/);
+  h.desktop.present = true;
+
+  // Hina failing to start the app is an error, not "asked"
+  h.desktop.failWith = new Error("spawn failed");
+  await assert.rejects(launch.run({ game: "Launch Probe" }));
+  h.desktop.failWith = undefined;
+  assert.equal(h.desktop.opened.length, 1);
+});
+
+t("launch_game only reaches the caller's own games", async (h) => {
+  const mine = person();
+  const theirs = person();
+  await writeTool(theirs, "roninarc.add_game").run({ title: "Theirs Launch Probe" });
+  Object.assign(h.desktop, { present: true, ready: true });
+  await assert.rejects(writeTool(mine, "roninarc.launch_game").propose({ game: "Theirs Launch Probe" }), /not in your library/);
 });
 
 t("a linked store resyncs as a job, and running it twice adds nothing twice", async (h) => {

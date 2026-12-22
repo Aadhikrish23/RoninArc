@@ -93,6 +93,90 @@ test.describe("who is asking (isTrustedSender)", () => {
   });
 });
 
+// RoninArc's screen on Hina shares Hina's one address with every other app's screens, so only the path tells them apart. It may
+// ask the main process for things (launching, play tracking, PC scan, store sign-in) only from /app/roninarc and below.
+test.describe("who is asking, on Hina (isTrustedSender with a Hina page)", () => {
+  const hina = { origin: "http://127.0.0.1:4100", path: "/app/roninarc" };
+  const onHina = { indexHtmlPath: INDEX, hina };
+
+  test("RoninArc's own screen and what is below it are trusted @positive", () => {
+    for (const url of [
+      "http://127.0.0.1:4100/app/roninarc",
+      "http://127.0.0.1:4100/app/roninarc/",
+      "http://127.0.0.1:4100/app/roninarc/library",
+      "http://127.0.0.1:4100/app/roninarc/library?status=playing#top",
+      "http://127.0.0.1:4100/app/roninarc/game/3f2b8c1e-1111-4222-8333-444455556666",
+    ]) {
+      expect(guards.isTrustedSender(from(url), onHina), url).toBe(true);
+    }
+  });
+
+  test("Hina's home, another app's screen and the module's own server are refused @negative", () => {
+    for (const url of [
+      "http://127.0.0.1:4100/",
+      "http://127.0.0.1:4100/app/akiba",
+      "http://127.0.0.1:4100/app/akiba/library",
+      "http://127.0.0.1:4100/app",
+      "http://127.0.0.1:4100/app/",
+      "http://127.0.0.1:4100/companion",
+      "http://127.0.0.1:4100/oauth/consent",
+      "http://127.0.0.1:4100/m/roninarc/game",
+      "http://127.0.0.1:4100/m/akiba/_web/plugin.js",
+    ]) {
+      expect(guards.isTrustedSender(from(url), onHina), url).toBe(false);
+    }
+  });
+
+  test("a path that only looks like RoninArc's is refused @negative", () => {
+    for (const url of [
+      "http://127.0.0.1:4100/app/roninarc-evil",
+      "http://127.0.0.1:4100/app/roninarcs/x",
+      "http://127.0.0.1:4100/app/RoninArc",
+      "http://127.0.0.1:4100/app/akiba/../../app/akiba",
+      "http://127.0.0.1:4100/app/roninarc/../akiba",
+      "http://127.0.0.1:4100/app/roninarc/%2e%2e/akiba",
+      "http://127.0.0.1:4100/app/roninarc/../../akiba",
+      "http://127.0.0.1:4100/x/app/roninarc",
+      "http://127.0.0.1:4100//app/roninarc",
+    ]) {
+      expect(guards.isTrustedSender(from(url), onHina), url).toBe(false);
+    }
+  });
+
+  test("another address, port, scheme or a login in the address is refused @negative", () => {
+    for (const url of [
+      "http://127.0.0.1:4101/app/roninarc",
+      "http://localhost:4100/app/roninarc",
+      "http://127.0.0.1/app/roninarc",
+      "https://127.0.0.1:4100/app/roninarc",
+      "http://evil.test/app/roninarc",
+      "http://127.0.0.1:4100@evil.test/app/roninarc",
+      "http://user:pass@127.0.0.1:4100/app/roninarc",
+      "http://127.0.0.1.evil.test:4100/app/roninarc",
+      "file:///app/roninarc",
+    ]) {
+      expect(guards.isTrustedSender(from(url), onHina), url).toBe(false);
+    }
+  });
+
+  test("an iframe inside RoninArc's screen is refused, and without the Hina page nothing on Hina is trusted @negative", () => {
+    const page = "http://127.0.0.1:4100/app/roninarc/library";
+    expect(guards.isTrustedSender(from(page, { parent: { url: page } }), onHina)).toBe(false);
+    expect(guards.isTrustedSender(from(page), packaged)).toBe(false);
+    expect(guards.isTrustedSender(from(page), { indexHtmlPath: INDEX, hina: { origin: "", path: "/app/roninarc" } }), "empty origin").toBe(false);
+    expect(guards.isTrustedSender(from(page), { indexHtmlPath: INDEX, hina: undefined })).toBe(false);
+  });
+
+  test("the app's own page stays trusted beside it, and the window may only navigate to RoninArc's screen @positive @negative", () => {
+    expect(guards.isTrustedSender(from("file:///D:/games/RoninArc/resources/app.asar/frontend/index.html#/"), onHina)).toBe(true);
+    expect(guards.isHinaAppUrl("http://127.0.0.1:4100/app/roninarc/settings", hina)).toBe(true);
+    expect(guards.isHinaAppUrl("http://127.0.0.1:4100/app/akiba", hina)).toBe(false);
+    expect(guards.isHinaAppUrl("http://127.0.0.1:4100/", hina)).toBe(false);
+    expect(guards.isHinaAppUrl("http://127.0.0.1:4100/app/roninarc", null)).toBe(false);
+    expect(guards.isHinaAppUrl("not a url", hina)).toBe(false);
+  });
+});
+
 test.describe("launching a game (validateLaunchTarget)", () => {
   const exists = { isFile: () => true };
   const missing = { isFile: () => false };

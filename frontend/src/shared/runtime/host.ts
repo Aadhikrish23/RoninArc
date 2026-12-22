@@ -14,6 +14,8 @@ export interface Host {
   sync: boolean;
   /** This PC's games: launching them, scanning for them, knowing which are installed. */
   thisPc: boolean;
+  /** Hina can ask this window to start a game (RoninArc's own window on Hina, see desktop/main.js). */
+  hinaLaunch: boolean;
   /** The address of a file from `public/`. */
   asset: (name: string) => string;
   /** The app path of the page that is open. */
@@ -28,6 +30,7 @@ export const host: Host = {
   storeConnect: true,
   sync: true,
   thisPc: true,
+  hinaLaunch: false,
   asset: (name) => `./${name}`,
   currentPath: () => window.location.hash.replace(/^#/, "").split("?")[0],
   openPath: (path) => {
