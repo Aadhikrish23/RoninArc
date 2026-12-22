@@ -53,6 +53,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
   getGameSessions: () => ipcRenderer.invoke("sessions:status"),
   /** The end of this session is saved; stop sending it. */
   gameEndSaved: (gameId, endedAt) => ipcRenderer.invoke("sessions:saved", gameId, endedAt),
+  /** Before starting a game again: is it really still running? A game that has closed has its session ended now. */
+  checkGameRunning: (gameId) => ipcRenderer.invoke("sessions:check-running", gameId),
   /** "End session": the game is over even if it still looks like it is running. */
   finishGameSession: (gameId) => ipcRenderer.invoke("sessions:finish", gameId),
 

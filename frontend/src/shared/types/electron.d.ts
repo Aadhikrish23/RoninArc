@@ -62,6 +62,8 @@ declare global {
       getGameSessions?: () => Promise<{ running: string[]; ended: { gameId: string; endedAt: string }[] }>;
       gameEndSaved?: (gameId: string, endedAt: string) => Promise<void>;
       finishGameSession?: (gameId: string) => Promise<unknown>;
+      /** Is this game really still running? (Looks now; a game that has closed has its session ended.) Older desktop builds lack it. */
+      checkGameRunning?: (gameId: string) => Promise<boolean>;
 
       /** Every app id the signed-in Steam store session says the account owns ([] if not signed in). Older desktop builds lack it. */
       getSteamOwnedAppIds?: () => Promise<number[]>;

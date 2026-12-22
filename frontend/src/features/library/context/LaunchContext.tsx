@@ -155,7 +155,10 @@ export function LaunchProvider({ children }: { children: ReactNode }) {
       if (!canLaunchGames()) return false;
       // The page's copy of the game can be stale (a path saved in the dialog isn't in it): ask the server.
       const target = await libraryApi.getGameById(shown._id).catch(() => shown);
-      if (runningRef.current.has(target._id)) {
+      // "Running" here can be stale: after a restart, or just after the game closed, the app still lists it for a few checks. Ask it to look now.
+      const api = window.electronAPI;
+      const stillRunning = api?.checkGameRunning ? await api.checkGameRunning(target._id).catch(() => true) : runningRef.current.has(target._id);
+      if (stillRunning) {
         toast({ title: "That game is already running", status: "info" });
         return true;
       }

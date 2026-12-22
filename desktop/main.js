@@ -1103,6 +1103,15 @@ handleTrusted("sessions:status", () => sessionWatch().status());
 handleTrusted("sessions:saved", (_event, gameId, endedAt) => {
   if (ipcGuards.validateGameId(gameId) && typeof endedAt === "string") sessionWatch().saved(gameId, endedAt);
 });
+// "Is this game really still running?", asked before it is started again: the watch keeps a closed game as running for a few checks
+// (and after a restart, until the first ones), which must not stop a new start. Looks at the programs now; a game that is gone has its
+// session ended at once (sent like any other end). Answers true while it is running.
+handleTrusted("sessions:check-running", async (_event, gameId) => {
+  if (!ipcGuards.validateGameId(gameId) || !sessionWatch().has(gameId)) return false;
+  const end = sessionWatch().releaseIfGone(gameId, await gameTracker.listProcesses());
+  if (end) sendGameExited(end);
+  return sessionWatch().status().running.includes(gameId);
+});
 handleTrusted("sessions:finish", (_event, gameId) => {
   const end = ipcGuards.validateGameId(gameId) ? sessionWatch().finish(gameId) : null;
   if (end) sendGameExited(end);

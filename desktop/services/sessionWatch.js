@@ -86,6 +86,24 @@ function createSessionWatch({ file, log = () => {}, now = Date.now }) {
       return ended;
     },
 
+    has: (gameId) => entries.has(gameId),
+
+    /**
+     * The game is being started again: if it is no longer running, its session ends now (at the time it was last seen) instead of
+     * after the usual run of checks, which a game closed while RoninArc was shut can still be waiting out. A game started a moment
+     * ago and not yet seen is left alone. `processes` null: the list couldn't be read, nothing changes. Returns the end, or null.
+     */
+    releaseIfGone(gameId, processes) {
+      const entry = entries.get(gameId);
+      if (!entry || entry.endedAt || !processes) return null;
+      const state = tracker.check(entry, processes, now());
+      if (state === "running" || (state === "waiting" && !entry.seen)) return null;
+      log(`[game-tracker] ${gameId} closed (asked to start again); ${entry.seen ? `last seen ${new Date(entry.lastSeen).toISOString()}` : "never seen running"}`);
+      const end = close(gameId, entry, entry.lastSeen);
+      save();
+      return end;
+    },
+
     /** "End session": the player says the game is over, whatever the process list says. */
     finish(gameId) {
       const entry = entries.get(gameId);
