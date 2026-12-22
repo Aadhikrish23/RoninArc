@@ -2,10 +2,12 @@ import {
   createContext,
   useContext,
   useEffect,
+  useMemo,
   useState,
   type ReactNode,
 } from "react";
 import authApi from "../api/authApi";
+import api from "../../../shared/api/axiosInstance";
 import { setTokenUpdater } from "../../../shared/utils/tokenManager";
 import { clearSession, clearStore, signedInStore } from "../../../shared/utils/sessionStore";
 
@@ -161,17 +163,35 @@ const noop = () => {};
 
 /** For an entry point whose host signs people in and adds that to every request: always signed in, nothing to manage here. */
 export function HostedAuthProvider({ children }: { children: ReactNode }) {
-  const [value] = useState<AuthContextType>(() => ({
-    user: { name: "" },
-    token: null,
-    refreshToken: null,
-    isAuthenticated: true,
-    isLoading: false,
-    login: noop,
-    updateTokens: noop,
-    updateUser: noop,
-    logout: noop,
-  }));
+  const [name, setName] = useState("");
+  // The name the host has for the person (the top bar shows it, as for a signed-in account of the app's own).
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .get("/me")
+      .then((res) => {
+        const given = res.data?.Data?.name;
+        if (!cancelled && typeof given === "string") setName(given);
+      })
+      .catch(() => undefined); // no name: the bar shows "Player", as for an account with none
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  const value = useMemo<AuthContextType>(
+    () => ({
+      user: { name },
+      token: null,
+      refreshToken: null,
+      isAuthenticated: true,
+      isLoading: false,
+      login: noop,
+      updateTokens: noop,
+      updateUser: noop,
+      logout: noop,
+    }),
+    [name],
+  );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 

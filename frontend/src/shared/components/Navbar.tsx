@@ -16,7 +16,7 @@ import {
   useColorMode,
 } from "@chakra-ui/react";
 import { useRef, useState } from "react";
-import { FiMoon, FiSettings, FiSun } from "react-icons/fi";
+import { FiMoon, FiSun } from "react-icons/fi";
 import { useLocation, useNavigate } from "../runtime/router";
 
 import { useAuth } from "../../features/auth/context/AuthContext";
@@ -83,26 +83,18 @@ function Navbar() {
         </Box>
 
         <Menu placement="bottom-end">
-          <MenuButton as={Button} ref={accountButton} variant="ghost" size="sm" ml="auto" px={2} color="ink" aria-label={host.ownServer ? "Account menu" : "Settings menu"} _hover={{ bg: "hover" }} _active={{ bg: "hover" }}>
-            {host.ownServer ? (
-              <HStack spacing={2}>
-                <Avatar size="xs" name={displayName} bg="#d62a26" color="white" />
-                <Text fontSize="sm" display={{ base: "none", md: "block" }}>{displayName}</Text>
-              </HStack>
-            ) : (
-              <FiSettings />
-            )}
+          <MenuButton as={Button} ref={accountButton} variant="ghost" size="sm" ml="auto" px={2} color="ink" aria-label="Account menu" _hover={{ bg: "hover" }} _active={{ bg: "hover" }}>
+            <HStack spacing={2}>
+              <Avatar size="xs" name={displayName} bg="#d62a26" color="white" />
+              <Text fontSize="sm" display={{ base: "none", md: "block" }}>{displayName}</Text>
+            </HStack>
           </MenuButton>
           <MenuList bg="surface" borderColor="line" minW="230px" py={2} shadow="xl">
-            {host.ownServer && (
-              <>
-                <Box px={4} pb={2}>
-                  <Text fontSize="sm" fontWeight={700} noOfLines={1}>{displayName}</Text>
-                  {user?.email && <Text fontSize="xs" color="ink.mute" noOfLines={1}>{user.email}</Text>}
-                </Box>
-                <MenuDivider borderColor="line" />
-              </>
-            )}
+            <Box px={4} pb={2}>
+              <Text fontSize="sm" fontWeight={700} noOfLines={1}>{displayName}</Text>
+              {user?.email && <Text fontSize="xs" color="ink.mute" noOfLines={1}>{user.email}</Text>}
+            </Box>
+            <MenuDivider borderColor="line" />
             <Box px={4} py={2} role="group" aria-label="Theme">
               <Text fontSize="11px" fontWeight={700} letterSpacing="0.12em" textTransform="uppercase" color="ink.mute" mb={2}>Theme</Text>
               <ButtonGroup isAttached size="sm" w="full" variant="outline">

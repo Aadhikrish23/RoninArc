@@ -30,6 +30,8 @@ export async function postgresAvailable(): Promise<boolean> {
 export interface Person {
   userId: string;
   workspaceId: string;
+  /** What Hina has as the person's name (absent for development and test identities). */
+  displayName?: string;
 }
 export const person = (): Person => ({ userId: randomUUID(), workspaceId: randomUUID() });
 
@@ -153,7 +155,7 @@ export async function startFakeHina(config: Record<string, string> = {}) {
     const workspaceId = req.header("x-hina-workspace");
     if (!userId || !workspaceId) return next();
     workspaces.add(workspaceId);
-    authOf.set(req, { userId, workspaceId, roles: [] });
+    authOf.set(req, { userId, workspaceId, roles: [], displayName: typeof req.headers["x-hina-name"] === "string" ? req.headers["x-hina-name"] : undefined });
     hostWorkspace.run(workspaceId, next);
   });
   app.use("/m/roninarc", module.router as unknown as express.Router);
@@ -181,7 +183,7 @@ export async function startFakeHina(config: Record<string, string> = {}) {
     },
     async call(who: Person | null, method: string, route: string, body?: unknown) {
       const headers: Record<string, string> = { "content-type": "application/json" };
-      if (who) Object.assign(headers, { "x-hina-user": who.userId, "x-hina-workspace": who.workspaceId });
+      if (who) Object.assign(headers, { "x-hina-user": who.userId, "x-hina-workspace": who.workspaceId, ...(who.displayName ? { "x-hina-name": who.displayName } : {}) });
       const res = await fetch(base + route, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
       return { status: res.status, type: res.headers.get("content-type") ?? "", body: (await res.json().catch(() => undefined)) as any };
     },
