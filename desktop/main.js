@@ -243,6 +243,22 @@ async function keygateBackendEnv() {
  * lines `import started` / `import done` / `import failed` (backend/src/server.ts). While the import runs the start-up
  * time limit does not apply (a big library takes as long as it takes; the backend's own transaction limit is 30 minutes).
  */
+/**
+ * On Hina the module has no environment of its own: it reads the settings Hina keeps for it. Hands Hina the same game
+ * database, AI and Steam settings RoninArc's own server would have been given (never logged), after every sign-in and at
+ * every start. An older Hina cannot take them (404); the module then works without, as before.
+ */
+async function handKeysToHina() {
+  if (!hinaMode || offline.isOffline()) return;
+  try {
+    const settings = await keygateBackendEnv();
+    if (Object.keys(settings).length === 0) return;
+    debugLog("hina: handing over the module's settings:", await hinaMode.putSettings(settings));
+  } catch (err) {
+    debugLog("hina: could not hand over the module's settings:", err && err.message ? err.message : String(err));
+  }
+}
+
 function startBackend(extraEnv = {}, importWatch = null) {
   return new Promise((resolve, reject) => {
     const backendEntry = resourcePath("backend", "dist", "server.js");
@@ -617,6 +633,29 @@ function handleTrusted(channel, handler) {
 // ── Version and updates (the update pop-up in the UI) ──────────────────────────
 let updates = null;
 
+// Log out and sign in again, on Hina. "Log out" ends this app's sign-in only; the Hina sign-in page then opens, and closing it
+// leaves the app on Hina, signed out (the window shows that), never on the local library.
+let signingInToHina = null;
+function signInToHinaAgain() {
+  signingInToHina ??= (async () => {
+    if (!hinaScreen || !hinaMode) throw new Error("RoninArc isn't using Hina.");
+    if (!(await hinaMode.signInAgain())) return false;
+    await handKeysToHina();
+    if (hinaWindow && !hinaWindow.isDestroyed()) hinaWindow.webContents.reload();
+    return true;
+  })().finally(() => {
+    signingInToHina = null;
+  });
+  return signingInToHina;
+}
+handleTrusted("hina:log-out", async () => {
+  if (!hinaScreen || !hinaMode) throw new Error("RoninArc isn't using Hina.");
+  await hinaMode.logOut();
+  return { signedIn: await signInToHinaAgain() };
+});
+handleTrusted("hina:sign-in", async () => ({ signedIn: await signInToHinaAgain() }));
+handleTrusted("hina:signed-out", () => !!hinaMode && hinaMode.isSignedOut());
+
 // The screen asks for a launch that Hina requested before it was ready; from then on one is pushed to it as it arrives.
 handleTrusted("hina:take-launch", () => {
   hinaScreenReady = true;
@@ -905,6 +944,8 @@ app.whenReady().then(async () => {
           signInWindow: hinaSignInWindow,
           cipher: { encrypt: (text) => safeStorage.encryptString(text).toString("base64"), decrypt: (text) => safeStorage.decryptString(Buffer.from(text, "base64")) },
           log: debugLog,
+          // Hina ended the sign-in (the password was changed there): the window asks the person to sign in again.
+          onSignedOut: () => hinaWindow?.webContents.send("hina-signed-out"),
         });
         hinaPlan = await hinaMode.choose({
           hasLibrary: fs.existsSync(path.join(userData, "pgdata")),
@@ -919,6 +960,8 @@ app.whenReady().then(async () => {
         // RoninArc's own screens, with Hina as the backend: the forwarder sends their requests to the module with the Hina sign-in.
         hinaProxy = createHinaProxy({ baseUrl: hinaPlan.baseUrl, moduleId: "roninarc", token: hinaMode.token, renew: hinaMode.renew, log: debugLog });
         hinaScreen = { backendUrl: (await hinaProxy.start()).url };
+        // The screens' first questions (game search, assistant) need the settings, so wait for them, but not for long.
+        await Promise.race([handKeysToHina(), new Promise((resolve) => setTimeout(resolve, 5000))]);
         const win = createMainWindow();
         startupIsDecided();
         // Closed only once the next window exists: with none left the app quits.

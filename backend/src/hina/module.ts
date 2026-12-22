@@ -8,7 +8,8 @@ import { contextWorkspaceProvider, runInWorkspace, useWorkspaceProvider } from "
 import { resetConfigSource, setConfigSource } from "../shared/config";
 import { useHostLogger } from "../shared/logging/logger";
 import authMiddleware, { useAuthenticator } from "../modules/auth/authMiddleware";
-import { useProfileStore } from "../modules/profile/profileStore";
+import { profiles, useProfileStore } from "../modules/profile/profileStore";
+import AppError from "../shared/errors/AppError";
 import library_router from "../modules/library/library";
 import igdbRouter from "../modules/igdb/igdb";
 import dashboardRouter from "../modules/dashboard/dashboard";
@@ -61,9 +62,25 @@ export async function createModule(ctx: ModuleContext): Promise<HinaModule> {
 
   const router = express.Router();
   router.use(problemResponses, authMiddleware);
-  // The signed-in Hina person, for the top bar (the name Hina has for them; empty in development and test identities).
-  router.get("/me", (req, res) => {
-    res.json({ Status: "Success", Data: { name: req.user?.name ?? "" } });
+  // The name for the top bar: the one the person chose in RoninArc, until then the name Hina has for them (empty in development
+  // and test identities). Editing it changes it here only, never in Hina.
+  router.get("/me", async (req, res, next) => {
+    try {
+      const chosen = await profiles().displayName(req.user.id);
+      res.json({ Status: "Success", Data: { name: chosen || req.user?.name || "" } });
+    } catch (error) {
+      next(error);
+    }
+  });
+  router.patch("/me", express.json(), async (req, res, next) => {
+    try {
+      const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";
+      if (!name || name.length > 60) throw new AppError("Enter a name of up to 60 characters.", 400);
+      await profiles().setDisplayName(req.user.id, name);
+      res.json({ Status: "Success", Data: { name, displayName: name, email: null } });
+    } catch (error) {
+      next(error);
+    }
   });
   router.use("/game", library_router);
   router.use("/igdb", igdbRouter);

@@ -58,7 +58,9 @@ export default function SettingsPage() {
             <AccountSection name={username} email={user?.email} onLogout={handleLogout} />
           ) : (
             <SettingsSection id="account" title="Account">
-              <SettingsNote>Your name, password and sign-out are not on this page: the app you opened RoninArc from manages your account.</SettingsNote>
+              <SettingsNote>
+                Your RoninArc name and Log out are in the account menu at the top. To change or reset your password, open Hina.
+              </SettingsNote>
             </SettingsSection>
           )}
           <AppearanceSection />

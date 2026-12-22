@@ -44,6 +44,22 @@ contextBridge.exposeInMainWorld("electronAPI", {
     };
   },
 
+  /**
+   * Account actions on Hina (only answer on RoninArc's own page, only when the screens run on Hina). `hinaLogOut` ends this app's
+   * sign-in, then opens Hina's sign-in page; it resolves { signedIn } (false: that page was closed). `onHinaSignedOut` is called
+   * when Hina ended the sign-in itself (the password was changed there).
+   */
+  hinaLogOut: () => ipcRenderer.invoke("hina:log-out"),
+  hinaSignIn: () => ipcRenderer.invoke("hina:sign-in"),
+  hinaSignedOut: () => ipcRenderer.invoke("hina:signed-out"),
+  onHinaSignedOut: (callback) => {
+    const listener = () => callback();
+    ipcRenderer.on("hina-signed-out", listener);
+    return () => {
+      ipcRenderer.removeListener("hina-signed-out", listener);
+    };
+  },
+
   onGameExited: (callback) => {
     // endedAt: when the game was last seen running (ISO), so a slow check doesn't add minutes.
     const listener = (_event, gameId, endedAt) => callback(gameId, endedAt);

@@ -107,9 +107,9 @@ function Navbar() {
               </ButtonGroup>
             </Box>
             <MenuDivider borderColor="line" />
-            {host.ownServer && <MenuItem bg="transparent" _hover={{ bg: "hover" }} onClick={() => setEditingName(true)}>Edit name</MenuItem>}
+            <MenuItem bg="transparent" _hover={{ bg: "hover" }} onClick={() => setEditingName(true)}>Edit name</MenuItem>
             <MenuItem bg="transparent" _hover={{ bg: "hover" }} onClick={() => navigate("/settings")}>Settings</MenuItem>
-            {host.ownServer && <MenuItem bg="transparent" _hover={{ bg: "hover" }} onClick={() => void logout()}>Log out</MenuItem>}
+            {(host.ownServer || host.hinaAccount) && <MenuItem bg="transparent" _hover={{ bg: "hover" }} onClick={() => void logout()}>Log out</MenuItem>}
           </MenuList>
         </Menu>
       </Flex>

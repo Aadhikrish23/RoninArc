@@ -10,6 +10,8 @@ import authApi from "../api/authApi";
 import api from "../../../shared/api/axiosInstance";
 import { setTokenUpdater } from "../../../shared/utils/tokenManager";
 import { clearSession, clearStore, signedInStore } from "../../../shared/utils/sessionStore";
+import HinaSignedOutScreen from "../components/HinaSignedOutScreen";
+import { host } from "../../../shared/runtime/host";
 
 export interface AuthUser {
   /** The display name (shown in the app; not unique). */
@@ -161,11 +163,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
 const noop = () => {};
 
-/** For an entry point whose host signs people in and adds that to every request: always signed in, nothing to manage here. */
+/**
+ * For an entry point whose host signs people in and adds that to every request: always signed in. On RoninArc's own window on
+ * Hina the person can still log out (of this app only) and sign in again; until they have, only the sign-in screen is shown.
+ */
 export function HostedAuthProvider({ children }: { children: ReactNode }) {
   const [name, setName] = useState("");
-  // The name the host has for the person (the top bar shows it, as for a signed-in account of the app's own).
+  const [signedOut, setSignedOut] = useState(false);
+  // The name for the top bar: the one the person chose in RoninArc, until then the name the host has for them.
   useEffect(() => {
+    if (signedOut) return;
     let cancelled = false;
     api
       .get("/me")
@@ -177,6 +184,12 @@ export function HostedAuthProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
+  }, [signedOut]);
+  // Hina ended the sign-in itself (the password was changed there), or the window opened signed out.
+  useEffect(() => {
+    if (!host.hinaAccount) return;
+    void window.electronAPI?.hinaSignedOut?.().then((out) => out && setSignedOut(true)).catch(() => undefined);
+    return window.electronAPI?.onHinaSignedOut?.(() => setSignedOut(true));
   }, []);
   const value = useMemo<AuthContextType>(
     () => ({
@@ -187,11 +200,24 @@ export function HostedAuthProvider({ children }: { children: ReactNode }) {
       isLoading: false,
       login: noop,
       updateTokens: noop,
-      updateUser: noop,
-      logout: noop,
+      updateUser: (changes) => {
+        if (typeof changes.name === "string") setName(changes.name);
+      },
+      logout: async () => {
+        if (!host.hinaAccount) return;
+        try {
+          const result = await window.electronAPI?.hinaLogOut?.();
+          // Signed in again at once: the window reloads itself. Otherwise the sign-in page was closed.
+          if (!result?.signedIn) setSignedOut(true);
+        } catch (error) {
+          console.error(error);
+          setSignedOut(true);
+        }
+      },
     }),
     [name],
   );
+  if (signedOut) return <HinaSignedOutScreen onSignedIn={() => setSignedOut(false)} />;
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 

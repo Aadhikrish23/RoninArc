@@ -11,6 +11,24 @@ import { createEpicStrategy } from "../epic/auth/createEpicStrategy";
 import { createSteamStrategy } from "../steam/auth/createSteamStrategy";
 import { scanLocalSteamLibrary } from "../steam/utils/scanLocalSteamLibrary";
 import { useAuth } from "../../auth/context/AuthContext";
+import { eventBus } from "../../../shared/events/EventBus";
+
+/** A host that runs the sync as a background job answers at once (`queued`); it is done when the store's last sync time changes. */
+const QUEUED_POLL_MS = 2500;
+const QUEUED_GIVE_UP_MS = 5 * 60 * 1000;
+async function waitForQueuedSync(providerId: ProviderId, startedAfter: string | null | undefined): Promise<void> {
+  const deadline = Date.now() + QUEUED_GIVE_UP_MS;
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, QUEUED_POLL_MS));
+    try {
+      const status = await providerApi.getStatus(providerId);
+      if (!status.connected || (status.lastSync ?? null) !== (startedAfter ?? null)) return;
+    } catch {
+      // a moment without an answer: keep waiting
+    }
+  }
+  throw new Error("The sync is taking longer than expected. Check the library again in a little while.");
+}
 
 /** Best-effort only: local installed-state enrichment, never blocks connect/resync. */
 async function tryScanLocalSteamLibrary(): Promise<any[]> {
@@ -459,9 +477,13 @@ export function ProviderProvider({ children }: { children: React.ReactNode }) {
         // desktop app.
         const localGames = providerId === "steam" ? await tryScanLocalSteamLibrary() : [];
         const extraAppIds = providerId === "steam" ? await tryGetSteamOwnedAppIds() : [];
+        const before = await providerApi.getStatus(providerId).catch(() => null);
         const result = await providerApi.resync(providerId, { localGames, extraAppIds });
+        if (result?.queued) await waitForQueuedSync(providerId, before?.lastSync);
 
         await refresh(providerId);
+        // New games appear on screen without a reload.
+        eventBus.publish("library.updated");
         updateProviderState(providerId, (prev) => ({
           ...prev,
           lastSuccessfulSync: new Date().toISOString(),

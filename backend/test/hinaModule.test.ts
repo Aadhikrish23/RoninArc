@@ -79,6 +79,20 @@ t("the top bar's name is the one Hina has for the person, and empty when Hina ha
   assert.equal((await h.call(null, "GET", "/me")).status, 401);
 });
 
+t("editing the name changes it in RoninArc only, and Hina's name shows until then", async (h) => {
+  const who = { ...person(), displayName: "Hina Name" } as Person;
+  assert.deepEqual((await h.call(who, "GET", "/me")).body.Data, { name: "Hina Name" });
+  const saved = await h.call(who, "PATCH", "/me", { name: "  Ronin  " });
+  assert.equal(saved.status, 200);
+  assert.equal(saved.body.Data.name, "Ronin");
+  assert.deepEqual((await h.call(who, "GET", "/me")).body.Data, { name: "Ronin" });
+  // another person is untouched
+  assert.deepEqual((await h.call({ ...person(), displayName: "Other" } as Person, "GET", "/me")).body.Data, { name: "Other" });
+  for (const bad of ["", "   ", "x".repeat(61)]) assert.equal((await h.call(who, "PATCH", "/me", { name: bad })).status, 400);
+  assert.equal((await h.call(who, "PATCH", "/me", {})).status, 400);
+  assert.equal((await h.call(null, "PATCH", "/me", { name: "No" })).status, 401);
+});
+
 t("rating a game twice keeps one review", async (h) => {
   const who = person();
   const added = await h.call(who, "POST", "/game/add", { title: "Rated Probe", tags: [], custom: true });
