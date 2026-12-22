@@ -27,6 +27,8 @@ function createHinaMode({ userData, signInWindow, cipher, log = () => {}, resolv
   const stateFile = path.join(userData, "hina.json");
   const sourceFile = path.join(userData, "hina-import-source.json");
   let accessToken = null;
+  let hinaBase = null; // where the tokens come from, for renewing them later
+  let renewing = null;
 
   const read = () => {
     try {
@@ -38,6 +40,7 @@ function createHinaMode({ userData, signInWindow, cipher, log = () => {}, resolv
   const save = (patch) => fs.writeFileSync(stateFile, JSON.stringify({ ...read(), ...patch }));
 
   async function tokens(baseUrl, form) {
+    hinaBase = baseUrl;
     const res = await fetch(`${baseUrl}/hina/oauth/token`, {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -84,6 +87,31 @@ function createHinaMode({ userData, signInWindow, cipher, log = () => {}, resolv
     }
     await tokens(baseUrl, { grant_type: "authorization_code", redirect_uri: REDIRECT_URI, code, code_verifier: verifier });
     return true;
+  }
+
+  /** Hina's access tokens last 10 minutes: a new one from the saved sign-in. Callers asking at the same time share one renewal. */
+  function renew() {
+    renewing ??= (async () => {
+      const { refreshToken } = read();
+      if (!refreshToken || !hinaBase) throw new Error("not signed in to Hina");
+      await tokens(hinaBase, { grant_type: "refresh_token", refresh_token: cipher.decrypt(refreshToken) });
+    })().finally(() => {
+      renewing = null;
+    });
+    return renewing;
+  }
+  const expiresSoon = (jwt) => {
+    try {
+      const { exp } = JSON.parse(Buffer.from(jwt.split(".")[1], "base64url").toString("utf8"));
+      return typeof exp === "number" && exp * 1000 - Date.now() < 60_000;
+    } catch {
+      return false;
+    }
+  };
+  /** The access token to send to Hina now, renewed first when it is about to run out. */
+  async function token() {
+    if (!accessToken || expiresSoon(accessToken)) await renew();
+    return accessToken;
   }
 
   async function hinaLibraryIsEmpty(baseUrl) {
@@ -145,7 +173,7 @@ function createHinaMode({ userData, signInWindow, cipher, log = () => {}, resolv
   const importCommand = (email) =>
     `hina module import roninarc --source "${sourceFile}" --user <your Hina email> --account ${email ? `"${email}"` : "<your RoninArc email>"}`;
 
-  return { choose, writeSource, clearSource, setChoice, signedInEmail, importCommand };
+  return { choose, writeSource, clearSource, setChoice, signedInEmail, importCommand, token, renew };
 }
 
 module.exports = { createHinaMode, CLIENT_ID, REDIRECT_URI };

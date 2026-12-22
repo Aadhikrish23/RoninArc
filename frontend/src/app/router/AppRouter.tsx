@@ -12,6 +12,7 @@ import NotFound from "./NotFound";
 import { signedInRoutes } from "./signedInRoutes";
 
 import { useAuth } from "../../features/auth/context/AuthContext";
+import { host } from "../../shared/runtime/host";
 import EpicOAuthCallback from "../../features/providers/epic/pages/EpicOAuthCallback";
 
 function RequireAuth({ children }: { children: JSX.Element }) {
@@ -27,6 +28,20 @@ function RequireAuth({ children }: { children: JSX.Element }) {
 }
 
 export default function AppRouter() {
+  // On Hina the person is already signed in (to Hina): no sign-in or sign-up pages.
+  if (!host.ownServer) {
+    return (
+      <Routes>
+        <Route path="/login" element={<Navigate to="/" replace />} />
+        <Route path="/signup" element={<Navigate to="/" replace />} />
+        <Route element={<ProtectedLayout />}>
+          {signedInRoutes}
+          <Route path="/providers/epic/callback" element={<EpicOAuthCallback />} />
+        </Route>
+        <Route path="*" element={<NotFound />} />
+      </Routes>
+    );
+  }
   return (
     <Routes>
       <Route element={<AuthShell />}>

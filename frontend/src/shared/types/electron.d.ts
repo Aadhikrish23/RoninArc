@@ -32,6 +32,8 @@ declare global {
     electronAPI?: {
       /** Only when the desktop app's backend is on a non-default port (RONINARC_BACKEND_PORT). */
       backendUrl?: string;
+      /** True when this window shows the library Hina holds (see desktop/services/hinaProxy.js). */
+      hinaScreen?: boolean;
       selectExePath: () => Promise<string | null>;
       /** "Find games on this PC": the folders chosen to look in, and what the scan found. */
       pcScanFolders?: () => Promise<string[]>;

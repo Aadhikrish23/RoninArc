@@ -17,32 +17,8 @@ const win = path.win32;
 
 const normalizeFilePath = (p) => win.normalize(p).replace(/\//g, "\\").toLowerCase();
 
-/**
- * Whether a URL is RoninArc's own screen on Hina: that address, and a path of exactly `/app/roninarc` or below it.
- * Every app's screens share Hina's one address, so the path is the only thing that tells them apart.
- * `/app/roninarcs`, `/app/akiba`, `/` and anything with a login in the address are not RoninArc.
- */
-function isHinaAppUrl(urlString, hina) {
-  if (!hina || typeof hina.origin !== "string" || typeof hina.path !== "string") return false;
-  let u;
-  try {
-    u = new URL(urlString);
-  } catch {
-    return false;
-  }
-  if (u.protocol !== "http:" || u.username || u.password) return false;
-  try {
-    if (u.origin !== new URL(hina.origin).origin) return false;
-  } catch {
-    return false;
-  }
-  // `new URL` has already resolved "/../" and "/%2e%2e/" segments, so what is left is the real path.
-  return u.pathname === hina.path || u.pathname.startsWith(`${hina.path}/`);
-}
-
-/** Whether a URL is one of the app's own pages (the packaged index.html, the dev server, or its screen on Hina). */
-function isAppUrl(urlString, { devOrigin, indexHtmlPath, hina } = {}) {
-  if (hina && isHinaAppUrl(urlString, hina)) return true;
+/** Whether a URL is one of the app's own pages (the packaged index.html or the dev server). */
+function isAppUrl(urlString, { devOrigin, indexHtmlPath } = {}) {
   let u;
   try {
     u = new URL(urlString);
@@ -230,7 +206,6 @@ function validateLoginUrl(provider, urlString) {
 
 module.exports = {
   isAppUrl,
-  isHinaAppUrl,
   isAppNavigation,
   isTrustedSender,
   isExternalLinkAllowed,

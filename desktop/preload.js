@@ -6,10 +6,16 @@ console.log("🔌 preload.js loaded in", process.type); // debug log
 // main.js passes --roninarc-backend-port=N only when RONINARC_BACKEND_PORT overrides the default 5000.
 const backendPortArg = process.argv.find((arg) => arg.startsWith("--roninarc-backend-port="));
 const backendPort = backendPortArg ? Number(backendPortArg.split("=")[1]) : undefined;
+// On Hina, main.js gives this window the address of its forwarder (it holds a secret) and says the screens run on Hina.
+const hinaUrlArg = process.argv.find((arg) => arg.startsWith("--roninarc-backend-url="));
+const hinaUrl = hinaUrlArg ? hinaUrlArg.slice("--roninarc-backend-url=".length) : undefined;
+const hinaScreen = process.argv.includes("--roninarc-hina-screen");
 
 contextBridge.exposeInMainWorld("electronAPI", {
   /** Set only when the backend is not on the default port (test copies running beside the installed app). */
-  backendUrl: Number.isInteger(backendPort) ? `http://localhost:${backendPort}` : undefined,
+  backendUrl: hinaUrl || (Number.isInteger(backendPort) ? `http://localhost:${backendPort}` : undefined),
+  /** True when this window's library is Hina's (the screens then have no sign-in or sync of their own). */
+  hinaScreen,
   selectExePath: async () => {
     return await ipcRenderer.invoke("select-exe-path");
   },
